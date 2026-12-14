@@ -1,14 +1,24 @@
+using System.Net;
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Testing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Time.Testing;
 
 namespace GameDeck.Web.Tests;
 
-/// <summary>The production host on a fresh database in its own temporary folder.</summary>
+/// <summary>
+/// The production host on a fresh database in its own temporary folder, with a clock the
+/// test controls and its log kept for assertions.
+/// </summary>
 public sealed class PanelFactory : WebApplicationFactory<Program>
 {
     public const string OwnerName = "lukas";
@@ -16,16 +26,53 @@ public sealed class PanelFactory : WebApplicationFactory<Program>
 
     private static readonly Uri _https = new("https://localhost");
 
-    private readonly DirectoryInfo _dataDirectory = Directory.CreateTempSubdirectory("gamedeck-web-tests-");
+    private readonly DirectoryInfo _dataDirectory;
+
+    // Set when a restarted panel takes over the folder, which it then deletes.
+    private bool _handedOver;
+
+    public PanelFactory()
+        : this(Directory.CreateTempSubdirectory("gamedeck-web-tests-"), DateTimeOffset.UtcNow)
+    {
+    }
+
+    private PanelFactory(DirectoryInfo dataDirectory, DateTimeOffset now)
+    {
+        _dataDirectory = dataDirectory;
+        Clock = new FakeTimeProvider(now);
+    }
 
     public DirectoryInfo DataDirectory => _dataDirectory;
 
+    /// <summary>
+    /// The panel's clock, starting at the real time; move it with <c>Advance</c>. Sign-in
+    /// cookies, their checks and lockouts all follow it.
+    /// </summary>
+    public FakeTimeProvider Clock { get; }
+
+    /// <summary>Everything the panel has logged since it started.</summary>
+    public FakeLogCollector Logs => Services.GetFakeLogCollector();
+
     /// <summary>Follows redirects and keeps cookies, like a browser.</summary>
-    public Browser CreateBrowser() => new(CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = _https }));
+    /// <param name="cookies">The browser's cookies, to keep them across a restart.</param>
+    public Browser CreateBrowser(CookieContainer? cookies = null) =>
+        new(CreateDefaultClient(_https, new RedirectHandler(), new CookieContainerHandler(cookies ?? new CookieContainer())));
 
     /// <summary>For asserting a redirect itself rather than where it leads.</summary>
     public HttpClient CreateClientWithoutRedirects() =>
         CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = _https, AllowAutoRedirect = false });
+
+    /// <summary>
+    /// Stops this panel and starts it again on the same data, as an update or a reboot
+    /// would. The new panel owns the data folder from then on.
+    /// </summary>
+    public async Task<PanelFactory> RestartAsync()
+    {
+        var now = Clock.GetUtcNow();
+        await base.DisposeAsync();
+        _handedOver = true;
+        return new PanelFactory(_dataDirectory, now);
+    }
 
     /// <summary>Sets up the panel as its owner would, two-factor included; returns the authenticator key.</summary>
     public async Task<string> CreateOwnerAsync()
@@ -51,20 +98,46 @@ public sealed class PanelFactory : WebApplicationFactory<Program>
         return created.Value.Password;
     }
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder) =>
+    /// <summary>Changes an account as the owner would on the Users page.</summary>
+    public async Task ManageAsync(string userName, Func<AccountManagement, Actor, UserId, Task<Result>> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+
+        await using var scope = Services.CreateAsyncScope();
+        var owner = await OwnerActorAsync(scope.ServiceProvider);
+        var account = await FindUserAsync(scope.ServiceProvider, userName);
+        Succeed(await change(scope.ServiceProvider.GetRequiredService<AccountManagement>(), owner, account.UserId));
+    }
+
+    /// <summary>Loads an account fresh from the database.</summary>
+    public async Task<User> FindUserAsync(string userName)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        return await FindUserAsync(scope.ServiceProvider, userName);
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
         builder.UseSetting("DataDirectory", _dataDirectory.FullName);
+        builder.ConfigureLogging(logging => logging.AddFakeLogging());
+        builder.ConfigureTestServices(services => services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock)));
+    }
 
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
-        _dataDirectory.Delete(recursive: true);
+        if (!_handedOver)
+        {
+            _dataDirectory.Delete(recursive: true);
+        }
     }
 
-    private static async Task<Actor> OwnerActorAsync(IServiceProvider services)
-    {
-        var owner = await services.GetRequiredService<UserManager<User>>().FindByNameAsync(OwnerName);
-        return Actor.ForUser(owner!.UserId);
-    }
+    private static async Task<User> FindUserAsync(IServiceProvider services, string userName) =>
+        await services.GetRequiredService<UserManager<User>>().FindByNameAsync(userName)
+        ?? throw new InvalidOperationException($"No account named {userName}.");
+
+    private static async Task<Actor> OwnerActorAsync(IServiceProvider services) =>
+        Actor.ForUser((await FindUserAsync(services, OwnerName)).UserId);
 
     private static void Succeed(Result result)
     {

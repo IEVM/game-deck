@@ -89,6 +89,7 @@ public sealed class AccountSecurityTests : IAsyncLifetime
         var second = await WithAsync(security => security.CreateRecoveryCodesAsync(_owner, Cancellation));
 
         second.Value.Count.ShouldBe(10);
+        (await LatestActivityAsync()).Action.ShouldBe(ActivityAction.RecoveryCodesCreated);
         (await RedeemAsync(_owner, first.Value[0])).ShouldBeFalse();
         (await RedeemAsync(_owner, second.Value[0])).ShouldBeTrue();
     }
@@ -112,6 +113,7 @@ public sealed class AccountSecurityTests : IAsyncLifetime
 
         disabled.Succeeded.ShouldBeTrue();
         (await _services.FindUserAsync(friend)).TwoFactorEnabled.ShouldBeFalse();
+        (await LatestActivityAsync()).Action.ShouldBe(ActivityAction.TwoFactorDisabled);
         (await WithAsync(security => security.GetAuthenticatorSetupAsync(friend, Cancellation))).Value.SharedKey.ShouldNotBe(setup.Value.SharedKey);
     }
 
