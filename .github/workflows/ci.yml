@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The token can read the repository and nothing else. Jobs that need more ask for it.
+permissions:
+  contents: read
+
+# A new push to the same branch or pull request cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # Every .NET command runs in the flake's shell, with the same SDK as on a developer's machine.
+      # CI=true puts restore in locked mode (see Directory.Build.props).
+      - name: Restore
+        run: nix develop --command dotnet restore
+
+      - name: Build
+        run: nix develop --command dotnet build --no-restore --configuration Release
+
+      - name: Test
+        run: nix develop --command dotnet test --no-build --configuration Release --coverage --coverage-output-format cobertura
+
+      - name: Coverage report
+        run: |
+          nix develop --command dotnet tool restore
+          nix develop --command dotnet reportgenerator -reports:"TestResults/*.cobertura.xml" -targetdir:coverage -reporttypes:"MarkdownSummaryGithub;Cobertura"
+          cat coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - name: .NET formatting
+        run: nix develop --command dotnet format GameDeck.slnx --verify-no-changes
+
+      - name: Nix formatting
+        run: nix develop --command nixfmt --check flake.nix
+
+      - name: Workflow files
+        run: nix develop --command actionlint
