@@ -20,11 +20,12 @@ Each step starts with a discussion of its approach; nothing is implemented befor
 | Runtime | .NET 11, C#. Supported until November 2028, like .NET 10 LTS; move to .NET 12 (LTS) before then | Decided |
 | UI | Blazor Web App, interactive server rendering, all C# | Decided |
 | UI components | MudBlazor, themed after the old panel (dark navy, teal accent, flat bordered cards); usable on a phone, not designed for it first; see [ADR 0002](adr/0002-mudblazor-for-the-user-interface.md) and the [UI guidelines](ui-guidelines.md) | Decided |
-| Login | ASP.NET Core Identity accounts stored by the panel | Decided |
+| Login | ASP.NET Core Identity accounts stored by the panel; see [ADR 0004](adr/0004-accounts-and-sign-in.md) | Decided |
 | Existing servers | Adopted as they are; the panel manages adopted and catalog-created servers alike | Decided |
 | Git | Pull request per change, CI must pass, protected `main`; only the owner merges | Decided |
 | Data access | EF Core with SQLite, under the rules in [Data access](#data-access) | Decided |
-| Solution layout | See [Architecture](#architecture) | Decided |
+| Solution layout | See [Architecture](#architecture); the database has its own project ([ADR 0005](adr/0005-separate-persistence-project.md)) | Decided |
+| Expected outcomes | Result values and an explicit actor for every use case; see [ADR 0003](adr/0003-result-values-and-explicit-actors.md) | Decided |
 | Game catalog | Separate repository of declarative game manifests, see [Game catalog](#game-catalog) | Decided |
 | Playground | Separate host with a simulated Docker and host, see [Playground](#playground) | Decided |
 | Backups | restic; destinations chosen in the panel: the host's second SSD plus an outside cloud store; schedules set per server; see [Backups](#backups) | Decided |
@@ -42,16 +43,20 @@ src/
   GameDeck.Core            What the panel does: domain rules (planner, permissions, catalog manifests),
                            use cases (start a server, grant a permission, …) and the interfaces it needs
                            from the outside world. References nothing else in the solution.
-  GameDeck.Infrastructure  How it talks to the world: EF Core and SQLite, the Docker adapter,
-                           /proc and cgroup readers, catalog download.
+  GameDeck.Persistence     What it remembers: EF Core and SQLite, Identity's tables, migrations,
+                           the activity log.
+  GameDeck.Infrastructure  How it talks to the world: the Docker adapter, /proc and cgroup readers,
+                           catalog download.
   GameDeck.Simulation      A simulated Docker daemon and host: containers that take time to stop,
                            RAM and CPU curves, a local catalog. Used by the playground and by tests.
   GameDeck.Ui              The Blazor components, pages and layout (a Razor class library).
-  GameDeck.Web             The production host: Program.cs that wires Core + Infrastructure + Ui.
-  GameDeck.Playground      The playground host: Program.cs that wires Core + Simulation + Ui.
+  GameDeck.Web             The production host: Program.cs that wires Core + Persistence + Infrastructure + Ui.
+  GameDeck.Playground      The playground host: Program.cs that wires Core + Persistence (in memory) + Simulation + Ui.
 tests/
-  GameDeck.Core.Tests            unit tests, fast, no I/O
-  GameDeck.Infrastructure.Tests  against real SQLite and real Docker
+  GameDeck.Testing               helpers shared by the test projects (not a test project)
+  GameDeck.Core.Tests            use cases and rules, fast, with an in-memory database where Identity needs one
+  GameDeck.Persistence.Tests     migrations and queries against real SQLite
+  GameDeck.Infrastructure.Tests  against real Docker
   GameDeck.Ui.Tests              component tests (bUnit)
   GameDeck.Web.Tests             the whole app in memory: login, permissions, security headers
   GameDeck.Playground.Tests      the playground starts and serves the app
@@ -61,10 +66,11 @@ Dependencies only point one way, and the compiler enforces it:
 
 ```
 Web ──────────► Infrastructure ─┐
- │                              ├──► Core
- └──► Ui ───────────────────────┘
-Playground ──► Simulation ──────────► Core
-     └───────► Ui
+ ├───────────► Persistence ─────┤
+ └──► Ui ───────────────────────┼──► Core
+Playground ──► Simulation ──────┤
+ ├───────────► Persistence ─────┘
+ └──► Ui
 ```
 
 Why this shape:
@@ -81,7 +87,7 @@ Inside each project, code is grouped by feature (`Servers/`, `Accounts/`, `Catal
 
 Blazor Server runs the UI and the backend in one process, so there is no HTTP API between them and no duplicated request and response classes. The UI calls Core's use cases and displays the records they return. Core's domain classes are also what EF Core stores; the mapping is configured in Infrastructure, so Core needs no database attributes and there is no second set of "entity" classes to copy values between.
 
-The one rule: the UI never gets a tracked EF entity or a `DbContext`. It works with the records the use cases return, so a component cannot save something by accident.
+The one rule: the UI never gets a tracked EF entity or a `DbContext`. It works with the records the use cases return, so a component cannot save something by accident. The one exception is the account pages, which use Identity's `SignInManager` as Identity intends ([ADR 0004](adr/0004-accounts-and-sign-in.md)).
 
 ### Data access
 
@@ -131,9 +137,10 @@ CI fails when any of these fail, and when `dotnet format` would change a file.
 
 ### Testing
 
-- **Core**: unit tests with hand-written fakes (the simulated adapters) rather than mocking frameworks.
-- **Infrastructure**: integration tests against real SQLite with the real migrations, and against the real Docker daemon using throwaway, labelled containers that are removed afterwards.
-- **Ui**: component tests with bUnit.
+- **Core**: unit tests with hand-written fakes (the simulated adapters) rather than mocking frameworks. Use cases built on Identity run against the real Persistence on an in-memory SQLite database, because faking Identity's seven store interfaces would only test the fake.
+- **Persistence**: the real migrations against SQLite, including a check that the model has no changes without a migration.
+- **Infrastructure**: against the real Docker daemon using throwaway, labelled containers that are removed afterwards.
+- **Ui**: unit tests for the UI's own rules; component tests with bUnit once components have behaviour worth testing on their own.
 - **Web**: the whole app through `WebApplicationFactory`: logging in, being refused without permission, security headers, antiforgery.
 - Libraries: xUnit v3, Shouldly, NSubstitute only where a fake would be overkill.
 - Test names state the behaviour (`Restart_is_refused_without_control_permission`).
@@ -153,6 +160,7 @@ CI fails when any of these fail, and when `dotnet format` would change a file.
 - `flake.nix` provides a development shell with the .NET 11 SDK and the tools CI uses (gitleaks, ShellCheck, nixfmt); `flake.lock` pins the exact versions.
 - Build and test with `nix develop -c dotnet build` / `dotnet test`, or inside `nix develop`. With direnv the shell loads on entering the folder.
 - CI runs the same `nix develop` commands on GitHub's Ubuntu runners, so local builds and CI use the identical toolchain. `global.json` only sets the minimum SDK.
+- When a .NET security release reaches NuGet before nixpkgs, the affected packages are referenced at the patched version, which replaces the runtime's copy, and the flake follows when nixpkgs catches up. Currently: the Identity packages at 11.0.1, while the SDK in `flake.lock` has the 11.0.0 runtime.
 - The release image is built from a Dockerfile on Microsoft's .NET images, pinned by digest.
 
 ### Security
@@ -272,9 +280,9 @@ Done when: an empty app builds, tests and starts in both hosts, locally through 
 
 Delivered as three pull requests:
 
-1. **Accounts.** The MudBlazor theme and app shell first, as a mock in the playground, so the look is settled before anything depends on it. Then EF Core with SQLite and migrations; ASP.NET Core Identity with a one-time setup code for the owner account, password rules (12+ characters, lockout per account), TOTP required for the owner and optional for others, recovery codes; user management by the owner (temporary passwords, reset, disable); the activity log for account events.
+1. **Accounts.** The MudBlazor theme and app shell first, as a mock in the playground, so the look is settled before anything depends on it. Then EF Core with SQLite and migrations; ASP.NET Core Identity with a one-time setup code for the owner account, password rules (12+ characters, lockout per account), TOTP required for the owner and optional for others, recovery codes; user management by the owner (temporary passwords, reset, disable); the activity log for account events and its page. The database gets its own project ([ADR 0005](adr/0005-separate-persistence-project.md)); the playground signs in automatically as a sample owner and can switch to a sample friend.
 2. **Servers.** `IContainerRuntime` with Docker.DotNet.Enhanced and a simulated runtime; adopting existing containers by name, showing the compose project and file when Docker's compose labels name one; live status from Docker's event stream; start, stop, restart and logs, owner only at first; background operations with one lock per server.
-3. **Permissions and capacity.** Start, Stop/Restart, Logs, Files and Configure per user per server, checked in Core; the capacity rules moved forward from step 3 (RAM forecast from each server's "plan for" value plus a reserve, exclusive groups), which friends cannot override and the owner can; the activity log page.
+3. **Permissions and capacity.** Start, Stop/Restart, Logs, Files and Configure per user per server, checked in Core; the capacity rules moved forward from step 3 (RAM forecast from each server's "plan for" value plus a reserve, exclusive groups), which friends cannot override and the owner can.
 
 Done when: a friend's account can start any server that fits, and restart exactly the servers it is allowed to, and nothing else, proven by tests.
 
