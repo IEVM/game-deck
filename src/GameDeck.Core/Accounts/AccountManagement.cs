@@ -130,22 +130,8 @@ public sealed class AccountManagement(
         return Result.Success();
     }
 
-    /// <summary>
-    /// Looks the actor up instead of trusting what the sign-in cookie said, so a change
-    /// of role or a disabled account counts at once.
-    /// </summary>
-    private async Task<Result<User>> FindOwnerAsync(Actor actor)
-    {
-        ArgumentNullException.ThrowIfNull(actor);
-
-        if (actor.UserId is not { } id)
-        {
-            return AccountErrors.NotAllowed;
-        }
-
-        var user = await users.FindByIdAsync(id.ToString());
-        return user is { IsOwner: true, IsDisabled: false } ? user : AccountErrors.NotAllowed;
-    }
+    private async Task<Result<User>> FindOwnerAsync(Actor actor) =>
+        await users.FindActiveAsync(actor) is { IsOwner: true } owner ? owner : AccountErrors.NotAllowed;
 
     private async Task<Result<(User Owner, User Friend)>> FindOwnerAndFriendAsync(Actor actor, UserId friendId)
     {

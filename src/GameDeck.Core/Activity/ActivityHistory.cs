@@ -11,10 +11,7 @@ public sealed class ActivityHistory(UserManager<User> users, IActivityLog activi
         int count,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(actor);
-
-        var user = actor.UserId is { } id ? await users.FindByIdAsync(id.ToString()) : null;
-        if (user is not { IsOwner: true, IsDisabled: false })
+        if (await users.FindActiveAsync(actor) is not { IsOwner: true })
         {
             return AccountErrors.NotAllowed;
         }

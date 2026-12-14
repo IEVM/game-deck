@@ -140,18 +140,8 @@ public sealed class AccountSecurity(
         return Result.Success();
     }
 
-    private async Task<Result<User>> FindActingUserAsync(Actor actor)
-    {
-        ArgumentNullException.ThrowIfNull(actor);
-
-        if (actor.UserId is not { } id)
-        {
-            return AccountErrors.NotAllowed;
-        }
-
-        var user = await users.FindByIdAsync(id.ToString());
-        return user is { IsDisabled: false } ? user : AccountErrors.NotAllowed;
-    }
+    private async Task<Result<User>> FindActingUserAsync(Actor actor) =>
+        await users.FindActiveAsync(actor) is { } user ? user : AccountErrors.NotAllowed;
 
     private Task RecordAsync(ActivityAction action, User user, CancellationToken cancellationToken) =>
         activity.RecordAsync(
