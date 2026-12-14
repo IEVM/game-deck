@@ -1,3 +1,4 @@
+using System.Net;
 using GameDeck.Testing;
 using Microsoft.AspNetCore.Mvc.Testing;
 
@@ -7,18 +8,70 @@ public sealed class PlaygroundHostTests : IAsyncLifetime
 {
     private readonly WebApplicationFactory<Program> _playground = new();
 
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public async ValueTask DisposeAsync() => await _playground.DisposeAsync();
 
     [Fact]
-    public async Task A_fresh_playground_asks_for_setup_under_the_playground_banner()
+    public async Task Visitors_are_signed_in_as_the_sample_owner_without_a_login()
+    {
+        var page = await CreateBrowser().OpenAsync("/users", Cancellation);
+
+        page.Path.ShouldBe("/users");
+        page.Text.ShouldContain("Signed in as owner");
+        page.Document.QuerySelector(".environment-banner")!.TextContent.ShouldContain("Playground: every server here is simulated.");
+    }
+
+    [Fact]
+    public async Task View_as_switches_to_the_sample_friend_who_cannot_manage_users()
+    {
+        var browser = CreateBrowser();
+        var home = await browser.OpenAsync("/", Cancellation);
+
+        var asFriend = await browser.SubmitAsync(home, ViewAsForm(home), new Dictionary<string, string> { ["account"] = "friend" }, Cancellation);
+
+        asFriend.Path.ShouldBe("/");
+        asFriend.Text.ShouldContain("Signed in as friend");
+        (await browser.OpenAsync("/users", Cancellation)).Path.ShouldBe("/account/access-denied");
+    }
+
+    [Fact]
+    public async Task Choosing_signed_out_shows_the_real_sign_in_page_and_stays_signed_out()
+    {
+        var browser = CreateBrowser();
+        var home = await browser.OpenAsync("/", Cancellation);
+
+        var signIn = await browser.SubmitAsync(home, ViewAsForm(home), new Dictionary<string, string> { ["account"] = "signed-out" }, Cancellation);
+
+        signIn.Path.ShouldBe("/account/sign-in");
+        signIn.Text.ShouldContain("friend / playground-friend");
+        (await browser.OpenAsync("/", Cancellation)).Path.ShouldBe("/account/sign-in");
+    }
+
+    [Fact]
+    public async Task View_as_refuses_a_post_without_the_form_token()
+    {
+        var browser = CreateBrowser();
+        await browser.OpenAsync("/", Cancellation);
+
+        using var content = new FormUrlEncodedContent(new Dictionary<string, string> { ["account"] = "friend" });
+        using var response = await browser.Client.PostAsync(new Uri("/playground/view-as", UriKind.Relative), content, Cancellation);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    private Browser CreateBrowser()
     {
         var client = _playground.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
 
-        var page = await new Browser(client).OpenAsync("/", TestContext.Current.CancellationToken);
-
-        page.Path.ShouldBe("/account/setup");
-        page.Document.QuerySelector(".environment-banner")!.TextContent.ShouldContain("Playground: every server here is simulated.");
+        // The automatic sign-in only answers pages, as a browser asks for them.
+        client.DefaultRequestHeaders.Accept.ParseAdd("text/html");
+        return new Browser(client);
     }
+
+    private static AngleSharp.Dom.IElement ViewAsForm(Page page) =>
+        page.Document.QuerySelector("form[action='/playground/view-as']")
+        ?? throw new InvalidOperationException("The page has no view-as switch.");
 }

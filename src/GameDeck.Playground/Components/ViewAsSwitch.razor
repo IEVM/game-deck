@@ -1,0 +1,27 @@
+@using GameDeck.Playground.Accounts
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@* Shown in the playground banner: switches between the sample accounts. A plain form
+   post, because signing in as someone else sets a new cookie. *@
+
+<form action="@PlaygroundSignIn.ViewAsPath" method="post">
+    <AntiforgeryToken />
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+        <span>View as</span>
+        <AuthorizeView>
+            <MudButtonGroup Size="Size.Small" Color="Color.Inherit" Variant="Variant.Outlined" OverrideStyles="false">
+                @foreach (var account in Accounts)
+                {
+                    var current = context.User.Identity?.Name == account;
+                    <MudButton ButtonType="ButtonType.Submit" name="account" value="@account"
+                               Variant="@(current ? Variant.Filled : Variant.Outlined)" aria-pressed="@(current ? "true" : "false")">@account</MudButton>
+                }
+                <MudButton ButtonType="ButtonType.Submit" name="account" value="@PlaygroundSignIn.SignedOut">Signed out</MudButton>
+            </MudButtonGroup>
+        </AuthorizeView>
+    </MudStack>
+</form>
+
+@code {
+    private static readonly string[] Accounts = [SampleAccounts.OwnerName, SampleAccounts.FriendName];
+}
