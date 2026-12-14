@@ -19,7 +19,7 @@ Each step starts with a discussion of its approach; nothing is implemented befor
 | --- | --- | --- |
 | Runtime | .NET 11, C#. Supported until November 2028, like .NET 10 LTS; move to .NET 12 (LTS) before then | Decided |
 | UI | Blazor Web App, interactive server rendering, all C# | Decided |
-| UI components | MudBlazor, themed after the old panel (dark navy, teal accent, flat bordered cards); usable on a phone, not designed for it first | Decided |
+| UI components | MudBlazor, themed after the old panel (dark navy, teal accent, flat bordered cards); usable on a phone, not designed for it first; see [ADR 0002](adr/0002-mudblazor-for-the-user-interface.md) and the [UI guidelines](ui-guidelines.md) | Decided |
 | Login | ASP.NET Core Identity accounts stored by the panel | Decided |
 | Existing servers | Adopted as they are; the panel manages adopted and catalog-created servers alike | Decided |
 | Git | Pull request per change, CI must pass, protected `main`; only the owner merges | Decided |

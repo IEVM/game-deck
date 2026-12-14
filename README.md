@@ -37,7 +37,7 @@ Without entering the shell, prefix a command with `nix develop --command`, which
 | `src/GameDeck.Web` | The production host. |
 | `src/GameDeck.Playground` | The playground host. |
 | `tests/` | One test project per source project that has tests. |
-| `docs/` | The implementation plan and architecture decision records (`docs/adr/`). |
+| `docs/` | The implementation plan, the [UI guidelines](docs/ui-guidelines.md) and architecture decision records (`docs/adr/`). |
 
 The reasons behind this layout are in the [implementation plan](docs/implementation-plan.md#architecture).
 
