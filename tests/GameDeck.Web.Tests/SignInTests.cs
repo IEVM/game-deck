@@ -1,6 +1,7 @@
 using System.Net;
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
+using GameDeck.Core.Activity;
 using GameDeck.Testing;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -161,6 +162,66 @@ public sealed class SignInTests : IAsyncLifetime
 
         locked.Path.ShouldBe("/account/sign-in");
         locked.Text.ShouldContain("locked for 15 minutes");
+        var latest = await LatestActivityAsync();
+        latest.Action.ShouldBe(ActivityAction.LockedOut);
+        latest.SubjectName.ShouldBe("anna");
+    }
+
+    [Fact]
+    public async Task A_lockout_ends_after_fifteen_minutes()
+    {
+        await _panel.CreateOwnerAsync();
+        var temporary = await _panel.CreateFriendAsync("anna");
+        var browser = _panel.CreateBrowser();
+
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            await SignInAsync(browser, "anna", "not the password");
+        }
+
+        _panel.Clock.Advance(TimeSpan.FromMinutes(15) - TimeSpan.FromSeconds(1));
+        (await SignInAsync(browser, "anna", temporary)).Text.ShouldContain("locked for 15 minutes");
+
+        _panel.Clock.Advance(TimeSpan.FromSeconds(2));
+        (await SignInAsync(browser, "anna", temporary)).Path.ShouldBe("/account/password");
+    }
+
+    [Fact]
+    public async Task Resetting_a_password_signs_the_account_out_everywhere_within_a_minute() =>
+        await ShouldSignOutWithinAMinuteAsync(async (accounts, owner, anna) => await accounts.ResetPasswordAsync(owner, anna));
+
+    [Fact]
+    public async Task Disabling_an_account_signs_it_out_everywhere_within_a_minute() =>
+        await ShouldSignOutWithinAMinuteAsync((accounts, owner, anna) => accounts.DisableAsync(owner, anna));
+
+    [Fact]
+    public async Task Remember_me_keeps_the_browser_signed_in_for_fourteen_days_and_across_restarts()
+    {
+        await _panel.CreateOwnerAsync();
+        var temporary = await _panel.CreateFriendAsync("anna");
+        var cookies = new CookieContainer();
+
+        await SignInAsync(_panel.CreateBrowser(cookies), "anna", temporary, rememberMe: true);
+
+        SignInCookie(cookies).Expires.ToUniversalTime().ShouldBe(_panel.Clock.GetUtcNow().UtcDateTime.AddDays(14), TimeSpan.FromSeconds(1));
+
+        // The keys that protect the cookie are in the database, so an update or a reboot
+        // does not sign anyone out.
+        await using var restarted = await _panel.RestartAsync();
+        (await restarted.CreateBrowser(cookies).OpenAsync("/account/password", Cancellation)).Path.ShouldBe("/account/password");
+    }
+
+    [Fact]
+    public async Task Without_remember_me_the_sign_in_ends_with_the_browser_session()
+    {
+        await _panel.CreateOwnerAsync();
+        var temporary = await _panel.CreateFriendAsync("anna");
+        var cookies = new CookieContainer();
+
+        await SignInAsync(_panel.CreateBrowser(cookies), "anna", temporary);
+
+        // No expiry date: the browser forgets the cookie when it closes.
+        SignInCookie(cookies).Expires.ShouldBe(DateTime.MinValue);
     }
 
     [Theory]
@@ -236,16 +297,48 @@ public sealed class SignInTests : IAsyncLifetime
         (await browser.OpenAsync("/account/password", Cancellation)).Path.ShouldBe("/account/sign-in");
     }
 
-    private static async Task<Page> SignInAsync(Browser browser, string userName, string password, string? returnUrl = null)
+    private static async Task<Page> SignInAsync(
+        Browser browser,
+        string userName,
+        string password,
+        string? returnUrl = null,
+        bool rememberMe = false)
     {
         var path = returnUrl is null ? "/account/sign-in" : $"/account/sign-in?ReturnUrl={Uri.EscapeDataString(returnUrl)}";
         var signIn = await browser.OpenAsync(path, Cancellation);
-        return await browser.SubmitAsync(signIn, "sign-in", new Dictionary<string, string>
+        var fields = new Dictionary<string, string>
         {
             ["Input.UserName"] = userName,
             ["Input.Password"] = password,
-        }, Cancellation);
+        };
+        if (rememberMe)
+        {
+            fields["Input.RememberMe"] = "true";
+        }
+
+        return await browser.SubmitAsync(signIn, "sign-in", fields, Cancellation);
     }
+
+    private async Task ShouldSignOutWithinAMinuteAsync(Func<AccountManagement, Actor, UserId, Task<Result>> change)
+    {
+        await _panel.CreateOwnerAsync();
+        var temporary = await _panel.CreateFriendAsync("anna");
+        var browser = _panel.CreateBrowser();
+        await SignInAsync(browser, "anna", temporary);
+
+        await _panel.ManageAsync("anna", change);
+
+        // The cookie is checked against the database once a minute, not on every request.
+        (await browser.OpenAsync("/account/password", Cancellation)).Path.ShouldBe("/account/password");
+        _panel.Clock.Advance(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(1));
+        (await browser.OpenAsync("/account/password", Cancellation)).Path.ShouldBe("/account/sign-in");
+    }
+
+    private static Cookie SignInCookie(CookieContainer cookies) =>
+        cookies.GetCookies(new Uri("https://localhost"))["__Host-GameDeck"].ShouldNotBeNull();
+
+    private async Task<ActivityEntry> LatestActivityAsync() =>
+        (await _panel.Services.GetRequiredService<IActivityLog>().ListRecentAsync(1, Cancellation)).Single();
 
     private string SetupCode() =>
         _panel.Services.GetRequiredService<SetupCode>().Value;
