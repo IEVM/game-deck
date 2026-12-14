@@ -1,4 +1,5 @@
 using GameDeck.Core;
+using GameDeck.Persistence;
 using GameDeck.Simulation;
 using GameDeck.Ui;
 using MudBlazor;
@@ -12,8 +13,13 @@ builder.Host.UseDefaultServiceProvider(options =>
     options.ValidateOnBuild = true;
 });
 
+// A fresh database in memory on every start: a restart is also a reset.
+var database = new InMemoryDatabase();
+builder.Services.AddSingleton(database);
+
 builder.Services
     .AddCore()
+    .AddPersistence(database.ConnectionString)
     .AddSimulation()
     .AddUi(options =>
     {
@@ -25,5 +31,6 @@ builder.Services
     });
 
 var app = builder.Build();
+await app.Services.MigrateDatabaseAsync();
 app.UseUi();
 await app.RunAsync();

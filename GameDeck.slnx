@@ -2,13 +2,16 @@
   <Folder Name="/src/">
     <Project Path="src/GameDeck.Core/GameDeck.Core.csproj" />
     <Project Path="src/GameDeck.Infrastructure/GameDeck.Infrastructure.csproj" />
+    <Project Path="src/GameDeck.Persistence/GameDeck.Persistence.csproj" />
     <Project Path="src/GameDeck.Simulation/GameDeck.Simulation.csproj" />
     <Project Path="src/GameDeck.Ui/GameDeck.Ui.csproj" />
     <Project Path="src/GameDeck.Web/GameDeck.Web.csproj" />
     <Project Path="src/GameDeck.Playground/GameDeck.Playground.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/GameDeck.Testing/GameDeck.Testing.csproj" />
     <Project Path="tests/GameDeck.Core.Tests/GameDeck.Core.Tests.csproj" />
+    <Project Path="tests/GameDeck.Persistence.Tests/GameDeck.Persistence.Tests.csproj" />
     <Project Path="tests/GameDeck.Web.Tests/GameDeck.Web.Tests.csproj" />
     <Project Path="tests/GameDeck.Playground.Tests/GameDeck.Playground.Tests.csproj" />
   </Folder>
