@@ -1,0 +1,15 @@
+@inject IOptions<UiOptions> Options
+
+<MudNavMenu Color="Color.Primary">
+    <MudText Typo="Typo.overline" Class="gd-nav-title">Workspace</MudText>
+    <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Dns">Servers</MudNavLink>
+
+    @if (Options.Value.AdditionalNavigation.Count > 0)
+    {
+        <MudText Typo="Typo.overline" Class="gd-nav-title">This environment</MudText>
+        @foreach (var link in Options.Value.AdditionalNavigation)
+        {
+            <MudNavLink Href="@link.Href" Icon="@link.Icon">@link.Title</MudNavLink>
+        }
+    }
+</MudNavMenu>

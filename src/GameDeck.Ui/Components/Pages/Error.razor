@@ -1,16 +1,17 @@
 @page "/error"
+@attribute [ExcludeFromInteractiveRouting]
 @using System.Diagnostics
 @using Microsoft.AspNetCore.Http
 
 <PageTitle>Error</PageTitle>
 
-<h1>Something went wrong</h1>
-
-<p>The request could not be completed.</p>
+<PageHeading Eyebrow="Error" Title="Something went wrong">
+    The request could not be completed.
+</PageHeading>
 
 @if (!string.IsNullOrEmpty(RequestId))
 {
-    <p>Request ID: <code>@RequestId</code></p>
+    <MudText Class="gd-muted">Request ID: <code>@RequestId</code></MudText>
 }
 
 @code {

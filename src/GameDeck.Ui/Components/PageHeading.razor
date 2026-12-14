@@ -1,0 +1,20 @@
+@* The heading every page starts with: a small teal label above a large title. *@
+<header class="gd-heading">
+    <MudText Typo="Typo.overline" Class="gd-eyebrow">@Eyebrow</MudText>
+    <MudText Typo="Typo.h3" HtmlTag="h1">@Title<span class="gd-heading-period">.</span></MudText>
+    @if (ChildContent is not null)
+    {
+        <MudText Class="gd-heading-lead">@ChildContent</MudText>
+    }
+</header>
+
+@code {
+    [Parameter, EditorRequired]
+    public required string Eyebrow { get; set; }
+
+    [Parameter, EditorRequired]
+    public required string Title { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

@@ -15,7 +15,7 @@ public sealed class WebHostTests(WebApplicationFactory<Program> factory) : IClas
         var html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        html.ShouldContain("<h1>GameDeck</h1>");
+        html.ShouldContain("<title>GameDeck</title>");
         html.ShouldNotContain("environment-banner");
     }
 

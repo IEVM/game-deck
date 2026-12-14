@@ -1,4 +1,6 @@
-<Router AppAssembly="typeof(Routes).Assembly" NotFoundPage="typeof(Pages.NotFound)">
+@inject IOptions<UiOptions> Options
+
+<Router AppAssembly="typeof(Routes).Assembly" AdditionalAssemblies="Options.Value.AdditionalPageAssemblies" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
         <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
         <FocusOnNavigate RouteData="routeData" Selector="h1" />

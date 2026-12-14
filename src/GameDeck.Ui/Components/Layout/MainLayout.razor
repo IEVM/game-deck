@@ -1,17 +1,43 @@
 @inherits LayoutComponentBase
 @inject IOptions<UiOptions> Options
 
-@if (Options.Value.EnvironmentBanner is { } banner)
-{
-    <p class="environment-banner" role="note">@banner</p>
-}
+<MudThemeProvider Theme="GameDeckTheme.Theme" IsDarkMode="true" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
 
-<main>
-    @Body
-</main>
+<MudLayout>
+    @* On small screens the navigation is a drawer opened from this bar; from medium width on it is always shown. *@
+    <MudAppBar Elevation="0" Dense="true" Class="gd-appbar">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu" Color="Color.Inherit" Edge="Edge.Start" OnClick="ToggleNavigation" aria-label="Open navigation" />
+        <Brand />
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_navigationOpen" Variant="DrawerVariant.Responsive" Breakpoint="Breakpoint.Md" Elevation="0" Class="gd-drawer">
+        <div class="gd-drawer-brand"><Brand /></div>
+        <NavMenu />
+    </MudDrawer>
+
+    <MudMainContent Class="gd-main">
+        @if (Options.Value.EnvironmentBanner is { } banner)
+        {
+            <p class="environment-banner" role="note">@banner</p>
+        }
+
+        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="gd-content">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
     <a href="." class="reload">Reload</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    private bool _navigationOpen = true;
+
+    private void ToggleNavigation() => _navigationOpen = !_navigationOpen;
+}
