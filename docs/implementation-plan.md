@@ -1,0 +1,312 @@
+# GameDeck implementation plan
+
+GameDeck is a self-hosted panel for running game servers as Docker containers on one homelab host. This is a rewrite of the earlier Node version in .NET. This document records the decisions made so far, the engineering rules the code follows, and the order in which the work is done.
+
+Each step starts with a discussion of its approach; nothing is implemented before that is agreed. Decisions below can still be revisited in those discussions.
+
+## Goals
+
+- **Shared control with permissions.** Several people log in with their own accounts. The owner decides per person and per server what they may do, for example restart one server but not touch its world. Every action records who did it.
+- **Reachable from anywhere on the tailnet.** Served through Caddy at the host's Tailscale name (`https://<machine>.<tailnet>.ts.net`) with a certificate from Tailscale. Never exposed to the public internet.
+- **Click and run.** New game servers are created from templates in a game catalog. No compose file has to exist first. Existing containers can be adopted as they are.
+- **Hands-off updates.** The panel updates itself to the latest `main` build that passed CI, on a button press or on a schedule, and rolls back if the new version does not come up healthy. Game servers are updated by per-game recipes (Enshrouded: delete the Steam app manifest, then restart) that can be scheduled.
+- **Everything the old panel did.** RAM planner with exclusive groups and quick combinations, live and history charts, logs, world upload and restore.
+- **A reference codebase.** Clean code, thorough tests and deliberate design are requirements, not extras.
+
+## Decisions
+
+| Topic | Decision | Status |
+| --- | --- | --- |
+| Runtime | .NET 11, C#. Supported until November 2028, like .NET 10 LTS; move to .NET 12 (LTS) before then | Decided |
+| UI | Blazor Web App, interactive server rendering, all C# | Decided |
+| Login | ASP.NET Core Identity accounts stored by the panel | Decided |
+| Existing servers | Adopted as they are; the panel manages adopted and catalog-created servers alike | Decided |
+| Git | Pull request per change, CI must pass, protected `main`, owner merges | Decided |
+| Data access | EF Core with SQLite, under the rules in [Data access](#data-access) | Decided |
+| Solution layout | See [Architecture](#architecture) | Decided |
+| Game catalog | Separate repository of declarative game manifests, see [Game catalog](#game-catalog) | Decided |
+| Playground | Separate host with a simulated Docker and host, see [Playground](#playground) | Decided |
+| Backups | restic; destinations chosen in the panel: the host's second SSD plus an outside cloud store; schedules set per server; see [Backups](#backups) | Decided |
+| Dev environment | Nix flake with a pinned .NET SDK, see [Nix](#nix) | Decided |
+| Security tooling | See [Security](#security) | Decided |
+| License | AGPL-3.0 | Decided |
+| Homelab host | Debian or Ubuntu with Docker Engine and the Compose plugin; the install script targets these | Decided |
+
+## Architecture
+
+### Projects
+
+```
+src/
+  GameDeck.Core            What the panel does: domain rules (planner, permissions, catalog manifests),
+                           use cases (start a server, grant a permission, …) and the interfaces it needs
+                           from the outside world. References nothing else in the solution.
+  GameDeck.Infrastructure  How it talks to the world: EF Core and SQLite, the Docker adapter,
+                           /proc and cgroup readers, catalog download.
+  GameDeck.Simulation      A simulated Docker daemon and host: containers that take time to stop,
+                           RAM and CPU curves, a local catalog. Used by the playground and by tests.
+  GameDeck.Ui              The Blazor components, pages and layout (a Razor class library).
+  GameDeck.Web             The production host: Program.cs that wires Core + Infrastructure + Ui.
+  GameDeck.Playground      The playground host: Program.cs that wires Core + Simulation + Ui.
+tests/
+  GameDeck.Core.Tests            unit tests, fast, no I/O
+  GameDeck.Infrastructure.Tests  against real SQLite and real Docker
+  GameDeck.Ui.Tests              component tests (bUnit)
+  GameDeck.Web.Tests             the whole app in memory: login, permissions, security headers
+  GameDeck.Playground.Tests      the playground starts and serves the app
+```
+
+Dependencies only point one way, and the compiler enforces it:
+
+```
+Web ──────────► Infrastructure ─┐
+ │                              ├──► Core
+ └──► Ui ───────────────────────┘
+Playground ──► Simulation ──────────► Core
+     └───────► Ui
+```
+
+Why this shape:
+
+- **Core cannot depend on a database or on Docker**, so the rules are tested in milliseconds without either, and they cannot quietly grow a dependency on them.
+- **Swapping the outside world is a host decision.** Production and playground differ only in which adapters their `Program.cs` registers. The simulated adapters are not part of the production image at all, so the production panel cannot be switched into a fake mode by a setting.
+- **The hosts stay tiny.** `Web` and `Playground` hold configuration and wiring only; there is little in them to test beyond "it starts and serves the app". Each host has its own test project, because both define a `Program` class.
+
+A test project is created together with its first real test, not before.
+
+Inside each project, code is grouped by feature (`Servers/`, `Accounts/`, `Catalog/`, `Monitoring/`), not by technical kind (`Services/`, `Models/`).
+
+### Sharing types between layers
+
+Blazor Server runs the UI and the backend in one process, so there is no HTTP API between them and no duplicated request and response classes. The UI calls Core's use cases and displays the records they return. Core's domain classes are also what EF Core stores; the mapping is configured in Infrastructure, so Core needs no database attributes and there is no second set of "entity" classes to copy values between.
+
+The one rule: the UI never gets a tracked EF entity or a `DbContext`. It works with the records the use cases return, so a component cannot save something by accident.
+
+### Data access
+
+EF Core with SQLite. EF Core avoids the usual Hibernate pain by default, and these rules keep it that way:
+
+- No lazy loading: related data is loaded explicitly, so every query is visible in the code.
+- Reads project straight into records (`Select(...)`), untracked.
+- A database context lives for one operation, created by `IDbContextFactory`; Blazor Server connections live for hours, so a context per connection would hold stale data.
+- The schema comes from the C# model through migrations, which are checked in, reviewed in pull requests and applied on start. Tests run against the real migrations.
+- No generic repository on top: the context already is one.
+
+The day-to-day experience is close to Prisma: the model is the schema, queries are typed and checked by the compiler, and migrations are generated.
+
+### Dependency injection
+
+- Constructor injection only. No service locator, no `IServiceProvider` passed around.
+- Each project registers its own services in one extension method (`AddCore()`, `AddInfrastructure()`, `AddSimulation()`, `AddUi()`). The hosts' `Program.cs` are the only composition roots.
+- Interfaces exist where something replaceable stands behind them: Docker, the host's counters, the catalog source, the filesystem. Classes with a single implementation are not given an interface for its own sake.
+- Time comes from `TimeProvider` (the fake one in tests), never from `DateTime.Now`.
+- Settings use the options pattern with validation on start, so a wrong setting stops the panel at start rather than failing later.
+- Lifetimes are chosen deliberately and tested: the container is built with scope validation on in every environment.
+
+### Patterns in use
+
+Only where they solve a problem here:
+
+- **Adapter**: Docker behind `IContainerRuntime`, shaped by what the panel needs rather than by Docker's API.
+- **Strategy / interpreter**: catalog manifests describe game actions as steps; the panel provides the step implementations.
+- **Observer**: server state, activity and samples are pushed to open pages.
+- **Background work queue**: actions run outside the browser connection, so closing the page does not cancel them. One lock per server, not one for the whole panel.
+- **Result values for expected outcomes** ("not enough RAM", "no permission"); exceptions are for faults.
+
+Deliberately not used: a mediator library, CQRS, object mappers, generic repositories.
+
+## Engineering standards
+
+### Code quality gates
+
+Applied to every project through `Directory.Build.props`:
+
+- Nullable reference types on; warnings are errors.
+- .NET analyzers at the recommended level, code style enforced in the build, one `.editorconfig`.
+- Package versions in one place (central package management).
+- Classes `sealed` unless designed for inheritance; records for values.
+
+CI fails when any of these fail, and when `dotnet format` would change a file.
+
+### Testing
+
+- **Core**: unit tests with hand-written fakes (the simulated adapters) rather than mocking frameworks.
+- **Infrastructure**: integration tests against real SQLite with the real migrations, and against the real Docker daemon using throwaway, labelled containers that are removed afterwards.
+- **Ui**: component tests with bUnit.
+- **Web**: the whole app through `WebApplicationFactory`: logging in, being refused without permission, security headers, antiforgery.
+- Libraries: xUnit v3, Shouldly, NSubstitute only where a fake would be overkill.
+- Test names state the behaviour (`Restart_is_refused_without_control_permission`).
+- Coverage is measured and reported in CI. There is no percentage gate; reviews judge whether behaviour is tested.
+- Browser end-to-end tests are left out for now (Playwright is awkward on NixOS) and revisited when the UI settles.
+
+### Git workflow
+
+- `main` is protected by a GitHub ruleset: changes only through pull requests, required checks must pass, linear history, no force pushes, no deletion.
+- Conventional Commits (`feat:`, `fix:`, `test:`, `refactor:`, `build:`, `ci:`, `docs:`), checked in CI.
+- Commits are small and atomic; each one builds and passes the tests. Pull requests are merged with rebase so these commits stay in history.
+- Architecture decisions are recorded as short ADRs in `docs/adr/`.
+
+### Nix
+
+- `flake.nix` provides a development shell with the .NET 11 SDK and the tools CI uses (gitleaks, ShellCheck, nixfmt); `flake.lock` pins the exact versions.
+- Build and test with `nix develop -c dotnet build` / `dotnet test`, or inside `nix develop`. With direnv the shell loads on entering the folder.
+- CI runs the same `nix develop` commands on GitHub's Ubuntu runners, so local builds and CI use the identical toolchain. `global.json` only sets the minimum SDK.
+- The release image is built from a Dockerfile on Microsoft's .NET images, pinned by digest.
+
+### Security
+
+The panel holds the Docker socket, which is root on the host. Security is designed in, and checked automatically. OWASP ASVS level 2 is the checklist for authentication, sessions and access control.
+
+In the application:
+
+- Permissions are checked in the Core use cases, not only by hiding buttons, so every entry point (UI, scheduler, a future API) passes the same check.
+- Permissions per user per server: **View**, **Control** (start, stop, restart), **Logs**, **Files** (world upload and restore), **Configure**. The owner has everything plus user management.
+- Destructive actions always make a backup first and keep a configurable number of them; there is no action that deletes a world without one.
+- Two-factor authentication (TOTP) for the owner account; account lockout per account, not per address.
+- Every action goes to an activity log with its actor (a user, or the scheduler).
+- Antiforgery, strict security headers and a content security policy; the container runs as a non-root user with a read-only filesystem and no added capabilities.
+- Catalog manifests cannot ask for privileged containers, host networking, the Docker socket or host paths outside the panel's game data folder; the panel refuses such manifests.
+
+In CI (the repository is public, so GitHub's security features are free):
+
+| Check | Catches |
+| --- | --- |
+| CodeQL | Injection, path traversal and similar flaws in the C# code |
+| NuGet audit (build fails on known-vulnerable packages, including transitive ones) and Dependabot | Vulnerable dependencies |
+| Secret scanning with push protection, plus gitleaks in CI | Committed passwords and tokens |
+| ZAP baseline scan (formerly OWASP ZAP) against the playground | Missing headers, cookie flags, common web flaws |
+| Trivy on the built image | Vulnerable packages in the container image |
+| GitHub Actions pinned by commit hash, minimal token permissions | A compromised third-party action |
+
+For self-updates, every image CI publishes carries a signed build attestation. The panel only installs an image whose signature proves it was built by this repository's workflow from `main`.
+
+## Game catalog
+
+Game support lives in a separate repository, `game-deck-catalog`, so adding a game does not need a panel release.
+
+- Each game is a manifest: image, ports, volumes, environment, the settings shown in the "create server" form, and named actions (update, upload world, restore world) written as steps from a fixed vocabulary that the panel implements, such as *stop*, *delete file*, *start*, *wait for log line*, *swap folder with backup*.
+- New games and new recipes only change the catalog. A new kind of step needs a panel release.
+- The catalog's CI validates every manifest against the schema the panel publishes, and smoke-tests each template by starting it.
+- The panel downloads the catalog from the catalog repository's releases, pinned to a version, and shows what changed before using a new version.
+- Manifests declare the schema version they need; the panel ignores manifests it is too old for and says so.
+
+Since a manifest can create containers, the catalog is treated as code: same protected-branch workflow, and the panel's restrictions above apply whatever a manifest says.
+
+## Backups
+
+There are two kinds, because they protect against different things.
+
+**Undo points.** Before any action that changes a world (upload, restore, game update) the current world is renamed to `<world>.backup-<time>` on the same disk. This is instant and makes the action reversible. It is not a backup: it shares the world's disk and folder.
+
+**Backups** are made with [restic](https://restic.net), run in a short-lived helper container with the game's folders mounted read-only. restic stores only what changed, encrypts everything, verifies its own data and thins out old snapshots by rule.
+
+### Destinations
+
+The owner manages backup destinations on a settings page: add one, test the connection, see when it last received a backup and whether its last check passed.
+
+- Supported kinds: a folder on another disk of the host, SFTP (a NAS or a rented storage box), and S3-compatible storage (Backblaze B2 and others).
+- Every backup goes to every enabled destination.
+- Credentials are stored encrypted in the panel's database.
+- The panel generates the restic password when the first destination is added and shows it once, for the owner's password manager. Without it no backup can be read, so it must not exist only on the host.
+
+The homelab uses two: the host's second SSD, which does **not** hold the game data (fast restores, protects against one disk failing), and a small cloud store outside the house. The cloud store has to allow a key that can add backups but not delete them (Backblaze B2's per-key permissions can do this; to be confirmed when step 4 is built). Only the second protects against theft, fire, a power surge that kills both disks, or a compromised panel: the panel holds the Docker socket and can therefore reach every disk in the host, so only a destination whose key can add backups but not delete them is out of its reach. Old snapshots there are thinned out by the storage's own rules or by a separate key the panel does not hold.
+
+### When backups run
+
+- **On a schedule set per server** by anyone with the **Configure** permission on it. There is no schedule by default. For a game that has to stop to be backed up (Enshrouded), the schedule form says so.
+- **Before every game update, always.** This cannot be switched off, so an automatic update can always be undone.
+- **On demand** with a button (permission **Control**).
+- The panel's own database is backed up daily through SQLite's online backup.
+
+A server whose last backup is older than a set number of days is flagged on its card.
+
+### Consistency
+
+Copying a world while the game writes to it can produce a damaged backup. Each catalog manifest says how to back its game up safely: Minecraft runs `save-off` and `save-all flush` over RCON, backs up and runs `save-on`, with no downtime; Enshrouded is stopped, backed up and started again. A game whose manifest says nothing is stopped for the backup.
+
+### Retention
+
+Per server, defaults that can be changed: the last 10 backups, plus one a day for 14 days, one a week for 8 weeks and one a month for 12 months.
+
+### Restoring and checking
+
+- A server's backup list shows each backup's time, size and reason (scheduled, before an update, by hand).
+- **Restore** (permission **Files**) first makes an undo point of the current world, so a restore can itself be undone.
+- **Download** (permission **Files**) gives the world as a zip.
+- Backups cannot be deleted from the panel.
+- Weekly, the panel restores the newest backup of each server into a temporary folder and checks that it looks like a world (the manifest names a marker file, such as `level.dat`), and runs restic's own integrity check. Failures are shown prominently.
+
+### In the architecture
+
+Core holds the retention rules and the use cases (back up, restore, list) behind an `IBackupStore` interface; Infrastructure implements it with restic; Simulation keeps backups in memory, so the playground shows backup lists and restores without touching disks.
+
+## Playground
+
+`GameDeck.Playground` runs the real UI against `GameDeck.Simulation` instead of Docker and the host:
+
+- Scenarios to start from: a quiet evening, everything over the RAM budget, a server that takes a minute to stop, missing containers, a failing update.
+- Simulated time can be sped up, so history charts fill in seconds.
+- One click switches between users (owner, restricted friend) to check what each sees.
+- Reset brings everything back to the scenario's start. No real container is ever touched.
+- Runs with `dotnet watch` for hot reload while working on the UI.
+
+The same simulation runs in CI for the ZAP scan and in the Core tests.
+
+## Steps
+
+Each step is its own branch and pull request (or a few), starts with a methodology discussion, and ends deployable.
+
+### Step 0: Foundation
+
+- README (what GameDeck is, status, how to develop), license, `.gitignore` for .NET, Nix and editors (keeping `legacy/` out).
+- Flake, solution skeleton with all projects, `Directory.Build.props`, central package management with lock files, `.editorconfig`.
+- CI through Nix: build, tests with coverage, lint (format, nixfmt, ShellCheck), NuGet audit, CodeQL, gitleaks, commit message check. Dependabot. `main` ruleset.
+- Playground host that starts and shows a placeholder page; production host likewise. Test that the production host does not ship the simulation.
+- ADR 0001, which sets up the decision records.
+
+Done when: an empty app builds, tests and starts in both hosts, locally through Nix and in CI, and `main` is protected.
+
+### Step 1: Accounts, permissions and server control
+
+- Identity with owner setup on first start, TOTP for the owner, user management.
+- Adopting existing containers; start, stop, restart, logs; per-server permissions and locks.
+- Activity log.
+- Playground scenarios for all of the above.
+
+Done when: the brother's account can restart exactly the servers it is allowed to and nothing else, proven by tests.
+
+### Step 2: Delivery and self-update
+
+- Release image, signed attestation, published to GitHub's container registry from `main`.
+- Install script, published with each release: `curl -fsSL <release URL>/install.sh | sh`, or download, read and run it. It checks for Docker and Compose, asks for an install folder, writes `compose.yaml` and the Caddy configuration, generates secrets, and starts the panel, which then asks for the owner account in the browser. It installs the release it was published with, a checksum is published next to it, and running it again repairs an installation without touching its data. CI runs ShellCheck on it and a full install on a clean runner.
+- Deployment guide for doing the same by hand: Docker Compose, Caddy with the Tailscale certificate, sharing the machine with another Tailscale user, and preparing the second SSD (format, mount) for backups.
+- Self-update with signature check, health check and rollback; button and schedule.
+- ZAP and Trivy scans in CI.
+
+Done when: merging to `main` ends with the homelab running the new version without anyone logging in to the host.
+
+### Step 3: Monitoring and planning
+
+- Sampler, live charts, minute history in SQLite with retention, per-server peaks, throttling and CPU wait.
+- RAM planner, exclusive groups, quick combinations, the "start anyway" override.
+- Optional import of the old panel's history files.
+
+### Step 4: Game catalog, backups, game actions and scheduler
+
+- Manifest schema and interpreter; the catalog repository with Minecraft and Enshrouded.
+- Backups: destinations page, restic integration, per-server schedules and retention, restore, download, weekly restore test.
+- Game actions: update (including the Enshrouded manifest fix), world upload, world restore.
+- Scheduler for backups, game updates, restarts and panel updates, with its runs in the activity log.
+
+Backups land before automatic game updates can be switched on.
+
+### Step 5: Creating servers
+
+- "New server" from a catalog template, starting with Valheim.
+- Where game data lives on the host, port allocation and conflict checks, removal of a server (keeping its data unless explicitly deleted).
+
+## Open questions
+
+- Which cloud provider for the outside backups (owner is choosing a free or small plan).
+- Do friends join the games through Tailscale or through ports forwarded on the router? This decides what a template's port settings mean.
+- Which host folder should hold the data of servers the panel creates?
