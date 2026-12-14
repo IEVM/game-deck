@@ -1,0 +1,209 @@
+@page "/styleguide"
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+
+@* Sample data only: this page exists to judge the look, and is not part of the production panel. *@
+
+<PageTitle>Style guide · GameDeck</PageTitle>
+
+<PageHeading Eyebrow="Style guide" Title="Server overview">
+    How the panel looks, with made-up servers. Everything on this page is sample data.
+</PageHeading>
+
+<MudGrid Spacing="3" Class="mb-8">
+    @foreach (var stat in Stats)
+    {
+        <MudItem xs="6" md="3">
+            <MudPaper Outlined="true" Class="gd-card pa-5">
+                <div class="gd-label">@stat.Label</div>
+                <MudText Typo="Typo.h4" Class="mt-2" Style="font-weight: 750; letter-spacing: -0.03em;">
+                    <span style="@(stat.Highlight ? "color: var(--gd-teal)" : null)">@stat.Value</span>
+                    <span class="gd-muted gd-unit">@stat.Unit</span>
+                </MudText>
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+<MudText Typo="Typo.overline" Class="gd-eyebrow">01 / Servers</MudText>
+<MudText Typo="Typo.h5" HtmlTag="h2" Class="mb-4" Style="font-weight: 700;">Game servers</MudText>
+
+<MudGrid Spacing="3" Class="mb-10">
+    @foreach (var server in Servers)
+    {
+        <MudItem xs="12" sm="6" lg="3">
+            <MudPaper Outlined="true" Class="gd-card pa-5" Style="height: 100%;">
+                <div class="d-flex align-center gap-3 mb-3">
+                    <MudAvatar Rounded="true" Style="@($"background: {server.Colour}22; color: {server.Colour}; font-weight: 700;")">@server.Name[0]</MudAvatar>
+                    <div style="min-width: 0;">
+                        <MudText Typo="Typo.h6" Style="font-weight: 700; line-height: 1.2;">@server.Name</MudText>
+                        <MudText Typo="Typo.caption" Class="gd-muted">@server.Description</MudText>
+                    </div>
+                </div>
+
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="server.StateColour" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@server.State</MudChip>
+
+                @if (server.Progress is { } progress)
+                {
+                    <MudProgressLinear Color="Color.Warning" Value="progress" Rounded="true" Class="my-3" />
+                    <MudText Typo="Typo.caption" Class="gd-muted">Stopping, @server.ProgressText</MudText>
+                }
+
+                <MudDivider Class="my-4" />
+
+                <div class="d-flex justify-space-between mb-1">
+                    <MudText Typo="Typo.body2" Class="gd-muted">RAM now</MudText>
+                    <MudText Typo="Typo.body2" Style="font-weight: 700;">@server.Ram</MudText>
+                </div>
+                <div class="d-flex justify-space-between mb-4">
+                    <MudText Typo="Typo.body2" Class="gd-muted">Plan for</MudText>
+                    <MudText Typo="Typo.body2">@server.PlanFor</MudText>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    @if (server.CanStart)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => Start(server)">Start</MudButton>
+                    }
+                    @if (server.CanStop)
+                    {
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="() => ConfirmRestart(server)">Restart</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop">Stop</MudButton>
+                    }
+                    <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Article" Disabled="!server.Installed">Logs</MudButton>
+                </div>
+            </MudPaper>
+        </MudItem>
+    }
+</MudGrid>
+
+<MudText Typo="Typo.overline" Class="gd-eyebrow">02 / Plan</MudText>
+<MudText Typo="Typo.h5" HtmlTag="h2" Class="mb-4" Style="font-weight: 700;">Capacity</MudText>
+
+<MudPaper Outlined="true" Class="gd-card pa-6 mb-4">
+    <div class="d-flex justify-space-between align-start mb-4">
+        <div>
+            <div class="gd-label">Projected RAM</div>
+            <MudText Typo="Typo.h3" Style="font-weight: 750; letter-spacing: -0.04em;">
+                21.4 <span class="gd-muted gd-of">/ 31.4 GiB</span>
+            </MudText>
+        </div>
+        <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined">Within budget</MudChip>
+    </div>
+    <div class="d-flex" style="height: 14px; border-radius: 7px; overflow: hidden; background: #1d2633; gap: 2px;">
+        @foreach (var part in Capacity)
+        {
+            <div title="@part.Label" style="@($"width: {part.Percent}%; background: {part.Colour};")"></div>
+        }
+    </div>
+    <div class="d-flex flex-wrap gap-4 mt-3">
+        @foreach (var part in Capacity)
+        {
+            <MudText Typo="Typo.caption" Class="gd-muted">
+                <span style="@($"display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: {part.Colour};")"></span>@part.Label
+            </MudText>
+        }
+    </div>
+</MudPaper>
+
+<MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-10">
+    Enshrouded is CPU-intensive; the N100 may struggle even if RAM fits.
+</MudAlert>
+
+<MudText Typo="Typo.overline" Class="gd-eyebrow">03 / Building blocks</MudText>
+<MudText Typo="Typo.h5" HtmlTag="h2" Class="mb-4" Style="font-weight: 700;">Components</MudText>
+
+<MudPaper Outlined="true" Class="gd-card pa-6">
+    <div class="gd-label mb-3">Buttons</div>
+    <div class="d-flex flex-wrap gap-3 mb-6">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary">Primary</MudButton>
+        <MudButton Variant="Variant.Outlined">Secondary</MudButton>
+        <MudButton Variant="Variant.Outlined" Color="Color.Error">Dangerous</MudButton>
+        <MudButton Variant="Variant.Text">Quiet</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="true">Disabled</MudButton>
+    </div>
+
+    <div class="gd-label mb-3">Status badges</div>
+    <div class="d-flex flex-wrap gap-2 mb-6">
+        <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined">Running</MudChip>
+        <MudChip T="string" Variant="Variant.Outlined">Stopped</MudChip>
+        <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined">Busy</MudChip>
+        <MudChip T="string" Color="Color.Error" Variant="Variant.Outlined">Crashed</MudChip>
+        <MudChip T="string" Color="Color.Secondary" Variant="Variant.Outlined">Owner</MudChip>
+    </div>
+
+    <div class="gd-label mb-3">Form fields</div>
+    <MudGrid Spacing="3" Class="mb-6">
+        <MudItem xs="12" sm="6">
+            <MudTextField T="string" Label="Display name" Variant="Variant.Outlined" Value="@("Minecraft")" />
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <MudNumericField T="double" Label="Plan for (GiB)" Variant="Variant.Outlined" Value="6" Step="0.25" />
+        </MudItem>
+        <MudItem xs="12">
+            <MudSwitch T="bool" Color="Color.Primary" Value="true">May start this server</MudSwitch>
+        </MudItem>
+    </MudGrid>
+
+    <div class="gd-label mb-3">Feedback</div>
+    <div class="d-flex flex-wrap gap-3">
+        <MudButton Variant="Variant.Outlined" OnClick="() => ConfirmRestart(Servers[0])">Open a confirmation</MudButton>
+        <MudButton Variant="Variant.Outlined" OnClick="ShowNotification">Show a notification</MudButton>
+    </div>
+</MudPaper>
+
+@code {
+    private sealed record Stat(string Label, string Value, string Unit, bool Highlight = false);
+
+    private sealed record Server(
+        string Name, string Description, string Colour, string State, Color StateColour,
+        string Ram, string PlanFor, bool Installed, bool CanStart, bool CanStop,
+        double? Progress = null, string? ProgressText = null);
+
+    private sealed record CapacityPart(string Label, double Percent, string Colour);
+
+    private static readonly Stat[] Stats =
+    [
+        new("Physical RAM", "31.4", "GiB"),
+        new("Available now", "18.2", "GiB", Highlight: true),
+        new("Swap in use", "0.0", "GiB"),
+        new("Processor", "4", "threads"),
+    ];
+
+    private static readonly Server[] Servers =
+    [
+        new("Minecraft", "Fabric 1.21 · minecraft-vanilla", "#3987e5", "Running", Color.Success, "5.4 GiB", "6 GiB", true, false, true),
+        new("Enshrouded", "Dedicated server", "#d95926", "Stopped", Color.Default, "—", "8 GiB", true, true, false),
+        new("Jellyfin", "Media server", "#199e70", "Stopping", Color.Warning, "0.6 GiB", "1.25 GiB", true, false, false, 38, "34 s of 90 s"),
+        new("Valheim", "No container yet", "#9085e9", "Not installed", Color.Default, "—", "3 GiB", false, false, false),
+    ];
+
+    private static readonly CapacityPart[] Capacity =
+    [
+        new("Host and other services · 4.6 GiB", 14.6, "#6b7790"),
+        new("Safety reserve · 1.3 GiB", 4.0, "#3d4a5c"),
+        new("Minecraft · 6.0 GiB", 19.1, "#3987e5"),
+        new("Enshrouded · 8.0 GiB", 25.5, "#d95926"),
+        new("Jellyfin · 1.3 GiB", 4.0, "#199e70"),
+    ];
+
+    private void Start(Server server) =>
+        Snackbar.Add($"{server.Name} would start now (sample data)", Severity.Info);
+
+    private async Task ConfirmRestart(Server server)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Restart {server.Name}?",
+            "Everyone playing on it is disconnected while it restarts. Saving and stopping can take up to 90 seconds.",
+            yesText: "Restart",
+            cancelText: "Cancel");
+
+        if (confirmed == true)
+        {
+            Snackbar.Add($"{server.Name} would restart now (sample data)", Severity.Success);
+        }
+    }
+
+    private void ShowNotification() =>
+        Snackbar.Add("Restarted Minecraft", Severity.Success);
+}
