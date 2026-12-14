@@ -1,0 +1,25 @@
+@page "/error"
+@using System.Diagnostics
+@using Microsoft.AspNetCore.Http
+
+<PageTitle>Error</PageTitle>
+
+<h1>Something went wrong</h1>
+
+<p>The request could not be completed.</p>
+
+@if (!string.IsNullOrEmpty(RequestId))
+{
+    <p>Request ID: <code>@RequestId</code></p>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    [PersistentState]
+    public string? RequestId { get; set; }
+
+    protected override void OnInitialized() =>
+        RequestId ??= Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}
