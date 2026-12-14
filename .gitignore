@@ -1,0 +1,19 @@
+# The old Node version, kept locally for reference only. Never commit it.
+/legacy/
+
+# .NET build output and test results
+bin/
+obj/
+TestResults/
+coverage/
+*.user
+
+# Nix and direnv
+.direnv/
+result
+result-*
+
+# Editors and IDEs
+.idea/
+.vs/
+.vscode/
