@@ -1,5 +1,9 @@
 @page "/not-found"
 @layout MainLayout
+@* Shown to anyone, signed in or not, so it is a plain page: an interactive one would
+   need a signed-in connection. *@
+@attribute [ExcludeFromInteractiveRouting]
+@attribute [AllowAnonymous]
 
 <PageTitle>Not found</PageTitle>
 

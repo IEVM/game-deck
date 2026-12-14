@@ -6,6 +6,11 @@
 
   <ItemGroup>
     <PackageReference Include="MudBlazor" />
+    <PackageReference Include="QRCoder" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GameDeck.Core\GameDeck.Core.csproj" />
   </ItemGroup>
 
 </Project>

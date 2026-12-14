@@ -1,0 +1,93 @@
+@page "/account/sign-in"
+@attribute [AllowAnonymous]
+@inject SignInManager<User> SignInManager
+@inject OwnerSetup OwnerSetup
+@inject SignInActivity Activity
+@inject NavigationManager Navigation
+@inject IOptions<UiOptions> Options
+
+<PageTitle>Sign in · GameDeck</PageTitle>
+
+<AccountHeading Title="Sign in" />
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+<EditForm Model="Input" FormName="sign-in" OnValidSubmit="SignInAsync" method="post">
+    <DataAnnotationsValidator />
+    <AccountField Id="user-name" Label="User name" AutoComplete="username" @bind-Value="Input.UserName" autofocus />
+    <AccountField Id="password" Label="Password" Type="password" AutoComplete="current-password" @bind-Value="Input.Password" />
+    <label class="gd-check">
+        <InputCheckbox @bind-Value="Input.RememberMe" />
+        Keep me signed in on this device
+    </label>
+    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-4">Sign in</MudButton>
+</EditForm>
+
+@if (Options.Value.SignInHint is { } hint)
+{
+    <MudText Typo="Typo.body2" Class="gd-muted mt-6" role="note">@hint</MudText>
+}
+
+@code {
+    private string? _error;
+
+    [SupplyParameterFromForm]
+    private SignInForm Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        if (await OwnerSetup.IsPendingAsync())
+        {
+            Navigation.NavigateTo(AccountPaths.Setup);
+        }
+    }
+
+    private async Task SignInAsync()
+    {
+        var result = await SignInManager.PasswordSignInAsync(Input.UserName.Trim(), Input.Password, Input.RememberMe, lockoutOnFailure: true);
+
+        if (result.Succeeded)
+        {
+            await Activity.SignedInAsync((await SignInManager.UserManager.FindByNameAsync(Input.UserName.Trim()))!);
+            Navigation.NavigateTo(AccountPaths.SafeReturnUrl(ReturnUrl));
+        }
+        else if (result.RequiresTwoFactor)
+        {
+            var returnUrl = Uri.EscapeDataString(AccountPaths.SafeReturnUrl(ReturnUrl));
+            Navigation.NavigateTo($"{AccountPaths.SignInTwoFactor}?ReturnUrl={returnUrl}&RememberMe={Input.RememberMe}");
+        }
+        else if (result.IsLockedOut)
+        {
+            await Activity.RefusedAsync(ActivityAction.LockedOut, Input.UserName);
+            _error = "Too many wrong passwords: this account is locked for 15 minutes.";
+        }
+        else if (result.IsNotAllowed)
+        {
+            await Activity.RefusedAsync(ActivityAction.SignInFailed, Input.UserName, "Account disabled");
+            _error = "This account is disabled. Ask the owner to enable it.";
+        }
+        else
+        {
+            await Activity.RefusedAsync(ActivityAction.SignInFailed, Input.UserName);
+            _error = "Wrong user name or password.";
+        }
+    }
+
+    private sealed class SignInForm
+    {
+        [Required(ErrorMessage = "Enter your user name.")]
+        public string UserName { get; set; } = "";
+
+        [Required(ErrorMessage = "Enter your password.")]
+        public string Password { get; set; } = "";
+
+        public bool RememberMe { get; set; }
+    }
+}

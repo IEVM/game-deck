@@ -1,0 +1,16 @@
+@* The heading of an account page: smaller than PageHeading, it sits in a card. *@
+<header class="gd-account-heading">
+    <MudText Typo="Typo.h5" HtmlTag="h1">@Title</MudText>
+    @if (ChildContent is not null)
+    {
+        <MudText Class="gd-muted">@ChildContent</MudText>
+    }
+</header>
+
+@code {
+    [Parameter, EditorRequired]
+    public required string Title { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

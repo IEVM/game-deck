@@ -1,20 +1,24 @@
-using System.Net;
+using GameDeck.Testing;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace GameDeck.Playground.Tests;
 
-public sealed class PlaygroundHostTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public sealed class PlaygroundHostTests : IAsyncLifetime
 {
+    private readonly WebApplicationFactory<Program> _playground = new();
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync() => await _playground.DisposeAsync();
+
     [Fact]
-    public async Task Home_page_is_served_with_the_playground_banner()
+    public async Task A_fresh_playground_asks_for_setup_under_the_playground_banner()
     {
-        using var client = factory.CreateClient();
+        var client = _playground.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
 
-        using var response = await client.GetAsync(new Uri("/", UriKind.Relative), TestContext.Current.CancellationToken);
-        var html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var page = await new Browser(client).OpenAsync("/", TestContext.Current.CancellationToken);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        html.ShouldContain("<title>GameDeck</title>");
-        html.ShouldContain("""<p class="environment-banner" role="note">Playground: every server here is simulated.""");
+        page.Path.ShouldBe("/account/setup");
+        page.Document.QuerySelector(".environment-banner")!.TextContent.ShouldContain("Playground: every server here is simulated.");
     }
 }

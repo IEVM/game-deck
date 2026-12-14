@@ -1,0 +1,31 @@
+using GameDeck.Core.Activity;
+
+namespace GameDeck.Ui.Accounts;
+
+/// <summary>Says in words what an activity entry records.</summary>
+public static class ActivityText
+{
+    public static string Describe(ActivityEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        var text = entry.Action switch
+        {
+            ActivityAction.OwnerCreated => "Set up the panel and created the owner account",
+            ActivityAction.SignedIn => "Signed in",
+            ActivityAction.SignInFailed => $"Failed to sign in as {entry.SubjectName}",
+            ActivityAction.LockedOut => $"Was refused: {entry.SubjectName} is locked after too many failed attempts",
+            ActivityAction.PasswordChanged => "Changed their password",
+            ActivityAction.TwoFactorEnabled => "Turned on two-factor authentication",
+            ActivityAction.TwoFactorDisabled => "Turned off two-factor authentication",
+            ActivityAction.RecoveryCodesCreated => "Created new recovery codes",
+            ActivityAction.AccountCreated => $"Added {entry.SubjectName}",
+            ActivityAction.PasswordReset => $"Reset the password of {entry.SubjectName}",
+            ActivityAction.AccountDisabled => $"Disabled {entry.SubjectName}",
+            ActivityAction.AccountEnabled => $"Enabled {entry.SubjectName}",
+            _ => entry.Action.ToString(),
+        };
+
+        return entry.Details is { } details ? $"{text} ({details})" : text;
+    }
+}

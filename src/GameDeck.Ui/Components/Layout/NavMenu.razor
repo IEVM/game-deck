@@ -4,6 +4,12 @@
     <MudText Typo="Typo.overline" Class="gd-nav-title">Workspace</MudText>
     <MudNavLink Href="" Match="NavLinkMatch.All" Icon="@Icons.Material.Outlined.Dns">Servers</MudNavLink>
 
+    <AuthorizeView Policy="@AccountPolicies.Owner">
+        <MudText Typo="Typo.overline" Class="gd-nav-title">Owner</MudText>
+        <MudNavLink Href="users" Icon="@Icons.Material.Outlined.Group">Users</MudNavLink>
+        <MudNavLink Href="activity" Icon="@Icons.Material.Outlined.History">Activity</MudNavLink>
+    </AuthorizeView>
+
     @if (Options.Value.AdditionalNavigation.Count > 0)
     {
         <MudText Typo="Typo.overline" Class="gd-nav-title">This environment</MudText>
@@ -12,4 +18,16 @@
             <MudNavLink Href="@link.Href" Icon="@link.Icon">@link.Title</MudNavLink>
         }
     }
+
+    <AuthorizeView>
+        <MudText Typo="Typo.overline" Class="gd-nav-title">Account</MudText>
+        <MudText Typo="Typo.body2" Class="gd-nav-user">Signed in as <b>@context.User.Identity?.Name</b></MudText>
+        @* Account pages are plain pages, so they are opened with a full page load. *@
+        <MudNavLink Href="@AccountPaths.ChangePassword" ForceLoad="true" Icon="@Icons.Material.Outlined.Key">Password</MudNavLink>
+        <MudNavLink Href="@AccountPaths.TwoFactor" ForceLoad="true" Icon="@Icons.Material.Outlined.PhonelinkLock">Two-factor</MudNavLink>
+        <form action="@AccountPaths.SignOut" method="post" class="gd-sign-out">
+            <AntiforgeryToken />
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Logout" FullWidth="true" Class="gd-sign-out-button">Sign out</MudButton>
+        </form>
+    </AuthorizeView>
 </MudNavMenu>

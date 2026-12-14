@@ -12,6 +12,15 @@ public sealed class UiOptions
     public string? EnvironmentBanner { get; set; }
 
     /// <summary>
+    /// A component shown at the end of the environment banner, such as the playground's
+    /// switch between sample accounts. Needs <see cref="EnvironmentBanner"/>.
+    /// </summary>
+    public Type? EnvironmentBannerContent { get; set; }
+
+    /// <summary>A note under the sign-in form, such as the playground's sample accounts.</summary>
+    public string? SignInHint { get; set; }
+
+    /// <summary>
     /// Assemblies besides GameDeck.Ui whose pages are served, for pages that only
     /// one host has (the playground's style guide, for example).
     /// </summary>

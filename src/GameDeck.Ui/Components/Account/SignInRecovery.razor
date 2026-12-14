@@ -1,0 +1,76 @@
+@page "/account/sign-in/recovery"
+@attribute [AllowAnonymous]
+@inject SignInManager<User> SignInManager
+@inject SignInActivity Activity
+@inject NavigationManager Navigation
+
+<PageTitle>Recovery code · GameDeck</PageTitle>
+
+<AccountHeading Title="Use a recovery code">
+    Enter one of the recovery codes you saved when you set up two-factor authentication.
+    Each code works once.
+</AccountHeading>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+<EditForm Model="Input" FormName="sign-in-recovery" OnValidSubmit="VerifyAsync" method="post">
+    <DataAnnotationsValidator />
+    <AccountField Id="recovery-code" Label="Recovery code" AutoComplete="off" @bind-Value="Input.Code" autofocus />
+    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-2">Sign in</MudButton>
+</EditForm>
+
+@code {
+    private string? _error;
+    private User? _user;
+
+    [SupplyParameterFromForm]
+    private CodeForm Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        _user = await SignInManager.GetTwoFactorAuthenticationUserAsync();
+        if (_user is null)
+        {
+            Navigation.NavigateTo(AccountPaths.SignIn);
+        }
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (_user is null)
+        {
+            return;
+        }
+
+        var result = await SignInManager.TwoFactorRecoveryCodeSignInAsync(Input.Code.Replace(" ", "", StringComparison.Ordinal));
+
+        if (result.Succeeded)
+        {
+            await Activity.SignedInAsync(_user);
+            Navigation.NavigateTo(AccountPaths.SafeReturnUrl(ReturnUrl));
+        }
+        else if (result.IsLockedOut)
+        {
+            await Activity.RefusedAsync(ActivityAction.LockedOut, _user.UserName);
+            _error = "Too many wrong codes: this account is locked for 15 minutes.";
+        }
+        else
+        {
+            await Activity.RefusedAsync(ActivityAction.SignInFailed, _user.UserName, "Wrong recovery code");
+            _error = "That recovery code is not right, or it was used before.";
+        }
+    }
+
+    private sealed class CodeForm
+    {
+        [Required(ErrorMessage = "Enter a recovery code.")]
+        public string Code { get; set; } = "";
+    }
+}

@@ -1,3 +1,4 @@
+using GameDeck.Ui.Accounts;
 using GameDeck.Ui.Components;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,12 +24,18 @@ public static class UiWebApplicationExtensions
 
         app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseAntiforgery();
+
         var options = app.Services.GetRequiredService<IOptions<UiOptions>>().Value;
 
-        app.MapStaticAssets();
+        // Stylesheets and scripts are needed on the sign-in page, before anyone signs in.
+        app.MapStaticAssets().AllowAnonymous();
         app.MapRazorComponents<App>()
             .AddInteractiveServerRenderMode()
             .AddAdditionalAssemblies([.. options.AdditionalPageAssemblies]);
+        app.MapAccountEndpoints();
 
         return app;
     }
