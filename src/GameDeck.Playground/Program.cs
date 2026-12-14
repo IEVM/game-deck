@@ -1,5 +1,7 @@
 using GameDeck.Core;
 using GameDeck.Persistence;
+using GameDeck.Playground.Accounts;
+using GameDeck.Playground.Components;
 using GameDeck.Simulation;
 using GameDeck.Ui;
 using MudBlazor;
@@ -24,6 +26,8 @@ builder.Services
     .AddUi(options =>
     {
         options.EnvironmentBanner = "Playground: every server here is simulated. Nothing real is touched.";
+        options.EnvironmentBannerContent = typeof(ViewAsSwitch);
+        options.SignInHint = SampleAccounts.Hint;
 
         // Pages that only the playground has, such as the style guide.
         options.AdditionalPageAssemblies.Add(typeof(Program).Assembly);
@@ -32,5 +36,9 @@ builder.Services
 
 var app = builder.Build();
 await app.Services.MigrateDatabaseAsync();
+await SampleAccounts.CreateAsync(app.Services);
+
+app.UseAutomaticSignIn();
 app.UseUi();
+app.MapViewAs();
 await app.RunAsync();
