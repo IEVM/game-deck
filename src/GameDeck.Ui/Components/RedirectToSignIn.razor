@@ -1,0 +1,19 @@
+@inject NavigationManager Navigation
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthenticationState).User;
+        if (user.Identity?.IsAuthenticated == true)
+        {
+            Navigation.NavigateTo(AccountPaths.AccessDenied, forceLoad: true);
+            return;
+        }
+
+        var returnUrl = Uri.EscapeDataString("/" + Navigation.ToBaseRelativePath(Navigation.Uri));
+        Navigation.NavigateTo($"{AccountPaths.SignIn}?ReturnUrl={returnUrl}", forceLoad: true);
+    }
+}

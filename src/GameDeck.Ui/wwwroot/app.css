@@ -102,6 +102,11 @@
     letter-spacing: 0.16em;
 }
 
+.gd-nav-user {
+    padding: 0 24px 8px;
+    color: var(--mud-palette-text-secondary);
+}
+
 /* Page heading */
 
 .gd-heading {
@@ -167,9 +172,173 @@
     text-transform: uppercase;
 }
 
+/* Small helpers */
+
+.gd-nowrap {
+    white-space: nowrap;
+}
+
+.gd-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* A secret shown once, such as a temporary password: easy to read out and to select. */
+.gd-secret {
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: var(--mud-palette-background);
+    font-size: 1.05em;
+    letter-spacing: 0.04em;
+    user-select: all;
+}
+
+.gd-inline-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+}
+
+.gd-inline-field {
+    flex: 1 1 240px;
+    max-width: 360px;
+}
+
+.gd-sign-out-button.mud-button-root {
+    justify-content: flex-start;
+    padding: 8px 16px 8px 24px;
+    color: var(--mud-palette-drawer-text);
+    font-weight: 400;
+}
+
+/* Account pages: one card in the middle of the screen. */
+
+.gd-account {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    padding: 32px 16px;
+}
+
+.gd-account-card.mud-paper {
+    width: 100%;
+    max-width: 440px;
+    padding: 32px;
+}
+
+.gd-account-brand {
+    margin-bottom: 32px;
+}
+
+.gd-account-heading {
+    margin-bottom: 24px;
+}
+
+.gd-account-heading h1 {
+    margin-bottom: 8px;
+    font-weight: 700;
+}
+
+/* The account pages are plain HTML forms; these fields match MudBlazor's outlined ones. */
+
+.gd-field {
+    margin-bottom: 16px;
+}
+
+.gd-field-label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.875rem;
+}
+
+.gd-input {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: var(--mud-default-borderradius);
+    background: transparent;
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+}
+
+.gd-input:focus {
+    border-color: var(--mud-palette-primary);
+    outline: 1px solid var(--mud-palette-primary);
+}
+
+.gd-input.invalid {
+    border-color: var(--mud-palette-error);
+}
+
+.gd-field-error {
+    margin-top: 4px;
+    color: var(--mud-palette-error);
+    font-size: 0.8125rem;
+}
+
+.gd-check {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    color: var(--mud-palette-text-secondary);
+}
+
+.gd-check input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--mud-palette-primary);
+}
+
+.gd-steps {
+    margin: 0 0 24px;
+    padding-left: 20px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.gd-steps li {
+    margin-bottom: 12px;
+}
+
+/* QR codes need dark modules on a light background to scan reliably. */
+.gd-qr {
+    width: fit-content;
+    margin: 12px 0 8px;
+    padding: 8px;
+    border-radius: 8px;
+    background: #fff;
+    line-height: 0;
+}
+
+.gd-shared-key {
+    font-size: 0.95em;
+    letter-spacing: 0.06em;
+    word-break: break-all;
+    user-select: all;
+}
+
+.gd-recovery-codes {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px 24px;
+    margin: 0;
+    padding-left: 24px;
+    font-size: 1.05em;
+}
+
 /* Environment banner (the playground) */
 
 .environment-banner {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    align-items: center;
+    justify-content: space-between;
     margin: 0;
     padding: 0.6rem 2rem;
     background: var(--gd-banner-background);

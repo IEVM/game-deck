@@ -1,0 +1,58 @@
+@page "/activity"
+@attribute [Authorize(Policy = AccountPolicies.Owner)]
+@using GameDeck.Core.Activity
+@inherits OwningComponentBase<ActivityHistory>
+
+<PageTitle>Activity · GameDeck</PageTitle>
+
+<PageHeading Eyebrow="Owner" Title="Activity">
+    Who did what on the panel, newest first.
+</PageHeading>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error">@_error</MudAlert>
+}
+else if (_entries is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_entries.Count == 0)
+{
+    <MudPaper Outlined="true" Class="gd-empty">
+        <MudText Typo="Typo.h6">Nothing yet</MudText>
+    </MudPaper>
+}
+else
+{
+    <MudTable Items="_entries" Outlined="true" Elevation="0" Class="gd-card" Breakpoint="Breakpoint.Sm" Dense="true">
+        <HeaderContent>
+            <MudTh>When</MudTh>
+            <MudTh>Who</MudTh>
+            <MudTh>What</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="When" Class="gd-nowrap">@context.OccurredAt.ToLocalTime().ToString("d MMM HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
+            <MudTd DataLabel="Who">@(context.ActorName ?? "Someone")</MudTd>
+            <MudTd DataLabel="What">@ActivityText.Describe(context)</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private const int ShownEntries = 200;
+
+    private IReadOnlyList<ActivityEntry>? _entries;
+    private string? _error;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var actor = (await AuthenticationState).User.ToActor();
+        var entries = await Service.ListRecentAsync(actor, ShownEntries);
+        _entries = entries.Succeeded ? entries.Value : null;
+        _error = entries.Error?.Message;
+    }
+}

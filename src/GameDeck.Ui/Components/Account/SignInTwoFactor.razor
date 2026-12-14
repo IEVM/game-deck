@@ -1,0 +1,86 @@
+@page "/account/sign-in/two-factor"
+@attribute [AllowAnonymous]
+@inject SignInManager<User> SignInManager
+@inject SignInActivity Activity
+@inject NavigationManager Navigation
+
+<PageTitle>Two-factor code · GameDeck</PageTitle>
+
+<AccountHeading Title="Enter your code">
+    Open your authenticator app and enter the six-digit code for GameDeck.
+</AccountHeading>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+<EditForm Model="Input" FormName="sign-in-two-factor" OnValidSubmit="VerifyAsync" method="post">
+    <DataAnnotationsValidator />
+    <AccountField Id="code" Label="Code" AutoComplete="one-time-code" inputmode="numeric" @bind-Value="Input.Code" autofocus />
+    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-2">Sign in</MudButton>
+</EditForm>
+
+<MudText Typo="Typo.body2" Class="gd-muted mt-6">
+    No access to your app? <a href="@RecoveryLink">Use a recovery code</a>.
+</MudText>
+
+@code {
+    private string? _error;
+    private User? _user;
+
+    [SupplyParameterFromForm]
+    private CodeForm Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    [SupplyParameterFromQuery]
+    private bool RememberMe { get; set; }
+
+    private string RecoveryLink => $"{AccountPaths.SignInRecovery}?ReturnUrl={Uri.EscapeDataString(AccountPaths.SafeReturnUrl(ReturnUrl))}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        // Only reachable after the password was right; that left a short-lived cookie.
+        _user = await SignInManager.GetTwoFactorAuthenticationUserAsync();
+        if (_user is null)
+        {
+            Navigation.NavigateTo(AccountPaths.SignIn);
+        }
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (_user is null)
+        {
+            return;
+        }
+
+        var code = Input.Code.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+        var result = await SignInManager.TwoFactorAuthenticatorSignInAsync(code, RememberMe, rememberClient: false);
+
+        if (result.Succeeded)
+        {
+            await Activity.SignedInAsync(_user);
+            Navigation.NavigateTo(AccountPaths.SafeReturnUrl(ReturnUrl));
+        }
+        else if (result.IsLockedOut)
+        {
+            await Activity.RefusedAsync(ActivityAction.LockedOut, _user.UserName);
+            _error = "Too many wrong codes: this account is locked for 15 minutes.";
+        }
+        else
+        {
+            await Activity.RefusedAsync(ActivityAction.SignInFailed, _user.UserName, "Wrong two-factor code");
+            _error = "That code is not right. Check the time on your phone and try the newest code.";
+        }
+    }
+
+    private sealed class CodeForm
+    {
+        [Required(ErrorMessage = "Enter the code from your app.")]
+        public string Code { get; set; } = "";
+    }
+}

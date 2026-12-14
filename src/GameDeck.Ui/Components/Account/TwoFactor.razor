@@ -1,0 +1,184 @@
+@page "/account/two-factor"
+@attribute [Authorize(Policy = AccountPolicies.SignedIn)]
+@using QRCoder
+@inject AccountSecurity Security
+@inject SignInManager<User> SignInManager
+@inject NavigationManager Navigation
+
+<PageTitle>Two-factor authentication · GameDeck</PageTitle>
+
+@if (_recoveryCodes is not null)
+{
+    <AccountHeading Title="Save your recovery codes">
+        If you lose your phone, each of these codes lets you sign in once. Store them
+        somewhere safe, such as a password manager. They are shown only now.
+    </AccountHeading>
+
+    <ol class="gd-recovery-codes">
+        @foreach (var recoveryCode in _recoveryCodes)
+        {
+            <li><code>@recoveryCode</code></li>
+        }
+    </ol>
+
+    <MudButton Href="/" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-4">I saved them, continue</MudButton>
+}
+else if (_enabled)
+{
+    <AccountHeading Title="Two-factor authentication">
+        It is on: signing in needs your password and a code from your authenticator app.
+    </AccountHeading>
+
+    <form method="post" @formname="new-recovery-codes" @onsubmit="CreateRecoveryCodesAsync">
+        <AntiforgeryToken />
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Outlined" FullWidth="true">Create new recovery codes</MudButton>
+    </form>
+
+    @if (!_isOwner)
+    {
+        <form method="post" @formname="turn-off" @onsubmit="TurnOffAsync" class="mt-3">
+            <AntiforgeryToken />
+            <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Text" Color="Color.Error" FullWidth="true">Turn two-factor authentication off</MudButton>
+        </form>
+    }
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-4">@_error</MudAlert>
+    }
+
+    <MudText Typo="Typo.body2" Class="gd-muted mt-6"><a href="">Back to the panel</a></MudText>
+}
+else if (_setup is not null)
+{
+    <AccountHeading Title="Set up two-factor authentication">
+        @if (_isOwner)
+        {
+            <text>The owner account needs it: it can control every server.</text>
+        }
+        else
+        {
+            <text>Signing in will need a code from your phone as well as your password.</text>
+        }
+    </AccountHeading>
+
+    <ol class="gd-steps">
+        <li>Install an authenticator app, such as Aegis, 2FAS or Google Authenticator.</li>
+        <li>
+            Scan this code with it, or type in the key.
+            <div class="gd-qr" role="img" aria-label="QR code with the key below">@_qrCode</div>
+            <code class="gd-shared-key">@_setup.SharedKey</code>
+        </li>
+        <li>Enter the six-digit code the app shows.</li>
+    </ol>
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+    }
+
+    <EditForm Model="Input" FormName="enable-two-factor" OnValidSubmit="EnableAsync" method="post">
+        <DataAnnotationsValidator />
+        <AccountField Id="code" Label="Code from the app" AutoComplete="one-time-code" inputmode="numeric" @bind-Value="Input.Code" />
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-2">Turn on</MudButton>
+    </EditForm>
+}
+
+@code {
+    private string? _error;
+    private bool _enabled;
+    private bool _isOwner;
+    private AuthenticatorSetup? _setup;
+    private MarkupString _qrCode;
+    private IReadOnlyList<string>? _recoveryCodes;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private CodeForm Input { get; set; } = default!;
+
+    private Actor Actor => HttpContext.User.ToActor();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        _isOwner = HttpContext.User.IsOwner();
+        var user = await SignInManager.UserManager.GetUserAsync(HttpContext.User);
+        _enabled = user!.TwoFactorEnabled;
+
+        if (!_enabled)
+        {
+            var setup = await Security.GetAuthenticatorSetupAsync(Actor);
+            if (setup.Succeeded)
+            {
+                _setup = setup.Value;
+                _qrCode = QrCode(setup.Value.Uri);
+            }
+            else
+            {
+                _error = setup.Error.Message;
+            }
+        }
+    }
+
+    private async Task EnableAsync()
+    {
+        var enabled = await Security.EnableTwoFactorAsync(Actor, Input.Code);
+        if (!enabled.Succeeded)
+        {
+            _error = enabled.Error.Message;
+            return;
+        }
+
+        // The cookie of an owner still says two-factor is missing; issue a new one.
+        await RefreshSignInAsync();
+        _recoveryCodes = enabled.Value;
+    }
+
+    private async Task CreateRecoveryCodesAsync()
+    {
+        var created = await Security.CreateRecoveryCodesAsync(Actor);
+        if (created.Succeeded)
+        {
+            _recoveryCodes = created.Value;
+        }
+        else
+        {
+            _error = created.Error.Message;
+        }
+    }
+
+    private async Task TurnOffAsync()
+    {
+        var turnedOff = await Security.DisableTwoFactorAsync(Actor);
+        if (!turnedOff.Succeeded)
+        {
+            _error = turnedOff.Error.Message;
+            return;
+        }
+
+        await RefreshSignInAsync();
+        Navigation.NavigateTo(AccountPaths.TwoFactor);
+    }
+
+    private async Task RefreshSignInAsync()
+    {
+        var user = await SignInManager.UserManager.GetUserAsync(HttpContext.User);
+        await SignInManager.RefreshSignInAsync(user!);
+    }
+
+    // Drawn on the server as SVG: no script, and nothing leaves the panel.
+    private static MarkupString QrCode(string text)
+    {
+        using var generator = new QRCodeGenerator();
+        using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
+        return new MarkupString(new SvgQRCode(data).GetGraphic(4));
+    }
+
+    private sealed class CodeForm
+    {
+        [Required(ErrorMessage = "Enter the code from your app.")]
+        public string Code { get; set; } = "";
+    }
+}

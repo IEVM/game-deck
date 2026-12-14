@@ -21,7 +21,13 @@
     <MudMainContent Class="gd-main">
         @if (Options.Value.EnvironmentBanner is { } banner)
         {
-            <p class="environment-banner" role="note">@banner</p>
+            <div class="environment-banner" role="note">
+                <span>@banner</span>
+                @if (Options.Value.EnvironmentBannerContent is { } content)
+                {
+                    <DynamicComponent Type="content" />
+                }
+            </div>
         }
 
         <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="gd-content">

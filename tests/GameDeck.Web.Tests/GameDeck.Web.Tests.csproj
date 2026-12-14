@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameDeck.Web\GameDeck.Web.csproj" />
+    <ProjectReference Include="..\GameDeck.Testing\GameDeck.Testing.csproj" />
   </ItemGroup>
 
 </Project>

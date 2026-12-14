@@ -389,10 +389,17 @@
       "gamedeck.testing": {
         "type": "Project",
         "dependencies": {
+          "AngleSharp": "[1.11.1, )",
           "GameDeck.Core": "[1.0.0, )",
           "GameDeck.Persistence": "[1.0.0, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )"
         }
+      },
+      "AngleSharp": {
+        "type": "CentralTransitive",
+        "requested": "[1.11.1, )",
+        "resolved": "1.11.1",
+        "contentHash": "BskcFc5NYE33WUoUQyL3xOimeaWRlkV7pSdEfgVal20l9qoS/L1dwDBxug9nGVzWk7FF68HPtHWD6XgjrK1x3w=="
       },
       "Microsoft.AspNetCore.DataProtection.EntityFrameworkCore": {
         "type": "CentralTransitive",

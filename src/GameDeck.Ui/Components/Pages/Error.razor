@@ -1,6 +1,6 @@
 @page "/error"
 @attribute [ExcludeFromInteractiveRouting]
-@using System.Diagnostics
+@attribute [AllowAnonymous]
 @using Microsoft.AspNetCore.Http
 
 <PageTitle>Error</PageTitle>
@@ -22,5 +22,5 @@
     public string? RequestId { get; set; }
 
     protected override void OnInitialized() =>
-        RequestId ??= Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+        RequestId ??= System.Diagnostics.Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
 }

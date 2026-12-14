@@ -1,0 +1,187 @@
+@page "/users"
+@attribute [Authorize(Policy = AccountPolicies.Owner)]
+@* The page gets its own service scope, so its database work does not share state with
+   the rest of the connection, which lives for hours. *@
+@inherits OwningComponentBase<AccountManagement>
+@inject IDialogService Dialogs
+@inject TimeProvider Time
+
+<PageTitle>Users · GameDeck</PageTitle>
+
+<PageHeading Eyebrow="Owner" Title="Users">
+    Who may sign in. Friends start with a temporary password and choose their own when they first sign in.
+</PageHeading>
+
+<MudPaper Outlined="true" Class="gd-card pa-6 mb-6">
+    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-3">Add a friend</MudText>
+    <form @onsubmit="AddFriendAsync" class="gd-inline-form">
+        <MudTextField @bind-Value="_newUserName" Label="User name" Variant="Variant.Outlined" Immediate="true" Class="gd-inline-field" />
+        <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="string.IsNullOrWhiteSpace(_newUserName) || _busy">Add friend</MudButton>
+    </form>
+</MudPaper>
+
+@if (_password is not null)
+{
+    <MudAlert Severity="Severity.Success" Class="mb-6" ShowCloseIcon="true" CloseIconClicked="() => _password = null">
+        <b>@_password.UserName</b> can sign in with the temporary password
+        <code class="gd-secret">@_password.Password</code>. Pass it on now: it is not shown again.
+    </MudAlert>
+}
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-6">@_error</MudAlert>
+}
+
+@if (_accounts is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <MudTable Items="_accounts" Outlined="true" Elevation="0" Class="gd-card" Breakpoint="Breakpoint.Sm" Dense="true">
+        <HeaderContent>
+            <MudTh>User</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Two-factor</MudTh>
+            <MudTh>Added</MudTh>
+            <MudTh><span class="gd-visually-hidden">Actions</span></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="User">
+                @context.UserName
+                @if (context.Role == AccountRole.Owner)
+                {
+                    <MudChip T="string" Color="Color.Secondary" Variant="Variant.Outlined" Size="Size.Small" Class="ml-2">Owner</MudChip>
+                }
+            </MudTd>
+            <MudTd DataLabel="Status">@Status(context)</MudTd>
+            <MudTd DataLabel="Two-factor">@(context.TwoFactorEnabled ? "On" : "Off")</MudTd>
+            <MudTd DataLabel="Added">@context.CreatedAt.ToLocalTime().ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)</MudTd>
+            <MudTd>
+                @if (context.Role == AccountRole.Friend)
+                {
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_busy" OnClick="() => ResetPasswordAsync(context)">Reset password</MudButton>
+                    @if (context.IsDisabled)
+                    {
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Disabled="_busy" OnClick="() => EnableAsync(context)">Enable</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" Disabled="_busy" OnClick="() => DisableAsync(context)">Disable</MudButton>
+                    }
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private IReadOnlyList<AccountSummary>? _accounts;
+    private string _newUserName = "";
+    private TemporaryPassword? _password;
+    private string? _error;
+    private bool _busy;
+    private Actor _actor = Actor.Anonymous;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthenticationState).User.ToActor();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var accounts = await Service.ListAsync(_actor);
+        _accounts = accounts.Succeeded ? accounts.Value : [];
+        _error = accounts.Error?.Message;
+    }
+
+    private string Status(AccountSummary account)
+    {
+        if (account.IsDisabled)
+        {
+            return "Disabled";
+        }
+
+        if (account.LockedOutUntil is { } until && until > Time.GetUtcNow())
+        {
+            return $"Locked until {until.ToLocalTime():HH:mm}";
+        }
+
+        return account.MustChangePassword ? "Has a temporary password" : "Active";
+    }
+
+    private Task AddFriendAsync() => RunAsync(async () =>
+    {
+        var created = await Service.CreateFriendAsync(_actor, _newUserName);
+        if (created.Succeeded)
+        {
+            _password = created.Value;
+            _newUserName = "";
+        }
+
+        return created;
+    });
+
+    private async Task ResetPasswordAsync(AccountSummary account)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Reset the password of {account.UserName}?",
+            "Their current password stops working and they are signed out within a minute. You get a temporary password to pass on.",
+            yesText: "Reset password",
+            cancelText: "Cancel");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            var reset = await Service.ResetPasswordAsync(_actor, account.Id);
+            if (reset.Succeeded)
+            {
+                _password = reset.Value;
+            }
+
+            return reset;
+        });
+    }
+
+    private async Task DisableAsync(AccountSummary account)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Disable {account.UserName}?",
+            "They are signed out within a minute and cannot sign in until you enable the account again.",
+            yesText: "Disable",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            await RunAsync(() => Service.DisableAsync(_actor, account.Id));
+        }
+    }
+
+    private Task EnableAsync(AccountSummary account) => RunAsync(() => Service.EnableAsync(_actor, account.Id));
+
+    /// <summary>Runs one change, shows its refusal if any, and reloads the list.</summary>
+    private async Task RunAsync(Func<Task<Result>> change)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await change();
+            _error = result.Error?.Message;
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task RunAsync<T>(Func<Task<Result<T>>> change) => RunAsync(async () => (Result)await change());
+}
