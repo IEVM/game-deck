@@ -1,13 +1,56 @@
+using GameDeck.Core.Accounts;
+using GameDeck.Core.Activity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GameDeck.Core;
 
 public static class CoreServiceCollectionExtensions
 {
-    /// <summary>Adds the services of GameDeck.Core: use cases and domain services.</summary>
+    /// <summary>
+    /// Adds the services of GameDeck.Core: use cases and domain services, and Identity's
+    /// account rules. Identity's storage comes from the persistence layer.
+    /// </summary>
     public static IServiceCollection AddCore(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddSingleton(TimeProvider.System);
+
+        services.AddIdentityCore<User>(ConfigureIdentity)
+            .AddTokenProvider<AuthenticatorTokenProvider<User>>(TokenOptions.DefaultAuthenticatorProvider)
+            .AddUserConfirmation<EnabledAccountConfirmation>();
+
+        services.AddSingleton<SetupCode>();
+        services.AddScoped<OwnerSetup>();
+        services.AddScoped<AccountManagement>();
+        services.AddScoped<AccountSecurity>();
+        services.AddScoped<ActivityHistory>();
+
         return services;
+    }
+
+    private static void ConfigureIdentity(IdentityOptions options)
+    {
+        // Length over composition rules (NIST SP 800-63B, OWASP ASVS 2.1): any 12 or
+        // more characters, no required digits or symbols.
+        options.Password.RequiredLength = 12;
+        options.Password.RequireDigit = false;
+        options.Password.RequireLowercase = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireNonAlphanumeric = false;
+
+        // Per account, not per address: five wrong passwords lock it for 15 minutes.
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+
+        // Accounts have a user name and no e-mail address.
+        options.User.RequireUniqueEmail = false;
+        options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._";
+
+        // Makes sign-in ask EnabledAccountConfirmation, so disabled accounts are refused.
+        options.SignIn.RequireConfirmedAccount = true;
     }
 }

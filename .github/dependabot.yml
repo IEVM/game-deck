@@ -9,9 +9,9 @@ updates:
       nuget:
         patterns: ["*"]
     ignore:
-      # Must match the ASP.NET Core runtime in the SDK that flake.lock pins, so it is
-      # raised by hand together with a flake update (see Directory.Packages.props).
-      - dependency-name: "Microsoft.AspNetCore.*"
+      # Must not be newer than the ASP.NET Core runtime in the SDK that flake.lock pins,
+      # so it is raised by hand together with a flake update (see Directory.Packages.props).
+      - dependency-name: "Microsoft.AspNetCore.Mvc.Testing"
     commit-message:
       prefix: build
       include: scope

@@ -1,20 +1,25 @@
 <Project>
-  <!-- Settings shared by every test project, on top of the solution-wide ones. -->
+  <!-- Settings shared by every test project (named *.Tests), on top of the solution-wide
+       ones. Other projects here, such as GameDeck.Testing, are helper libraries. -->
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
+    <IsGameDeckTestProject>$(MSBuildProjectName.EndsWith('.Tests'))</IsGameDeckTestProject>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IsGameDeckTestProject)' == 'true'">
     <!-- Tests run on Microsoft.Testing.Platform, as self-contained executables. -->
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(IsGameDeckTestProject)' == 'true'">
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(IsGameDeckTestProject)' == 'true'">
     <Using Include="Shouldly" />
     <Using Include="Xunit" />
   </ItemGroup>
