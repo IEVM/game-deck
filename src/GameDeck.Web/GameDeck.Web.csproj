@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <!-- Never add GameDeck.Simulation here: the production host must not be able to run
+       against simulated servers. GameDeck.Web.Tests checks this. -->
+  <ItemGroup>
+    <ProjectReference Include="..\GameDeck.Core\GameDeck.Core.csproj" />
+    <ProjectReference Include="..\GameDeck.Infrastructure\GameDeck.Infrastructure.csproj" />
+    <ProjectReference Include="..\GameDeck.Ui\GameDeck.Ui.csproj" />
+  </ItemGroup>
+
+</Project>

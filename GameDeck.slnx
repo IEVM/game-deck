@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GameDeck.Core/GameDeck.Core.csproj" />
+    <Project Path="src/GameDeck.Infrastructure/GameDeck.Infrastructure.csproj" />
+    <Project Path="src/GameDeck.Simulation/GameDeck.Simulation.csproj" />
+    <Project Path="src/GameDeck.Ui/GameDeck.Ui.csproj" />
+    <Project Path="src/GameDeck.Web/GameDeck.Web.csproj" />
+    <Project Path="src/GameDeck.Playground/GameDeck.Playground.csproj" />
+  </Folder>
+  <Folder Name="/solution items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="flake.nix" />
+    <File Path="global.json" />
+  </Folder>
+</Solution>
