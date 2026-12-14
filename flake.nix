@@ -18,6 +18,7 @@
         default = pkgs.mkShell {
           packages = [
             pkgs.dotnet-sdk_11
+            pkgs.actionlint
             pkgs.gitleaks
             pkgs.shellcheck
             pkgs.nixfmt
