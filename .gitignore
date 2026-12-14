@@ -8,6 +8,9 @@ TestResults/
 coverage/
 *.user
 
+# The panel's data when run locally (database and keys)
+/src/GameDeck.Web/data/
+
 # Nix and direnv
 .direnv/
 result

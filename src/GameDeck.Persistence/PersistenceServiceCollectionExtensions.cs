@@ -1,0 +1,44 @@
+using GameDeck.Core.Accounts;
+using GameDeck.Core.Activity;
+using GameDeck.Persistence.Accounts;
+using GameDeck.Persistence.Activity;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GameDeck.Persistence;
+
+public static class PersistenceServiceCollectionExtensions
+{
+    /// <summary>
+    /// Adds the services of GameDeck.Persistence: the SQLite database, Identity's account
+    /// storage, the activity log, and the cookie keys, which are kept in the database so
+    /// sign-ins survive restarts and updates.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="connectionString">A SQLite connection string, such as <c>Data Source=/data/gamedeck.db</c>.</param>
+    public static IServiceCollection AddPersistence(this IServiceCollection services, string connectionString)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+
+        services.AddDbContextFactory<GameDeckDbContext>(options => options.UseSqlite(connectionString));
+
+        // Identity's stores take a context from the container. Each scope gets its own,
+        // made by the same factory.
+        services.AddScoped(provider =>
+            provider.GetRequiredService<IDbContextFactory<GameDeckDbContext>>().CreateDbContext());
+
+        new IdentityBuilder(typeof(User), services).AddEntityFrameworkStores<GameDeckDbContext>();
+
+        services.AddDataProtection()
+            .SetApplicationName("GameDeck")
+            .PersistKeysToDbContext<GameDeckDbContext>();
+
+        services.AddSingleton<IAccountDirectory, AccountDirectory>();
+        services.AddSingleton<IActivityLog, ActivityLog>();
+
+        return services;
+    }
+}

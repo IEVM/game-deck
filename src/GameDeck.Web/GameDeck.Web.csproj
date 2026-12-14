@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\GameDeck.Core\GameDeck.Core.csproj" />
     <ProjectReference Include="..\GameDeck.Infrastructure\GameDeck.Infrastructure.csproj" />
+    <ProjectReference Include="..\GameDeck.Persistence\GameDeck.Persistence.csproj" />
     <ProjectReference Include="..\GameDeck.Ui\GameDeck.Ui.csproj" />
   </ItemGroup>
 
