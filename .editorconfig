@@ -41,6 +41,10 @@ dotnet_style_qualification_for_event = false:warning
 csharp_style_prefer_primary_constructors = true:suggestion
 dotnet_style_prefer_collection_expression = when_types_loosely_match:suggestion
 
+# GameDeck is an application, not a library for other .NET languages, so names such as
+# Error that are keywords in Visual Basic are fine.
+dotnet_diagnostic.CA1716.severity = none
+
 # Naming
 dotnet_naming_symbols.interfaces.applicable_kinds = interface
 dotnet_naming_style.prefix_i.capitalization = pascal_case

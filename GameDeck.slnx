@@ -8,6 +8,7 @@
     <Project Path="src/GameDeck.Playground/GameDeck.Playground.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/GameDeck.Core.Tests/GameDeck.Core.Tests.csproj" />
     <Project Path="tests/GameDeck.Web.Tests/GameDeck.Web.Tests.csproj" />
     <Project Path="tests/GameDeck.Playground.Tests/GameDeck.Playground.Tests.csproj" />
   </Folder>
