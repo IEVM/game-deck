@@ -21,7 +21,7 @@ Each step starts with a discussion of its approach; nothing is implemented befor
 | UI | Blazor Web App, interactive server rendering, all C# | Decided |
 | Login | ASP.NET Core Identity accounts stored by the panel | Decided |
 | Existing servers | Adopted as they are; the panel manages adopted and catalog-created servers alike | Decided |
-| Git | Pull request per change, CI must pass, protected `main`, owner merges | Decided |
+| Git | Pull request per change, CI must pass, protected `main`; nothing is merged without the owner's approval | Decided |
 | Data access | EF Core with SQLite, under the rules in [Data access](#data-access) | Decided |
 | Solution layout | See [Architecture](#architecture) | Decided |
 | Game catalog | Separate repository of declarative game manifests, see [Game catalog](#game-catalog) | Decided |
@@ -141,7 +141,8 @@ CI fails when any of these fail, and when `dotnet format` would change a file.
 
 ### Git workflow
 
-- `main` is protected by a GitHub ruleset: changes only through pull requests, required checks must pass, linear history, no force pushes, no deletion.
+- `main` is protected by a GitHub ruleset: changes only through pull requests, required checks must pass, the owner's approval of the latest push is required, linear history, no force pushes, no deletion.
+- AI-assisted changes are made through a separate GitHub account, so that GitHub can require the owner's approval on them: nobody can approve their own pull request.
 - Conventional Commits (`feat:`, `fix:`, `test:`, `refactor:`, `build:`, `ci:`, `docs:`), checked in CI.
 - Commits are small and atomic; each one builds and passes the tests. Pull requests are merged with rebase so these commits stay in history.
 - Architecture decisions are recorded as short ADRs in `docs/adr/`.
