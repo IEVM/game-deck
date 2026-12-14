@@ -68,7 +68,7 @@
                     @if (server.CanStop)
                     {
                         <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="() => ConfirmRestart(server)">Restart</MudButton>
-                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop">Stop</MudButton>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop" OnClick="() => ConfirmStop(server)">Stop</MudButton>
                     }
                     <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Article" Disabled="!server.Installed">Logs</MudButton>
                 </div>
@@ -201,6 +201,20 @@
         if (confirmed == true)
         {
             Snackbar.Add($"{server.Name} would restart now (sample data)", Severity.Success);
+        }
+    }
+
+    private async Task ConfirmStop(Server server)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Stop {server.Name}?",
+            "Everyone playing on it is disconnected. The world is saved first, which can take up to 90 seconds.",
+            yesText: "Stop",
+            cancelText: "Cancel");
+
+        if (confirmed == true)
+        {
+            Snackbar.Add($"{server.Name} would stop now (sample data)", Severity.Success);
         }
     }
 
