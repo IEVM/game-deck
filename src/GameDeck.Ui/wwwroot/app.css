@@ -1,21 +1,24 @@
-/* GameDeck's additions to the MudBlazor theme (GameDeckTheme.cs holds the colours).
+/* GameDeck's additions to the MudBlazor theme. See docs/ui-guidelines.md.
+
+   Colours come from GameDeckTheme.cs, which MudBlazor publishes as --mud-palette-*
+   variables. Use those here, never the hex values again. Only colours the theme has
+   no role for are defined below, once.
    Class names start with gd- so they never clash with MudBlazor's own. */
 
 :root {
-    --gd-teal: #51d7ac;
-    --gd-faint: #657187;
-    --gd-stroke: #283142;
     --gd-card-gradient: linear-gradient(155deg, #18202c, #121821);
+    --gd-banner-background: var(--gd-banner-background);
+    --gd-connection-error-background: var(--gd-connection-error-background);
 }
 
 /* Layout */
 
 .gd-appbar {
-    border-bottom: 1px solid #242b37;
+    border-bottom: 1px solid var(--mud-palette-divider);
 }
 
 .gd-drawer {
-    border-right: 1px solid #242b37;
+    border-right: 1px solid var(--mud-palette-divider);
 }
 
 .gd-drawer-brand {
@@ -66,7 +69,7 @@
     margin-top: 6px;
     font-size: 9px;
     letter-spacing: 0.17em;
-    color: #818da4;
+    color: var(--mud-palette-text-secondary);
 }
 
 .gd-brand-mark {
@@ -80,7 +83,7 @@
 
 .gd-brand-mark span {
     border-radius: 2px;
-    background: var(--gd-teal);
+    background: var(--mud-palette-primary);
 }
 
 .gd-brand-mark span:nth-child(2),
@@ -94,7 +97,7 @@
     display: block;
     text-transform: uppercase;
     padding: 16px 24px 6px;
-    color: var(--gd-faint);
+    color: var(--mud-palette-text-disabled);
     font-weight: 750;
     letter-spacing: 0.16em;
 }
@@ -106,7 +109,7 @@
 }
 
 .gd-eyebrow {
-    color: var(--gd-teal);
+    color: var(--mud-palette-primary);
     text-transform: uppercase;
     font-weight: 750;
     letter-spacing: 0.16em;
@@ -118,7 +121,7 @@
 }
 
 .gd-heading-period {
-    color: var(--gd-teal);
+    color: var(--mud-palette-primary);
 }
 
 .gd-heading-lead {
@@ -130,7 +133,7 @@
 
 .gd-card.mud-paper,
 .gd-empty.mud-paper {
-    border: 1px solid var(--gd-stroke);
+    border: 1px solid var(--mud-palette-lines-default);
     background: var(--gd-card-gradient);
 }
 
@@ -157,7 +160,7 @@
 }
 
 .gd-label {
-    color: var(--gd-faint);
+    color: var(--mud-palette-text-disabled);
     font-size: 10px;
     font-weight: 750;
     letter-spacing: 0.16em;
@@ -169,7 +172,7 @@
 .environment-banner {
     margin: 0;
     padding: 0.6rem 2rem;
-    background: #8a5a00;
+    background: var(--gd-banner-background);
     color: #fff;
     font-weight: 600;
 }
@@ -182,7 +185,7 @@
     inset: auto 0 0 0;
     z-index: 2000;
     padding: 0.75rem 2rem;
-    background: #5c1f1f;
+    background: var(--gd-connection-error-background);
     color: #fff;
 }
 
