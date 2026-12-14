@@ -3,6 +3,7 @@
   <!-- Helpers shared by the test projects. Not a test project itself. -->
 
   <ItemGroup>
+    <PackageReference Include="AngleSharp" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 

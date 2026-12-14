@@ -1,0 +1,25 @@
+@page "/account/access-denied"
+@attribute [Authorize(Policy = AccountPolicies.SignedIn)]
+@inject NavigationManager Navigation
+
+<PageTitle>Not allowed · GameDeck</PageTitle>
+
+<AccountHeading Title="Not for this account">
+    This page is for the owner. Ask them if you need something there.
+</AccountHeading>
+
+<MudButton Href="/" Variant="Variant.Outlined" FullWidth="true">Back to the panel</MudButton>
+
+@code {
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    // Pages refuse accounts with setup steps left too; those are sent to the step instead.
+    protected override void OnInitialized()
+    {
+        if (HttpContext.User.FindFirst(AccountClaims.PendingSetup)?.Value is { } step)
+        {
+            Navigation.NavigateTo(AccountClaims.PageFor(step));
+        }
+    }
+}

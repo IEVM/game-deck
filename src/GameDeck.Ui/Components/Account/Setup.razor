@@ -1,0 +1,74 @@
+@page "/account/setup"
+@attribute [AllowAnonymous]
+@inject OwnerSetup OwnerSetup
+@inject SignInManager<User> SignInManager
+@inject NavigationManager Navigation
+
+<PageTitle>Set up · GameDeck</PageTitle>
+
+<AccountHeading Title="Set up GameDeck">
+    Create the owner account. The setup code is in the panel's log, for example with
+    <code>docker logs gamedeck</code>.
+</AccountHeading>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+}
+
+<EditForm Model="Input" FormName="setup" OnValidSubmit="CreateOwnerAsync" method="post">
+    <DataAnnotationsValidator />
+    <AccountField Id="setup-code" Label="Setup code" AutoComplete="off" @bind-Value="Input.SetupCode" autofocus />
+    <AccountField Id="user-name" Label="Your user name" AutoComplete="username" @bind-Value="Input.UserName" />
+    <AccountField Id="password" Label="Password (at least 12 characters)" Type="password" AutoComplete="new-password" @bind-Value="Input.Password" />
+    <AccountField Id="confirm-password" Label="Password again" Type="password" AutoComplete="new-password" @bind-Value="Input.ConfirmPassword" />
+    <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-2">Create owner account</MudButton>
+</EditForm>
+
+<MudText Typo="Typo.body2" Class="gd-muted mt-6">
+    Next you set up two-factor authentication, which the owner account always needs.
+</MudText>
+
+@code {
+    private string? _error;
+
+    [SupplyParameterFromForm]
+    private SetupForm Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        if (!await OwnerSetup.IsPendingAsync())
+        {
+            Navigation.NavigateTo(AccountPaths.SignIn);
+        }
+    }
+
+    private async Task CreateOwnerAsync()
+    {
+        var created = await OwnerSetup.CreateOwnerAsync(Input.SetupCode, Input.UserName, Input.Password);
+        if (!created.Succeeded)
+        {
+            _error = created.Error.Message;
+            return;
+        }
+
+        await SignInManager.PasswordSignInAsync(Input.UserName.Trim(), Input.Password, isPersistent: false, lockoutOnFailure: false);
+        Navigation.NavigateTo(AccountPaths.TwoFactor);
+    }
+
+    private sealed class SetupForm
+    {
+        [Required(ErrorMessage = "Enter the setup code from the log.")]
+        public string SetupCode { get; set; } = "";
+
+        [Required(ErrorMessage = "Choose a user name.")]
+        public string UserName { get; set; } = "";
+
+        [Required(ErrorMessage = "Choose a password.")]
+        public string Password { get; set; } = "";
+
+        [Compare(nameof(Password), ErrorMessage = "The passwords do not match.")]
+        public string ConfirmPassword { get; set; } = "";
+    }
+}

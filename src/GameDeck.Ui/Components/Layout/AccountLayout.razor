@@ -1,0 +1,17 @@
+@inherits LayoutComponentBase
+@inject IOptions<UiOptions> Options
+
+@* The layout of the sign-in and account setup pages: one card in the middle, no menu. *@
+<MudThemeProvider Theme="GameDeckTheme.Theme" IsDarkMode="true" />
+
+@if (Options.Value.EnvironmentBanner is { } banner)
+{
+    <div class="environment-banner" role="note"><span>@banner</span></div>
+}
+
+<main class="gd-account">
+    <MudPaper Outlined="true" Class="gd-card gd-account-card">
+        <div class="gd-account-brand"><Brand /></div>
+        @Body
+    </MudPaper>
+</main>

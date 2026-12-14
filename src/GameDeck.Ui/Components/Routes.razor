@@ -2,7 +2,13 @@
 
 <Router AppAssembly="typeof(Routes).Assembly" AdditionalAssemblies="Options.Value.AdditionalPageAssemblies" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)" />
+        @* Checks the page's [Authorize] when navigating inside an open page; the server
+           checks it on every full request. *@
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
+            <NotAuthorized>
+                <RedirectToSignIn />
+            </NotAuthorized>
+        </AuthorizeRouteView>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>

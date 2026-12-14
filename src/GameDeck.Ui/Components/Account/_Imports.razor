@@ -1,0 +1,7 @@
+@* The account pages are plain pages, not interactive ones: signing in sets a cookie,
+   which needs an ordinary request and response. *@
+@layout AccountLayout
+@attribute [ExcludeFromInteractiveRouting]
+@using Microsoft.AspNetCore.Http
+@using Microsoft.AspNetCore.Identity
+@using GameDeck.Core.Activity
