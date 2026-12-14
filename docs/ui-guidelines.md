@@ -51,6 +51,12 @@ The look is the first GameDeck's: dark navy surfaces, a teal accent, flat cards 
 - Long-running actions disable their button and show progress on it, so they cannot be started twice. The result is reported in a snackbar.
 - An action the user may not perform is hidden when it never applies to them, and disabled with a tooltip explaining why when it applies but is blocked right now (for example "Not enough free memory").
 
+## Pages and forms
+
+- Every page needs a signed-in account by default. A page for the owner says `@attribute [Authorize(Policy = AccountPolicies.Owner)]`; hiding its menu entry is not enough.
+- Interactive pages use MudBlazor's inputs (`MudTextField` and so on).
+- The account pages (sign-in, setup, password, two-factor) are plain forms, where MudBlazor's inputs do not work. They use `AccountField` for text boxes and MudBlazor only for what needs no interaction: buttons, alerts and text. They live in `Components/Account/` and share `AccountLayout`.
+
 ## Layout and phones
 
 - Usable on a phone, designed for a desktop. Below 960 px the navigation drawer closes and a top bar with a menu button appears.
