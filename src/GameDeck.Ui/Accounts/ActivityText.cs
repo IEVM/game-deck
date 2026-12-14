@@ -23,6 +23,9 @@ public static class ActivityText
             ActivityAction.PasswordReset => $"Reset the password of {entry.SubjectName}",
             ActivityAction.AccountDisabled => $"Disabled {entry.SubjectName}",
             ActivityAction.AccountEnabled => $"Enabled {entry.SubjectName}",
+            ActivityAction.ServerAdopted => $"Added the server {entry.SubjectName}",
+            ActivityAction.ServerRenamed => $"Renamed the server {entry.SubjectName}",
+            ActivityAction.ServerRemoved => $"Removed the server {entry.SubjectName} from the panel",
             _ => entry.Action.ToString(),
         };
 

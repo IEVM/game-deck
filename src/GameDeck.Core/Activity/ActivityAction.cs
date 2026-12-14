@@ -15,4 +15,7 @@ public enum ActivityAction
     PasswordReset,
     AccountDisabled,
     AccountEnabled,
+    ServerAdopted,
+    ServerRenamed,
+    ServerRemoved,
 }

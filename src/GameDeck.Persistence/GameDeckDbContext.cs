@@ -1,7 +1,9 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Servers;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
+using GameDeck.Persistence.Servers;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -10,13 +12,15 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace GameDeck.Persistence;
 
 /// <summary>
-/// The panel's database: Identity's account tables, the activity log, and the keys that
-/// protect sign-in cookies. Create one per operation through
+/// The panel's database: Identity's account tables, the servers, the activity log, and
+/// the keys that protect sign-in cookies. Create one per operation through
 /// <see cref="IDbContextFactory{TContext}"/>; never hold one for a page's lifetime.
 /// </summary>
 public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> options)
     : IdentityUserContext<User, Guid>(options), IDataProtectionKeyContext
 {
+    public DbSet<Server> Servers => Set<Server>();
+
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
 
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -29,6 +33,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         // stored as text. A number keeps them comparable; all times are stored in UTC.
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<DateTimeOffsetToBinaryConverter>();
         configurationBuilder.Properties<UserId>().HaveConversion<UserIdConverter>();
+        configurationBuilder.Properties<ServerId>().HaveConversion<ServerIdConverter>();
     }
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -37,6 +42,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
 
         builder.ApplyConfiguration(new UserConfiguration());
         UserConfiguration.NameIdentityTables(builder);
+        builder.ApplyConfiguration(new ServerConfiguration());
         builder.ApplyConfiguration(new ActivityEntryConfiguration());
     }
 }

@@ -1,5 +1,6 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Servers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -27,6 +28,7 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<AccountManagement>();
         services.AddScoped<AccountSecurity>();
         services.AddScoped<ActivityHistory>();
+        services.AddScoped<ServerManagement>();
 
         return services;
     }
