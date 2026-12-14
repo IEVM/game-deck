@@ -20,9 +20,12 @@ dotnet build                                      # build everything
 dotnet test                                       # run all tests
 dotnet format GameDeck.slnx                       # apply the code style
 dotnet watch --project src/GameDeck.Playground    # the playground on http://localhost:5090, reloading on changes
+dotnet ef migrations add <Name> --project src/GameDeck.Persistence --output-dir Migrations   # after changing the database model
 ```
 
-The playground runs the real interface against simulated servers, so it is safe to try anything there. The production host, `src/GameDeck.Web`, is started the same way on port 5080.
+The playground runs the real interface against simulated servers and a database in memory, so it is safe to try anything there, and a restart resets it. It signs you in as a sample owner; the switch in its banner changes to a sample friend or to signed out, to try the sign-in page (the sample passwords are shown there).
+
+The production host, `src/GameDeck.Web`, is started the same way on port 5080. It keeps its database in `src/GameDeck.Web/data/`. On the first start it writes a setup code to its log; open the panel and enter it to create the owner account.
 
 Without entering the shell, prefix a command with `nix develop --command`, which is what CI does.
 
@@ -31,12 +34,13 @@ Without entering the shell, prefix a command with `nix develop --command`, which
 | Folder | Contents |
 | --- | --- |
 | `src/GameDeck.Core` | What the panel does: rules and use cases. Depends on nothing else in the solution. |
-| `src/GameDeck.Infrastructure` | Database, Docker and host adapters. |
+| `src/GameDeck.Persistence` | The database: accounts, the activity log, migrations. |
+| `src/GameDeck.Infrastructure` | Docker and host adapters. |
 | `src/GameDeck.Simulation` | Simulated adapters for the playground and tests. |
 | `src/GameDeck.Ui` | The Blazor interface. |
 | `src/GameDeck.Web` | The production host. |
 | `src/GameDeck.Playground` | The playground host. |
-| `tests/` | One test project per source project that has tests. |
+| `tests/` | One test project per source project that has tests, and `GameDeck.Testing` with shared helpers. |
 | `docs/` | The implementation plan, the [UI guidelines](docs/ui-guidelines.md) and architecture decision records (`docs/adr/`). |
 
 The reasons behind this layout are in the [implementation plan](docs/implementation-plan.md#architecture).
