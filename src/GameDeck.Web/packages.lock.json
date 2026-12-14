@@ -12,7 +12,16 @@
         }
       },
       "gamedeck.ui": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "MudBlazor": "[9.15.0, )"
+        }
+      },
+      "MudBlazor": {
+        "type": "CentralTransitive",
+        "requested": "[9.15.0, )",
+        "resolved": "9.15.0",
+        "contentHash": "deUniKGLhJYGtR+atp9iL4ZG9oJU8q8pmg92cvY5gDMRBQWWa+uIYbyQN2bGgzdriN1uYv46o7UY1h6XuplJkg=="
       }
     }
   }

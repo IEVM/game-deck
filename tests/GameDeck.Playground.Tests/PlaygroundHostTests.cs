@@ -14,7 +14,7 @@ public sealed class PlaygroundHostTests(WebApplicationFactory<Program> factory) 
         var html = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
-        html.ShouldContain("<h1>GameDeck</h1>");
+        html.ShouldContain("<title>GameDeck</title>");
         html.ShouldContain("""<p class="environment-banner" role="note">Playground: every server here is simulated.""");
     }
 }

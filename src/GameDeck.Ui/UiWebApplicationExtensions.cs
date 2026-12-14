@@ -1,6 +1,8 @@
 using GameDeck.Ui.Components;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace GameDeck.Ui;
 
@@ -21,9 +23,12 @@ public static class UiWebApplicationExtensions
 
         app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 
+        var options = app.Services.GetRequiredService<IOptions<UiOptions>>().Value;
+
         app.MapStaticAssets();
         app.MapRazorComponents<App>()
-            .AddInteractiveServerRenderMode();
+            .AddInteractiveServerRenderMode()
+            .AddAdditionalAssemblies([.. options.AdditionalPageAssemblies]);
 
         return app;
     }
