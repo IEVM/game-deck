@@ -1,7 +1,9 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Servers;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
+using GameDeck.Persistence.Servers;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -13,8 +15,8 @@ public static class PersistenceServiceCollectionExtensions
 {
     /// <summary>
     /// Adds the services of GameDeck.Persistence: the SQLite database, Identity's account
-    /// storage, the activity log, and the cookie keys, which are kept in the database so
-    /// sign-ins survive restarts and updates.
+    /// storage, the servers, the activity log, and the cookie keys, which are kept in the
+    /// database so sign-ins survive restarts and updates.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="connectionString">A SQLite connection string, such as <c>Data Source=/data/gamedeck.db</c>.</param>
@@ -37,6 +39,7 @@ public static class PersistenceServiceCollectionExtensions
             .PersistKeysToDbContext<GameDeckDbContext>();
 
         services.AddSingleton<IAccountDirectory, AccountDirectory>();
+        services.AddSingleton<IServerStore, ServerStore>();
         services.AddSingleton<IActivityLog, ActivityLog>();
 
         return services;

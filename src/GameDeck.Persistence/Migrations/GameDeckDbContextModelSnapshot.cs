@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214123656_CreateAccounts";
+    public override string LastMigrationId => "20261214142226_AddServers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -140,6 +140,36 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OccurredAt");
 
                 b.ToTable("Activity");
+            });
+
+        modelBuilder.Entity("GameDeck.Core.Servers.Server", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("AdoptedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ContainerName")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ContainerName")
+                    .IsUnique();
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("Servers");
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
