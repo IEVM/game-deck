@@ -19,9 +19,10 @@ Each step starts with a discussion of its approach; nothing is implemented befor
 | --- | --- | --- |
 | Runtime | .NET 11, C#. Supported until November 2028, like .NET 10 LTS; move to .NET 12 (LTS) before then | Decided |
 | UI | Blazor Web App, interactive server rendering, all C# | Decided |
+| UI components | MudBlazor, themed after the old panel (dark navy, teal accent, flat bordered cards); usable on a phone, not designed for it first | Decided |
 | Login | ASP.NET Core Identity accounts stored by the panel | Decided |
 | Existing servers | Adopted as they are; the panel manages adopted and catalog-created servers alike | Decided |
-| Git | Pull request per change, CI must pass, protected `main`; nothing is merged without the owner's approval | Decided |
+| Git | Pull request per change, CI must pass, protected `main`; only the owner merges | Decided |
 | Data access | EF Core with SQLite, under the rules in [Data access](#data-access) | Decided |
 | Solution layout | See [Architecture](#architecture) | Decided |
 | Game catalog | Separate repository of declarative game manifests, see [Game catalog](#game-catalog) | Decided |
@@ -141,8 +142,8 @@ CI fails when any of these fail, and when `dotnet format` would change a file.
 
 ### Git workflow
 
-- `main` is protected by a GitHub ruleset: changes only through pull requests, required checks must pass, the owner's approval of the latest push is required, linear history, no force pushes, no deletion.
-- AI-assisted changes are made through a separate GitHub account, so that GitHub can require the owner's approval on them: nobody can approve their own pull request.
+- `main` is protected by a GitHub ruleset: changes only through pull requests, required checks and CodeQL must pass, linear history, rebase merges only, no force pushes, no deletion.
+- Only the owner merges. AI-assisted pull requests are opened from the owner's account, so GitHub cannot require an approval (nobody can approve their own pull request); the owner's merge is the approval.
 - Conventional Commits (`feat:`, `fix:`, `test:`, `refactor:`, `build:`, `ci:`, `docs:`), checked in CI.
 - Commits are small and atomic; each one builds and passes the tests. Pull requests are merged with rebase so these commits stay in history.
 - Architecture decisions are recorded as short ADRs in `docs/adr/`.
@@ -161,7 +162,7 @@ The panel holds the Docker socket, which is root on the host. Security is design
 In the application:
 
 - Permissions are checked in the Core use cases, not only by hiding buttons, so every entry point (UI, scheduler, a future API) passes the same check.
-- Permissions per user per server: **View**, **Control** (start, stop, restart), **Logs**, **Files** (world upload and restore), **Configure**. The owner has everything plus user management.
+- Every signed-in user sees every server and its status. What they may do is granted per user per server: **Start** (within the capacity rules), **Stop/Restart** (disconnects players, so separate from Start), **Logs**, **Files** (world upload and restore), **Configure**. New accounts get Start on all servers by default. The owner has everything, plus user management, adopting containers and overriding the RAM budget.
 - Destructive actions always make a backup first and keep a configurable number of them; there is no action that deletes a world without one.
 - Two-factor authentication (TOTP) for the owner account; account lockout per account, not per address.
 - Every action goes to an activity log with its actor (a user, or the scheduler).
@@ -269,12 +270,13 @@ Done when: an empty app builds, tests and starts in both hosts, locally through 
 
 ### Step 1: Accounts, permissions and server control
 
-- Identity with owner setup on first start, TOTP for the owner, user management.
-- Adopting existing containers; start, stop, restart, logs; per-server permissions and locks.
-- Activity log.
-- Playground scenarios for all of the above.
+Delivered as three pull requests:
 
-Done when: the brother's account can restart exactly the servers it is allowed to and nothing else, proven by tests.
+1. **Accounts.** The MudBlazor theme and app shell first, as a mock in the playground, so the look is settled before anything depends on it. Then EF Core with SQLite and migrations; ASP.NET Core Identity with a one-time setup code for the owner account, password rules (12+ characters, lockout per account), TOTP required for the owner and optional for others, recovery codes; user management by the owner (temporary passwords, reset, disable); the activity log for account events.
+2. **Servers.** `IContainerRuntime` with Docker.DotNet.Enhanced and a simulated runtime; adopting existing containers by name, showing the compose project and file when Docker's compose labels name one; live status from Docker's event stream; start, stop, restart and logs, owner only at first; background operations with one lock per server.
+3. **Permissions and capacity.** Start, Stop/Restart, Logs, Files and Configure per user per server, checked in Core; the capacity rules moved forward from step 3 (RAM forecast from each server's "plan for" value plus a reserve, exclusive groups), which friends cannot override and the owner can; the activity log page.
+
+Done when: a friend's account can start any server that fits, and restart exactly the servers it is allowed to, and nothing else, proven by tests.
 
 ### Step 2: Delivery and self-update
 
@@ -289,7 +291,7 @@ Done when: merging to `main` ends with the homelab running the new version witho
 ### Step 3: Monitoring and planning
 
 - Sampler, live charts, minute history in SQLite with retention, per-server peaks, throttling and CPU wait.
-- RAM planner, exclusive groups, quick combinations, the "start anyway" override.
+- The RAM forecast from step 1 refined with measured usage (the baseline of everything that is not a managed server); quick combinations.
 - Optional import of the old panel's history files.
 
 ### Step 4: Game catalog, backups, game actions and scheduler
@@ -305,6 +307,7 @@ Backups land before automatic game updates can be switched on.
 
 - "New server" from a catalog template, starting with Valheim.
 - Where game data lives on the host, port allocation and conflict checks, removal of a server (keeping its data unless explicitly deleted).
+- Compose projects that have never been started: the panel finds `compose.yaml` files in a chosen folder and can adopt and start them (`docker compose up`).
 
 ## Open questions
 
