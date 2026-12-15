@@ -31,6 +31,8 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<AccountSecurity>();
         services.AddScoped<ActivityHistory>();
         services.AddScoped<ServerManagement>();
+        services.AddScoped<ServerControl>();
+        services.AddSingleton<ServerOperations>();
 
         services.AddSingleton<ContainerMonitor>();
         services.AddHostedService<ContainerMonitorService>();

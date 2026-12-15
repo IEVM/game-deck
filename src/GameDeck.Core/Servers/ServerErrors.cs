@@ -30,4 +30,19 @@ public static class ServerErrors
     public static Error ContainerTaken(string serverName) => new(
         "servers.container-taken",
         $"This container is already in the panel as {serverName}.");
+
+    public static Error Busy(string serverName, ServerOperation running) => new(
+        "servers.busy",
+        $"{serverName} is still {Doing(running)}. Try again once it has finished.");
+
+    public static Error OperationFailed(ServerOperation operation) => new(
+        "servers.operation-failed",
+        $"Docker did not finish {Doing(operation)} the server. The panel's log has the details.");
+
+    private static string Doing(ServerOperation operation) => operation switch
+    {
+        ServerOperation.Start => "starting",
+        ServerOperation.Stop => "stopping",
+        _ => "restarting",
+    };
 }

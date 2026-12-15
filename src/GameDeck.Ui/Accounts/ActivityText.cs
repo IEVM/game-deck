@@ -26,6 +26,12 @@ public static class ActivityText
             ActivityAction.ServerAdopted => $"Added the server {entry.SubjectName}",
             ActivityAction.ServerRenamed => $"Renamed the server {entry.SubjectName}",
             ActivityAction.ServerRemoved => $"Removed the server {entry.SubjectName} from the panel",
+            ActivityAction.ServerStarted => $"Started {entry.SubjectName}",
+            ActivityAction.ServerStopped => $"Stopped {entry.SubjectName}",
+            ActivityAction.ServerRestarted => $"Restarted {entry.SubjectName}",
+            ActivityAction.ServerStartFailed => $"Could not start {entry.SubjectName}",
+            ActivityAction.ServerStopFailed => $"Could not stop {entry.SubjectName}",
+            ActivityAction.ServerRestartFailed => $"Could not restart {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };
 
