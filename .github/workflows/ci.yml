@@ -50,10 +50,15 @@ jobs:
   image:
     name: Release image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # the scan's findings, in the Security tab
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       # The image builds with Microsoft's SDK image, not the flake's, and restores in locked mode.
       - name: Build
@@ -61,6 +66,16 @@ jobs:
 
       - name: Run
         run: .github/scripts/test-image.sh gamedeck:ci
+
+      - name: Scan
+        run: nix develop --command .github/scripts/scan-image.sh gamedeck:ci trivy.sarif
+
+      # Also when the scan failed, so its findings show.
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: ${{ !cancelled() && hashFiles('trivy.sarif') != '' }}
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
 
   lint:
     name: Lint

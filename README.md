@@ -51,7 +51,7 @@ The reasons behind this layout are in the [implementation plan](docs/implementat
 
 - Work happens on a branch and reaches `main` only through a pull request that the owner has approved.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `test:`, `refactor:`, `build:`, `ci:`, `docs:`, `chore:`), with a subject of at most 72 characters. Each commit builds and passes the tests.
-- CI must pass: build and tests, lint (.NET and Nix formatting, ShellCheck, actionlint), commit messages, a secret scan and CodeQL.
+- CI must pass: build and tests, lint (.NET and Nix formatting, ShellCheck, actionlint), the release image (built, run locked down and scanned with Trivy), commit messages, a secret scan and CodeQL.
 - Pull requests are merged with rebase, so their commits stay in the history as written.
 
 ## Security
