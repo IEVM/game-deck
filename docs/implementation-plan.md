@@ -142,7 +142,7 @@ CI fails when any of these fail, and when `dotnet format` would change a file.
 - **Persistence**: the real migrations against SQLite, including a check that the model has no changes without a migration.
 - **Infrastructure**: against the real Docker daemon using throwaway, labelled containers that are removed afterwards.
 - **Contract tests**: what an adapter interface promises is written once in `GameDeck.Testing` (such as `ContainerRuntimeContract`) and run against both the simulated and the real adapter. So the playground and Core's tests can rely on the simulation behaving like production.
-- **Ui**: unit tests for the UI's own rules; component tests with bUnit once components have behaviour worth testing on their own.
+- **Ui**: unit tests for the UI's own rules; pages rendered with bUnit on the panel's real services (`PageTests`), with simulated containers, so a page is tested with the use cases it calls rather than fakes of them.
 - **Web**: the whole app through `WebApplicationFactory`: logging in, being refused without permission, security headers, antiforgery.
 - Libraries: xUnit v3, Shouldly, NSubstitute only where a fake would be overkill.
 - Test names state the behaviour (`Restart_is_refused_without_control_permission`).
