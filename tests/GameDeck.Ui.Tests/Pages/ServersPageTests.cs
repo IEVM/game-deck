@@ -191,6 +191,121 @@ public sealed class ServersPageTests : PageTests
         page.FindAll("[data-container]").ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task The_owner_starts_a_stopped_server()
+    {
+        Panel.Containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));
+        await Panel.StartContainerMonitorAsync();
+        await AdoptAsync("Valheim", "valheim");
+        var page = Render<Servers>();
+        page.WaitForAssertion(() => StateOf(page, "valheim").ShouldBe("Stopped"));
+        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start", "Rename", "Remove"]);
+
+        ButtonIn(page.Find("[data-server=valheim]"), "Start").Click();
+
+        page.WaitForAssertion(() => StateOf(page, "valheim").ShouldBe("Running"));
+        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Restart", "Stop", "Rename", "Remove"]);
+    }
+
+    [Fact]
+    public async Task A_stop_asks_first_and_shows_progress_until_the_game_has_saved()
+    {
+        var saving = TimeSpan.FromSeconds(30);
+        Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server") { State = ContainerState.Running, StopDuration = saving });
+        await Panel.StartContainerMonitorAsync();
+        var server = await AdoptAsync("Minecraft", "minecraft");
+        var dialogs = Render<MudDialogProvider>();
+        var page = Render<Servers>();
+
+        ButtonIn(page.Find("[data-server=minecraft]"), "Stop").Click();
+        ButtonIn(dialogs.WaitForElement(".mud-dialog"), "Cancel").Click();
+        page.Services.GetRequiredService<ServerOperations>().Find(server.Id).ShouldBeNull();
+
+        ButtonIn(page.Find("[data-server=minecraft]"), "Stop").Click();
+        ButtonIn(dialogs.WaitForElement(".mud-dialog"), "Stop").Click();
+
+        page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Stopping…"));
+        page.Find("[data-server=minecraft] [role=progressbar]").GetAttribute("aria-label").ShouldBe("Stopping Minecraft");
+        ButtonsIn(page.Find("[data-server=minecraft]")).ShouldBe(["Rename", "Remove"]);
+
+        await SaveAndFinishAsync(server, saving);
+
+        page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Stopped"));
+        page.FindAll("[data-server=minecraft] [role=progressbar]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_restart_asks_first()
+    {
+        var saving = TimeSpan.FromSeconds(30);
+        Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server") { State = ContainerState.Running, StopDuration = saving });
+        await Panel.StartContainerMonitorAsync();
+        var server = await AdoptAsync("Minecraft", "minecraft");
+        var dialogs = Render<MudDialogProvider>();
+        var page = Render<Servers>();
+
+        ButtonIn(page.Find("[data-server=minecraft]"), "Restart").Click();
+        ButtonIn(dialogs.WaitForElement(".mud-dialog"), "Restart").Click();
+
+        page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Restarting…"));
+        await SaveAndFinishAsync(server, saving);
+        page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Running"));
+    }
+
+    [Fact]
+    public async Task A_failed_operation_says_why_on_its_server()
+    {
+        await Panel.StartContainerMonitorAsync();
+        var server = await AdoptAsync("Terraria", "terraria");
+        var page = Render<Servers>();
+
+        // Begun elsewhere, such as in another tab; the container does not exist.
+        await using (var scope = Panel.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ServerControl>().StartAsync(Owner, server.Id, Cancellation);
+        }
+
+        page.WaitForAssertion(() => page.Find("[data-server=terraria] .mud-alert").TextContent.ShouldContain(ContainerErrors.NotFound("terraria").Message));
+        StateOf(page, "terraria").ShouldBe("Container missing");
+    }
+
+    [Fact]
+    public async Task An_operation_that_is_refused_says_why()
+    {
+        Panel.Containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));
+        await Panel.StartContainerMonitorAsync();
+        var server = await AdoptAsync("Valheim", "valheim");
+        var page = Render<Servers>();
+        page.WaitForAssertion(() => StateOf(page, "valheim").ShouldBe("Stopped"));
+
+        // Removed elsewhere after this page loaded.
+        await using (var scope = Panel.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ServerManagement>().RemoveAsync(Owner, server.Id, Cancellation);
+        }
+
+        ButtonIn(page.Find("[data-server=valheim]"), "Start").Click();
+
+        page.WaitForAssertion(() => page.Find(".mud-alert").TextContent.ShouldContain(ServerErrors.NotFound.Message));
+    }
+
+    /// <summary>
+    /// Moves the clock on until the stop has finished. The stop may not be waiting for the
+    /// game to save yet when the clock first moves, so this keeps moving it.
+    /// </summary>
+    private Task SaveAndFinishAsync(ServerSummary server, TimeSpan saving)
+    {
+        var operations = Services.GetRequiredService<ServerOperations>();
+        return Eventually.TrueAsync(() =>
+        {
+            Panel.Time.Advance(saving);
+            return operations.Find(server.Id) is null;
+        });
+    }
+
+    private static string[] ButtonsIn(IElement scope) =>
+        [.. scope.QuerySelectorAll("button").Select(button => button.TextContent.Trim())];
+
     private static IElement ButtonIn(IElement scope, string text) =>
         scope.QuerySelectorAll("button").Single(button => button.TextContent.Trim() == text);
 
