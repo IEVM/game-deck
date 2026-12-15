@@ -1,0 +1,73 @@
+@using System.Globalization
+@* The host's RAM and what it is planned for, as a bar and in words: what is kept back,
+   what each running or starting server is planned to use, and what is left. *@
+
+<MudPaper Outlined="true" Class="gd-card pa-5 mb-6" data-capacity>
+    <div class="d-flex align-center justify-space-between gap-2">
+        <MudText Typo="Typo.h6" HtmlTag="h2">RAM</MudText>
+        @if (IsOwner && Forecast is not null)
+        {
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="OnEdit">Edit</MudButton>
+        }
+    </div>
+
+    @if (Forecast is not { } forecast)
+    {
+        <MudText Class="gd-muted mt-1">@(Error ?? "Asking Docker…")</MudText>
+    }
+    else
+    {
+        var whole = Max(forecast.HostMemory, forecast.Limits.Baseline + forecast.Limits.Reserve + forecast.Planned);
+        var summary = Summary(forecast);
+        <MudText Class="mt-1" Color="forecast.Free < MemorySize.Zero ? Color.Error : Color.Inherit" data-summary>@summary</MudText>
+
+        <div class="gd-capacity-bar mt-3" role="img" aria-label="@summary">
+            <span class="gd-capacity-baseline" style="@Width(forecast.Limits.Baseline, whole)"></span>
+            <span class="gd-capacity-reserve" style="@Width(forecast.Limits.Reserve, whole)"></span>
+            @foreach (var server in forecast.Servers)
+            {
+                <span class="gd-capacity-server" style="@Width(server.MemoryToPlanFor, whole)" title="@server.Name"></span>
+            }
+        </div>
+
+        <ul class="gd-capacity-legend mt-3">
+            <li data-part="baseline"><span class="gd-capacity-swatch gd-capacity-baseline"></span>Host and other services <strong>@forecast.Limits.Baseline</strong></li>
+            <li data-part="reserve"><span class="gd-capacity-swatch gd-capacity-reserve"></span>Reserve <strong>@forecast.Limits.Reserve</strong></li>
+            @foreach (var server in forecast.Servers)
+            {
+                <li data-part="server"><span class="gd-capacity-swatch gd-capacity-server"></span>@server.Name <strong>@server.MemoryToPlanFor</strong></li>
+            }
+            <li data-part="free"><span class="gd-capacity-swatch gd-capacity-free"></span>Free <strong>@Max(forecast.Free, MemorySize.Zero)</strong></li>
+        </ul>
+    }
+</MudPaper>
+
+@code {
+    /// <summary>The forecast to show; null while it is not known.</summary>
+    [Parameter]
+    public CapacityForecast? Forecast { get; set; }
+
+    /// <summary>Why the forecast is not known, if it is not.</summary>
+    [Parameter]
+    public string? Error { get; set; }
+
+    [Parameter]
+    public bool IsOwner { get; set; }
+
+    /// <summary>The owner asks to change what is kept back.</summary>
+    [Parameter]
+    public EventCallback OnEdit { get; set; }
+
+    private static string Summary(CapacityForecast forecast) => forecast.Free switch
+    {
+        var free when free > MemorySize.Zero => $"{free} of the host's {forecast.HostMemory} free for servers",
+        var free when free == MemorySize.Zero => $"None of the host's {forecast.HostMemory} free for servers",
+        var free => $"{MemorySize.Zero - free} more planned than the host's {forecast.HostMemory}",
+    };
+
+    private static MemorySize Max(MemorySize first, MemorySize second) => first >= second ? first : second;
+
+    // Of the host's RAM, or of everything planned once that is more.
+    private static string Width(MemorySize part, MemorySize whole) =>
+        string.Create(CultureInfo.InvariantCulture, $"width: {part.Bytes * 100.0 / whole.Bytes:0.##}%");
+}

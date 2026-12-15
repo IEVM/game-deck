@@ -1,0 +1,81 @@
+@* Asks the owner for the RAM kept back from servers. It stays open until the amounts are
+   accepted, showing why they were not. *@
+
+<MudDialog>
+    <DialogContent>
+        <form id="@_formId" @onsubmit="SaveAsync">
+            <MudText Class="gd-muted mb-4">
+                Servers may start as long as what they are planned for fits in the host's RAM, less what is kept back here.
+            </MudText>
+            <MudNumericField T="decimal?" @bind-Value="_baseline" Label="Host and other services" Variant="Variant.Outlined" Immediate="true"
+                             Step="MemoryInput.Step" Min="0m" Max="MemoryInput.MostGibibytes" Adornment="Adornment.End" AdornmentText="GiB"
+                             HelperText="The system, the panel, and every container that is not a server." data-field="baseline"
+                             Error="Problem(_baseline) is not null" ErrorText="@Problem(_baseline)" />
+            <MudNumericField T="decimal?" @bind-Value="_reserve" Label="Reserve" Variant="Variant.Outlined" Immediate="true"
+                             Step="MemoryInput.Step" Min="0m" Max="MemoryInput.MostGibibytes" Adornment="Adornment.End" AdornmentText="GiB"
+                             HelperText="A margin for servers that use more than planned." Class="mt-4" data-field="reserve"
+                             Error="Problem(_reserve) is not null" ErrorText="@Problem(_reserve)" />
+            @if (_error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
+            }
+        </form>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton ButtonType="ButtonType.Submit" form="@_formId" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="Problem(_baseline) is not null || Problem(_reserve) is not null || _busy">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly string _formId = $"capacity-limits-{Guid.NewGuid():N}";
+    private decimal? _baseline;
+    private decimal? _reserve;
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>The limits to start from.</summary>
+    [Parameter, EditorRequired]
+    public CapacityLimits Limits { get; set; } = default!;
+
+    /// <summary>Saves the limits; the dialog closes once this succeeds.</summary>
+    [Parameter, EditorRequired]
+    public Func<CapacityLimits, Task<Result>> Save { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        _baseline = Limits.Baseline.Gibibytes;
+        _reserve = Limits.Reserve.Gibibytes;
+    }
+
+    // Both are needed; nothing kept back is 0, not empty.
+    private static string? Problem(decimal? gibibytes) =>
+        gibibytes is null ? "Enter an amount, 0 for none." : MemoryInput.Problem(gibibytes);
+
+    private async Task SaveAsync()
+    {
+        if (_baseline is not { } baseline || _reserve is not { } reserve || Problem(baseline) is not null || Problem(reserve) is not null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var saved = await Save(new CapacityLimits(MemorySize.FromGibibytes(baseline), MemorySize.FromGibibytes(reserve)));
+            _error = saved.Error?.Message;
+            if (saved.Succeeded)
+            {
+                Dialog.Close();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
