@@ -283,13 +283,15 @@ Done when: an empty app builds, tests and starts in both hosts, locally through 
 Delivered as three pull requests:
 
 1. **Accounts.** The MudBlazor theme and app shell first, as a mock in the playground, so the look is settled before anything depends on it. Then EF Core with SQLite and migrations; ASP.NET Core Identity with a one-time setup code for the owner account, password rules (12+ characters, lockout per account), TOTP required for the owner and optional for others, recovery codes; user management by the owner (temporary passwords, reset, disable); the activity log for account events and its page. The database gets its own project ([ADR 0005](adr/0005-separate-persistence-project.md)); the playground signs in automatically as a sample owner and can switch to a sample friend.
-2. **Servers.** `IContainerRuntime` with Docker.DotNet.Enhanced and a simulated runtime; adopting existing containers by name, showing the compose project and file when Docker's compose labels name one; live status from Docker's event stream; start, stop, restart and logs, owner only at first; background operations with one lock per server. In six small pull requests, each opened once the one before is merged:
+2. **Servers.** `IContainerRuntime` with Docker.DotNet.Enhanced and a simulated runtime; adopting existing containers by name, showing the compose project and file when Docker's compose labels name one; live status from Docker's event stream; start, stop, restart and logs, owner only at first; background operations with one lock per server. In eight small pull requests, each opened once the one before is merged:
    1. the server list: adopting a container by name, renaming, removing (Core and database);
    2. `IContainerRuntime` and the simulated runtime;
    3. the Docker adapter, tested against real Docker with throwaway containers only;
-   4. the Servers page with live status, and bUnit for testing interactive pages;
-   5. start, stop and restart in the background, one at a time per server;
-   6. logs.
+   4. live status: a monitor that keeps every container's state current and reconnects when Docker goes away;
+   5. the Servers page with each server's state, updating live, and bUnit for testing interactive pages;
+   6. adopting, renaming and removing servers on the page;
+   7. start, stop and restart in the background, one at a time per server;
+   8. logs.
 3. **Permissions and capacity.** Start, Stop/Restart, Logs, Files and Configure per user per server, checked in Core; the capacity rules moved forward from step 3 (RAM forecast from each server's "plan for" value plus a reserve, exclusive groups), which friends cannot override and the owner can.
 
 Done when: a friend's account can start any server that fits, and restart exactly the servers it is allowed to, and nothing else, proven by tests.
