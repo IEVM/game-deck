@@ -1,0 +1,35 @@
+namespace GameDeck.Core.Containers;
+
+/// <summary>
+/// The containers on the host, shaped by what the panel needs rather than by Docker's API.
+/// Containers are named by Docker's container name. Docker stands behind this in
+/// production and a simulation in the playground and in tests; both pass the same
+/// contract tests.
+/// </summary>
+public interface IContainerRuntime
+{
+    /// <summary>All containers on the host, running or not, by name.</summary>
+    Task<IReadOnlyList<ContainerInfo>> ListAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Starts a container. Starting one that is running already does nothing.</summary>
+    Task<Result> StartAsync(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stops a container and returns once it has stopped. That takes as long as the game
+    /// needs to shut down, up to the container's stop timeout, which Compose's
+    /// <c>stop_grace_period</c> sets. Cancelling only stops the waiting: the container
+    /// still stops. Stopping one that is not running does nothing.
+    /// </summary>
+    Task<Result> StopAsync(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>Stops a container as <see cref="StopAsync"/> does, then starts it.</summary>
+    Task<Result> RestartAsync(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reports every change to every container, from the moment this is called until the
+    /// token is cancelled, including changes made before the caller starts reading. So
+    /// call this first and list afterwards, and nothing is missed in between. If the
+    /// connection to the runtime is lost, reading throws; watch and list again.
+    /// </summary>
+    IAsyncEnumerable<ContainerChange> Watch(CancellationToken cancellationToken);
+}
