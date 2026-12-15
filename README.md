@@ -4,6 +4,14 @@ A self-hosted control panel for game servers that run as Docker containers on a 
 
 **Status:** being rewritten in .NET. Not usable yet. What is planned, and in which order, is in the [implementation plan](docs/implementation-plan.md).
 
+## Releases
+
+Every change merged into `main` that passes CI is released: a [GitHub release](https://github.com/IEVM/game-deck/releases) named by its date and the number of the release that day, such as `2026.12.16.1`, and the image `ghcr.io/ievm/game-deck`, tagged with that version and `latest`. Each image comes with a signed attestation that this repository's workflow built it, from which commit:
+
+```sh
+gh attestation verify oci://ghcr.io/ievm/game-deck:2026.12.16.1 --repo IEVM/game-deck
+```
+
 ## Development
 
 ### Prerequisites
