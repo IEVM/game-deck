@@ -1,0 +1,85 @@
+name: Checks passed
+
+# Tells a pull request's author once every check on its latest commit has passed, with a
+# comment that mentions them, so GitHub e-mails it. GitHub e-mails about failed runs on its
+# own, but not about passing ones.
+#
+# workflow_run only runs this file as it is on main, with the base repository's token, so
+# it checks out no code and reads nothing from the pull request into a command line.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+# One at a time per commit, so two runs never both comment.
+concurrency:
+  group: checks-passed-${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  tell-author:
+    name: Tell the author
+    # Pull requests from this repository only, once CI has passed.
+    if: >-
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.pull_requests[0] != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      checks: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+      PULL_REQUEST: ${{ github.event.workflow_run.pull_requests[0].number }}
+    steps:
+      - name: Wait for the other checks and comment if all passed
+        run: |
+          check_runs() {
+            gh api --paginate "repos/$GH_REPO/commits/$SHA/check-runs" --jq ".check_runs[] | $1"
+          }
+
+          # CodeQL runs separately and may still be going, and code scanning adds its check
+          # only after CodeQL has finished. So wait until nothing is running and no new
+          # check has appeared for a minute.
+          previous=-1
+          for _ in $(seq 1 100); do
+            pending=$(check_runs 'select(.status != "completed") | .name')
+            count=$(check_runs '.id' | wc -l)
+            if [ -z "$pending" ] && [ "$count" -eq "$previous" ]; then
+              break
+            fi
+            previous=$count
+            sleep 60
+          done
+
+          if [ -n "$pending" ]; then
+            echo "Still running, so no comment: $pending"
+            exit 0
+          fi
+
+          failed=$(check_runs 'select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | .name')
+          if [ -n "$failed" ]; then
+            echo "Not all passed, so no comment (GitHub reports failures itself): $failed"
+            exit 0
+          fi
+
+          if [ "$(gh pr view "$PULL_REQUEST" --json headRefOid --jq .headRefOid)" != "$SHA" ]; then
+            echo "A newer commit was pushed; its own run will comment."
+            exit 0
+          fi
+
+          marker="<!-- checks-passed $SHA -->"
+          if gh api --paginate "repos/$GH_REPO/issues/$PULL_REQUEST/comments" --jq '.[].body' | grep -qF "$marker"; then
+            echo "Already commented for this commit."
+            exit 0
+          fi
+
+          author=$(gh pr view "$PULL_REQUEST" --json author --jq .author.login)
+          gh pr comment "$PULL_REQUEST" --body "@$author all checks passed on ${SHA:0:7}. Ready for your review.
+
+          $marker"
