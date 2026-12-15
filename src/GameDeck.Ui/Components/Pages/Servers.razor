@@ -58,6 +58,10 @@ else
                     <MudText Typo="Typo.caption" Class="gd-muted d-block" data-plan>
                         Planned for @server.MemoryToPlanFor@(server.PlannedMemory is null ? ", the default" : "")
                     </MudText>
+                    @if (server.ExclusiveGroup is { } group)
+                    {
+                        <MudText Typo="Typo.caption" Class="gd-muted d-block" data-group>Exclusive group @group</MudText>
+                    }
                     <div class="mt-3">
                         @if (operation is { IsRunning: true })
                         {
@@ -82,7 +86,16 @@ else
                         var canReadLogs = state != ServerState.Missing && allowed.HasFlag(ServerPermissions.Logs);
 
                         // Unknown while Docker cannot be asked; starting then says why it cannot.
-                        var fits = _forecast is not { } forecast || forecast.Counts(server.Id) || forecast.Fits(server.MemoryToPlanFor);
+                        var counted = _forecast is not { } forecast || forecast.Counts(server.Id);
+                        var rival = counted ? null : _forecast!.RivalOf(server);
+                        var fits = counted || _forecast!.Fits(server.MemoryToPlanFor);
+                        var blocked = rival is not null || !fits;
+                    }
+                    @if (canStart && rival is not null)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3" data-hint>
+                            Only one of @server.ExclusiveGroup runs at a time; @rival.Name is running.
+                        </MudText>
                     }
                     @if (canStart && !fits)
                     {
@@ -94,13 +107,13 @@ else
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
-                            @if (canStart && !fits && _isOwner)
+                            @if (canStart && blocked && _isOwner)
                             {
-                                <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => StartAnywayAsync(server)">Start anyway…</MudButton>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => StartAnywayAsync(server, rival, fits)">Start anyway…</MudButton>
                             }
                             else if (canStart)
                             {
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" Disabled="!fits" OnClick="() => StartAsync(server)">Start</MudButton>
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" Disabled="blocked" OnClick="() => StartAsync(server)">Start</MudButton>
                             }
                             @if (canStop)
                             {
@@ -235,44 +248,51 @@ else
 
     private Task AdoptAsync(ContainerInfo container) => AskForServerAsync(
         $"Add {container.Name} as a server",
-        container.Name,
-        plannedMemory: null,
+        new ServerDialog.Details(container.Name, PlannedMemory: null, ExclusiveGroup: null),
         "The name everyone sees. It can differ from the container's name.",
         "Add server",
-        async (name, plannedMemory) =>
+        async details =>
         {
-            var adopted = await Service.AdoptAsync(_actor, name, container.Name);
-            return adopted.Succeeded && plannedMemory is not null
-                ? await ScopedServices.GetRequiredService<ServerCapacity>().PlanForAsync(_actor, adopted.Value.Id, plannedMemory)
-                : adopted;
+            var adopted = await Service.AdoptAsync(_actor, details.Name, container.Name);
+            return adopted.Succeeded ? await PlanAsync(adopted.Value.Id, details) : adopted;
         });
 
     private Task EditAsync(ServerSummary server) => AskForServerAsync(
         $"Edit {server.Name}",
-        server.Name,
-        server.PlannedMemory,
+        new ServerDialog.Details(server.Name, server.PlannedMemory, server.ExclusiveGroup),
         explanation: null,
         "Save",
-        async (name, plannedMemory) =>
+        async details =>
         {
-            var renamed = await Service.RenameAsync(_actor, server.Id, name);
-            return renamed.Succeeded
-                ? await ScopedServices.GetRequiredService<ServerCapacity>().PlanForAsync(_actor, server.Id, plannedMemory)
-                : renamed;
+            var renamed = await Service.RenameAsync(_actor, server.Id, details.Name);
+            return renamed.Succeeded ? await PlanAsync(server.Id, details) : renamed;
         });
+
+    /// <summary>Saves the server's RAM and exclusive group; each does nothing if unchanged.</summary>
+    private async Task<Result> PlanAsync(ServerId id, ServerDialog.Details details)
+    {
+        var capacity = ScopedServices.GetRequiredService<ServerCapacity>();
+        var planned = await capacity.PlanForAsync(_actor, id, details.PlannedMemory);
+        return planned.Succeeded ? await capacity.SetExclusiveGroupAsync(_actor, id, details.ExclusiveGroup) : planned;
+    }
 
     private async Task AskForServerAsync(
         string title,
-        string name,
-        MemorySize? plannedMemory,
+        ServerDialog.Details initial,
         string? explanation,
         string saveText,
-        Func<string, MemorySize?, Task<Result>> save)
+        Func<ServerDialog.Details, Task<Result>> save)
     {
+        // Each group once, as the first server in it spells it.
+        IReadOnlyList<string> groups = [.. (_servers ?? [])
+            .Select(server => server.ExclusiveGroup)
+            .OfType<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)];
         var dialog = await Dialogs.ShowAsync<ServerDialog>(title, new DialogParameters<ServerDialog>
         {
-            { dialog => dialog.Name, name },
-            { dialog => dialog.PlannedMemory, plannedMemory },
+            { dialog => dialog.Initial, initial },
+            { dialog => dialog.Groups, groups },
             { dialog => dialog.Explanation, explanation },
             { dialog => dialog.SaveText, saveText },
             { dialog => dialog.Save, save },
@@ -310,27 +330,35 @@ else
         var begun = await ScopedServices.GetRequiredService<ServerControl>().StartAsync(_actor, server.Id);
 
         // The forecast on show was out of date, such as after the limits changed in another tab.
-        if (begun.Error is { Code: CapacityErrors.ExceededCode } exceeded && _isOwner)
+        if (begun.Error is { Code: CapacityErrors.ExceededCode or CapacityErrors.GroupTakenCode } refused && _isOwner)
         {
             await ForecastAsync();
-            await ConfirmStartAnywayAsync(server, exceeded.Message);
+            await ConfirmStartAnywayAsync(server, [refused]);
             return;
         }
 
         _error = begun.Error?.Message;
     }
 
-    private Task StartAnywayAsync(ServerSummary server)
+    private Task StartAnywayAsync(ServerSummary server, ServerSummary? rival, bool fits)
     {
-        var free = _forecast?.Free ?? MemorySize.Zero;
-        return ConfirmStartAnywayAsync(server, CapacityErrors.Exceeded(server.Name, server.MemoryToPlanFor, free).Message);
+        GameDeck.Core.Error?[] refusals =
+        [
+            rival is null ? null : CapacityErrors.GroupTaken(server.Name, server.ExclusiveGroup!, rival.Name),
+            fits ? null : CapacityErrors.Exceeded(server.Name, server.MemoryToPlanFor, _forecast?.Free ?? MemorySize.Zero),
+        ];
+        return ConfirmStartAnywayAsync(server, [.. refusals.OfType<GameDeck.Core.Error>()]);
     }
 
-    private async Task ConfirmStartAnywayAsync(ServerSummary server, string reason)
+    /// <summary>Says why the server may not start, and what may happen if it does, and starts it once confirmed.</summary>
+    private async Task ConfirmStartAnywayAsync(ServerSummary server, IReadOnlyList<GameDeck.Core.Error> refusals)
     {
+        var risks = refusals.Select(refusal => refusal.Code == CapacityErrors.GroupTakenCode
+            ? "the servers of its group may clash"
+            : "the host may run short of RAM, so games slow down or stop");
         var confirmed = await Dialogs.ShowMessageBoxAsync(
             $"Start {server.Name} anyway?",
-            $"{reason} Started anyway, the host may run short of RAM, and games may slow down or stop.",
+            $"{string.Join(" ", refusals.Select(refusal => refusal.Message))} Started anyway, {string.Join(", and ", risks)}.",
             yesText: "Start anyway",
             cancelText: "Cancel");
         if (confirmed == true)
