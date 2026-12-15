@@ -29,5 +29,7 @@
             <AntiforgeryToken />
             <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Text" StartIcon="@Icons.Material.Outlined.Logout" FullWidth="true" Class="gd-sign-out-button">Sign out</MudButton>
         </form>
+        @* Only to those signed in: the release tells others which flaws it may have. *@
+        <MudText Typo="Typo.caption" Class="gd-nav-version">GameDeck @PanelVersion.Current</MudText>
     </AuthorizeView>
 </MudNavMenu>
