@@ -43,13 +43,20 @@ public sealed class ServerLogsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_the_owner_reads_logs_for_now()
+    public async Task Reading_the_logs_needs_the_Logs_permission()
     {
         var server = await AdoptAsync("minecraft", running: true);
         var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
 
-        (await WithAsync(logs => logs.FollowAsync(friend, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
-        (await WithAsync(logs => logs.FollowAsync(Actor.Anonymous, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
+        (await WithAsync(logs => logs.FollowAsync(friend, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.NotAllowed("minecraft", ServerPermissions.Logs));
+        (await WithAsync(logs => logs.FollowAsync(Actor.Anonymous, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.NotSignedIn);
+
+        await using (var scope = _services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ServerAccess>().SetAsync(_owner, friend.UserId!.Value, server.Id, ServerPermissions.Logs, Cancellation);
+        }
+
+        (await WithAsync(logs => logs.FollowAsync(friend, server.Id, Cancellation))).Succeeded.ShouldBeTrue();
     }
 
     [Fact]

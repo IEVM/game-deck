@@ -40,6 +40,7 @@ public static class PersistenceServiceCollectionExtensions
 
         services.AddSingleton<IAccountDirectory, AccountDirectory>();
         services.AddSingleton<IServerStore, ServerStore>();
+        services.AddSingleton<IServerPermissionStore, ServerPermissionStore>();
         services.AddSingleton<IActivityLog, ActivityLog>();
 
         return services;

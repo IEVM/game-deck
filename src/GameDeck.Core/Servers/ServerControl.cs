@@ -5,10 +5,10 @@ namespace GameDeck.Core.Servers;
 
 /// <summary>
 /// Starts, stops and restarts servers. Each call returns once the operation has begun;
-/// <see cref="ServerOperations"/> runs it and tells how it went. Only the owner may, until
-/// per-server permissions arrive.
+/// <see cref="ServerOperations"/> runs it and tells how it went. Starting needs the Start
+/// permission on the server, stopping and restarting the Stop/Restart permission.
 /// </summary>
-public sealed class ServerControl(UserManager<User> users, IServerStore servers, ServerOperations operations)
+public sealed class ServerControl(UserManager<User> users, IServerStore servers, ServerAccess access, ServerOperations operations)
 {
     public Task<Result> StartAsync(Actor actor, ServerId id, CancellationToken cancellationToken = default) =>
         BeginAsync(actor, id, ServerOperation.Start, cancellationToken);
@@ -22,9 +22,9 @@ public sealed class ServerControl(UserManager<User> users, IServerStore servers,
 
     private async Task<Result> BeginAsync(Actor actor, ServerId id, ServerOperation operation, CancellationToken cancellationToken)
     {
-        if (await users.FindActiveAsync(actor) is not { IsOwner: true } owner)
+        if (await users.FindActiveAsync(actor) is not { } user)
         {
-            return ServerErrors.OwnerOnly;
+            return ServerErrors.NotSignedIn;
         }
 
         if (await servers.FindAsync(id, cancellationToken) is not { } server)
@@ -32,6 +32,12 @@ public sealed class ServerControl(UserManager<User> users, IServerStore servers,
             return ServerErrors.NotFound;
         }
 
-        return operations.Begin(server, operation, owner);
+        var needed = operation == ServerOperation.Start ? ServerPermissions.Start : ServerPermissions.StopRestart;
+        if (!await access.MayAsync(user, id, needed, cancellationToken))
+        {
+            return ServerErrors.NotAllowed(server.Name, needed);
+        }
+
+        return operations.Begin(server, operation, user);
     }
 }

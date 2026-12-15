@@ -6,9 +6,9 @@ namespace GameDeck.Core.Servers;
 
 /// <summary>
 /// A server's console output: the recent lines, then new ones as the game writes them.
-/// Only the owner may read it, until per-server permissions arrive.
+/// Reading it needs the Logs permission on the server.
 /// </summary>
-public sealed class ServerLogs(UserManager<User> users, IServerStore servers, IContainerRuntime runtime)
+public sealed class ServerLogs(UserManager<User> users, IServerStore servers, ServerAccess access, IContainerRuntime runtime)
 {
     /// <summary>How many of the latest lines come first: enough to see how the server started.</summary>
     public const int RecentLines = 500;
@@ -19,14 +19,19 @@ public sealed class ServerLogs(UserManager<User> users, IServerStore servers, IC
     /// </summary>
     public async Task<Result<ServerLog>> FollowAsync(Actor actor, ServerId id, CancellationToken cancellationToken = default)
     {
-        if (await users.FindActiveAsync(actor) is not { IsOwner: true })
+        if (await users.FindActiveAsync(actor) is not { } user)
         {
-            return ServerErrors.OwnerOnly;
+            return ServerErrors.NotSignedIn;
         }
 
         if (await servers.FindAsync(id, cancellationToken) is not { } server)
         {
             return ServerErrors.NotFound;
+        }
+
+        if (!await access.MayAsync(user, id, ServerPermissions.Logs, cancellationToken))
+        {
+            return ServerErrors.NotAllowed(server.Name, ServerPermissions.Logs);
         }
 
         var lines = await runtime.FollowLogsAsync(server.ContainerName, RecentLines, cancellationToken);

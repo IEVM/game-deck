@@ -100,7 +100,7 @@ public sealed class LogsPageTests : PageTests
 
         var page = Render<Logs>(parameters => parameters.Add(logs => logs.Id, server.Id.Value));
 
-        page.WaitForAssertion(() => page.Find(".mud-alert").TextContent.ShouldBe(ServerErrors.OwnerOnly.Message));
+        page.WaitForAssertion(() => page.Find(".mud-alert").TextContent.ShouldBe(ServerErrors.NotAllowed("Minecraft", ServerPermissions.Logs).Message));
         page.FindAll(".gd-log").ShouldBeEmpty();
     }
 

@@ -31,6 +31,15 @@ public static class ServerErrors
         "servers.container-taken",
         $"This container is already in the panel as {serverName}.");
 
+    public static Error NotAllowed(string serverName, ServerPermissions needed) => new(
+        "servers.not-allowed",
+        needed switch
+        {
+            ServerPermissions.Start => $"You may not start {serverName}. The owner can allow it.",
+            ServerPermissions.StopRestart => $"You may not stop or restart {serverName}. The owner can allow it.",
+            _ => $"You may not read the logs of {serverName}. The owner can allow it.",
+        });
+
     public static Error Busy(string serverName, ServerOperation running) => new(
         "servers.busy",
         $"{serverName} is still {Doing(running)}. Try again once it has finished.");

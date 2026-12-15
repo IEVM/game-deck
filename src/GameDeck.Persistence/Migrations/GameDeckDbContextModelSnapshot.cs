@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214142226_AddServers";
+    public override string LastMigrationId => "20261215174048_AddServerPermissions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -172,6 +172,24 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Servers");
             });
 
+        modelBuilder.Entity("GameDeck.Persistence.Servers.ServerPermissionGrant", b =>
+            {
+                b.Property<Guid>("UserId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("ServerId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Permissions")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("UserId", "ServerId");
+
+                b.HasIndex("ServerId");
+
+                b.ToTable("ServerPermissions");
+            });
+
         modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
             {
                 b.Property<int>("Id")
@@ -249,6 +267,15 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserId", "LoginProvider", "Name");
 
                 b.ToTable("UserTokens");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Servers.ServerPermissionGrant", b =>
+            {
+                b.HasOne("GameDeck.Core.Servers.Server", null)
+                    .WithMany()
+                    .HasForeignKey("ServerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>

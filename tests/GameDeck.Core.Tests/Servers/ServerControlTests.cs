@@ -140,20 +140,45 @@ public sealed class ServerControlTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_the_owner_controls_servers_for_now()
+    public async Task A_friend_starts_with_the_Start_permission_and_stops_with_Stop_Restart()
     {
         var server = await AdoptAsync("minecraft", ContainerState.Exited);
         var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
 
-        foreach (var actor in new[] { friend, Actor.Anonymous })
-        {
-            (await WithAsync(control => control.StartAsync(actor, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
-            (await WithAsync(control => control.StopAsync(actor, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
-            (await WithAsync(control => control.RestartAsync(actor, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
-        }
+        (await WithAsync(control => control.StartAsync(friend, server.Id, Cancellation))).Succeeded.ShouldBeTrue();
+        await FinishedAsync(server);
+        (await LatestActivityAsync()).ActorName.ShouldBe("anna");
 
+        var refused = ServerErrors.NotAllowed("Minecraft", ServerPermissions.StopRestart);
+        (await WithAsync(control => control.StopAsync(friend, server.Id, Cancellation))).Error.ShouldBe(refused);
+        (await WithAsync(control => control.RestartAsync(friend, server.Id, Cancellation))).Error.ShouldBe(refused);
+        refused.Message.ShouldBe("You may not stop or restart Minecraft. The owner can allow it.");
         _operations.Find(server.Id).ShouldBeNull();
+
+        await GrantAsync(friend, server, ServerPermissions.StopRestart);
+        (await WithAsync(control => control.StopAsync(friend, server.Id, Cancellation))).Succeeded.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_friend_without_the_Start_permission_cannot_start()
+    {
+        var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
+        var server = await AdoptAsync("minecraft", ContainerState.Exited);
+
+        var started = await WithAsync(control => control.StartAsync(friend, server.Id, Cancellation));
+
+        started.Error.ShouldBe(ServerErrors.NotAllowed("Minecraft", ServerPermissions.Start));
         (await StateOfAsync("minecraft")).ShouldBe(ContainerState.Exited);
+    }
+
+    [Fact]
+    public async Task Nobody_signed_out_controls_servers()
+    {
+        var server = await AdoptAsync("minecraft", ContainerState.Exited);
+
+        (await WithAsync(control => control.StartAsync(Actor.Anonymous, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.NotSignedIn);
+        (await WithAsync(control => control.StopAsync(Actor.Anonymous, server.Id, Cancellation))).Error.ShouldBe(ServerErrors.NotSignedIn);
+        _operations.Find(server.Id).ShouldBeNull();
     }
 
     [Fact]
@@ -175,6 +200,14 @@ public sealed class ServerControlTests : IAsyncLifetime
         await using var scope = _services.CreateScope();
         var name = char.ToUpperInvariant(containerName[0]) + containerName[1..];
         return (await scope.ServiceProvider.GetRequiredService<ServerManagement>().AdoptAsync(_owner, name, containerName, Cancellation)).Value;
+    }
+
+    private async Task GrantAsync(Actor friend, ServerSummary server, ServerPermissions permissions)
+    {
+        await using var scope = _services.CreateScope();
+        var access = scope.ServiceProvider.GetRequiredService<ServerAccess>();
+        var granted = (await access.ListForFriendAsync(_owner, friend.UserId!.Value, Cancellation)).Value.GetValueOrDefault(server.Id);
+        (await access.SetAsync(_owner, friend.UserId!.Value, server.Id, granted | permissions, Cancellation)).Succeeded.ShouldBeTrue();
     }
 
     private async Task<Result> WithAsync(Func<ServerControl, Task<Result>> action)

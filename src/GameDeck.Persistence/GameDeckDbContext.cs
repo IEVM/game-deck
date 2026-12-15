@@ -12,14 +12,17 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace GameDeck.Persistence;
 
 /// <summary>
-/// The panel's database: Identity's account tables, the servers, the activity log, and
-/// the keys that protect sign-in cookies. Create one per operation through
-/// <see cref="IDbContextFactory{TContext}"/>; never hold one for a page's lifetime.
+/// The panel's database: Identity's account tables, the servers and who may do what with
+/// them, the activity log, and the keys that protect sign-in cookies. Create one per
+/// operation through <see cref="IDbContextFactory{TContext}"/>; never hold one for a
+/// page's lifetime.
 /// </summary>
 public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> options)
     : IdentityUserContext<User, Guid>(options), IDataProtectionKeyContext
 {
     public DbSet<Server> Servers => Set<Server>();
+
+    internal DbSet<ServerPermissionGrant> ServerPermissions => Set<ServerPermissionGrant>();
 
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
 
@@ -43,6 +46,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new UserConfiguration());
         UserConfiguration.NameIdentityTables(builder);
         builder.ApplyConfiguration(new ServerConfiguration());
+        builder.ApplyConfiguration(new ServerPermissionGrantConfiguration());
         builder.ApplyConfiguration(new ActivityEntryConfiguration());
     }
 }

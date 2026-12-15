@@ -24,4 +24,5 @@ public enum ActivityAction
     ServerStartFailed,
     ServerStopFailed,
     ServerRestartFailed,
+    PermissionsChanged,
 }
