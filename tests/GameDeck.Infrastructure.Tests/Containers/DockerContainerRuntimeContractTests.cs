@@ -13,7 +13,9 @@ public sealed class DockerContainerRuntimeContractTests : ContainerRuntimeContra
     protected override string Image => DockerTestContainers.Image;
 
     protected override async Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default) =>
-        (await _containers.CreateAsync(running, composeProject, stopDuration, Cancellation)).Name;
+        (await _containers.CreateAsync(running, composeProject, stopDuration, cancellationToken: Cancellation)).Name;
+
+    protected override Task WriteLogAsync(string name, string line) => _containers.WriteLogAsync(name, line, cancellationToken: Cancellation);
 
     protected override Task RemoveContainerAsync(string name) => _containers.RemoveAsync(name, Cancellation);
 

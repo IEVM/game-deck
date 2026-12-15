@@ -26,6 +26,14 @@ public interface IContainerRuntime
     Task<Result> RestartAsync(string name, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The container's output, stdout and stderr together, line by line: first its last
+    /// <paramref name="tail"/> lines, then each new line as it is written. The lines end
+    /// when the container stops, at once if it is not running, or when the token is
+    /// cancelled. If the connection to the runtime is lost, reading throws.
+    /// </summary>
+    Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Reports every change to every container, from the moment this is called until the
     /// token is cancelled, including changes made before the caller starts reading. So
     /// call this first and list afterwards, and nothing is missed in between. If the

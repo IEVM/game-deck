@@ -43,11 +43,13 @@ internal sealed class DockerTestContainers : IAsyncDisposable
     /// <param name="running">Whether it is left running.</param>
     /// <param name="composeProject">The Compose project to label it with, if any.</param>
     /// <param name="stopDuration">How long it takes to exit once asked to stop, like a game saving.</param>
+    /// <param name="terminal">Whether it gets a terminal, as Compose's <c>tty: true</c> gives, which many game images ask for.</param>
     /// <param name="cancellationToken">Cancels the creation.</param>
     public async Task<(string Name, string Id)> CreateAsync(
         bool running,
         string? composeProject = null,
         TimeSpan stopDuration = default,
+        bool terminal = false,
         CancellationToken cancellationToken = default)
     {
         await PullImageOnceAsync(cancellationToken);
@@ -70,6 +72,7 @@ internal sealed class DockerTestContainers : IAsyncDisposable
                     ? ["sh", "-c", $"trap 'sleep {saving}; exit 0' TERM; while true; do sleep 1; done"]
                     : ["sleep", "3600"],
                 StopTimeout = TimeSpan.FromSeconds(saving + 10),
+                Tty = terminal,
 
                 // An init process passes the stop signal on, so a plain sleep stops at once.
                 HostConfig = new HostConfig { Init = true },
@@ -84,6 +87,24 @@ internal sealed class DockerTestContainers : IAsyncDisposable
         }
 
         return (name, created.ID);
+    }
+
+    /// <summary>Makes a running container write a line to its output, as the game in it would.</summary>
+    /// <param name="name">The container.</param>
+    /// <param name="line">What it writes.</param>
+    /// <param name="lineBreak">Whether a line break follows, as it usually does.</param>
+    /// <param name="cancellationToken">Cancels the writing.</param>
+    public async Task WriteLogAsync(string name, string line, bool lineBreak = true, CancellationToken cancellationToken = default)
+    {
+        // Written to the output of the container's first process, which is what Docker logs.
+        var exec = await Docker.Exec.CreateContainerExecAsync(
+            name,
+            new ContainerExecCreateParameters { Cmd = ["sh", "-c", (lineBreak ? "echo \"$0\"" : "printf %s \"$0\"") + " > /proc/1/fd/1", line], AttachStdout = true },
+            cancellationToken);
+
+        // Reading the exec's own output to its end waits until the line is written.
+        using var output = await Docker.Exec.StartContainerExecAsync(exec.ID, new ContainerExecStartParameters(), cancellationToken);
+        await output.ReadOutputToEndAsync(cancellationToken);
     }
 
     public Task RemoveAsync(string nameOrId, CancellationToken cancellationToken = default) =>

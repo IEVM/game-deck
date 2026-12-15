@@ -25,6 +25,12 @@ public sealed class SimulatedContainerRuntimeContractTests : ContainerRuntimeCon
         return Task.FromResult(name);
     }
 
+    protected override Task WriteLogAsync(string name, string line)
+    {
+        _runtime.WriteLog(name, line);
+        return Task.CompletedTask;
+    }
+
     protected override Task RemoveContainerAsync(string name)
     {
         _runtime.Remove(name);
