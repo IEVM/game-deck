@@ -12,7 +12,7 @@ namespace GameDeck.Core.Tests.Capacity;
 /// On a host with 16 GiB, of which the default limits keep 6 GiB back, so 10 GiB are left
 /// for servers.
 /// </summary>
-public sealed class ServerCapacityTests : IAsyncLifetime
+public sealed partial class ServerCapacityTests : IAsyncLifetime
 {
     private TestServices _services = null!;
     private GatedContainerRuntime _runtime = null!;
@@ -283,9 +283,9 @@ public sealed class ServerCapacityTests : IAsyncLifetime
 
     /// <summary>
     /// Adopts a server, with a container in the given state, or none if null, planned for
-    /// some GiB, or the default if null.
+    /// some GiB, or the default if null, and in an exclusive group, if one is given.
     /// </summary>
-    private async Task<ServerSummary> AdoptAsync(string name, ContainerState? state = null, int? plan = null)
+    private async Task<ServerSummary> AdoptAsync(string name, ContainerState? state = null, int? plan = null, string? group = null)
     {
         var containerName = name.ToLowerInvariant();
         if (state is { } existing)
@@ -299,6 +299,11 @@ public sealed class ServerCapacityTests : IAsyncLifetime
         if (plan is { } gibibytes)
         {
             (await PlanForAsync(_owner, adopted.Id, Gib(gibibytes))).Succeeded.ShouldBeTrue();
+        }
+
+        if (group is not null)
+        {
+            (await GroupAsync(_owner, adopted.Id, group)).Succeeded.ShouldBeTrue();
         }
 
         return adopted;

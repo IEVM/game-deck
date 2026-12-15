@@ -5,7 +5,8 @@ namespace GameDeck.Core.Capacity;
 
 /// <summary>
 /// What the host's RAM is planned for: the owner's baseline and reserve, and each server
-/// that is running or about to be, at its "plan for" value.
+/// that is running or about to be, at its "plan for" value. It also tells which exclusive
+/// groups have a server running.
 /// </summary>
 /// <param name="HostMemory">The host's RAM.</param>
 /// <param name="Limits">What is kept back from servers.</param>
@@ -24,6 +25,9 @@ public sealed record CapacityForecast(MemorySize HostMemory, CapacityLimits Limi
     public bool Counts(ServerId server) => Servers.Any(counted => counted.Id == server);
 
     public bool Fits(MemorySize memory) => memory <= Free;
+
+    /// <summary>A server that counts and shares an exclusive group with this one, if any.</summary>
+    public ServerSummary? RivalOf(ServerSummary server) => Servers.FirstOrDefault(server.SharesGroupWith);
 
     /// <summary>The forecast from what Docker reports and which servers are starting.</summary>
     internal static CapacityForecast Of(
