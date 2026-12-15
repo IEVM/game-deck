@@ -80,6 +80,10 @@ else
                                     <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop" OnClick="() => StopAsync(server)">Stop</MudButton>
                                 }
                             }
+                            @if (state != ServerState.Missing)
+                            {
+                                <MudButton Href="@($"servers/{server.Id}/logs")" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Article">Logs</MudButton>
+                            }
                             <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => RenameAsync(server)">Rename</MudButton>
                             <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(server)">Remove</MudButton>
                         </div>

@@ -1,0 +1,176 @@
+@page "/servers/{Id:guid}/logs"
+@using System.Runtime.CompilerServices
+@using System.Threading.Channels
+@using Microsoft.Extensions.Logging
+@* The page gets its own service scope, so its database work does not share state with
+   the rest of the connection, which lives for hours. *@
+@inherits OwningComponentBase<ServerLogs>
+@inject ContainerMonitor Containers
+@inject ILogger<Logs> Logger
+
+<PageTitle>@(_server?.Name ?? "Logs") · GameDeck</PageTitle>
+
+<PageHeading Eyebrow="Logs" Title="@(_server?.Name ?? "Server")">
+    The last @ServerLogs.RecentLines lines of its console, then new ones as the game writes them.
+</PageHeading>
+
+<MudButton Href="" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack" Class="mb-4">All servers</MudButton>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-6">@_error</MudAlert>
+}
+else if (_notice is not null)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-6">@_notice</MudAlert>
+}
+
+@if (_server is not null)
+{
+    <div class="gd-log" role="log"><pre>@string.Join('\n', _lines)</pre></div>
+}
+else if (_error is null && _notice is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@code {
+    /// <summary>Older lines are dropped beyond this, so a chatty server cannot fill the browser.</summary>
+    public const int KeptLines = 2000;
+
+    private readonly List<string> _lines = [];
+    private ServerSummary? _server;
+    private string? _error;
+    private string? _notice;
+    private Actor _actor = Actor.Anonymous;
+    private CancellationTokenSource? _following;
+    private bool _isFollowing;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthenticationState).User.ToActor();
+        Containers.Changed += OnContainersChanged;
+
+        // Runs for as long as the page is open, so it is not awaited here.
+        _ = FollowAsync();
+    }
+
+    /// <summary>Follows the log until the server stops, the connection is lost or the page closes.</summary>
+    private async Task FollowAsync()
+    {
+        var following = new CancellationTokenSource();
+        _following = following;
+        _isFollowing = true;
+        _notice = null;
+        try
+        {
+            var log = await Service.FollowAsync(_actor, new ServerId(Id), following.Token);
+            if (!log.Succeeded)
+            {
+                _error = log.Error.Message;
+                return;
+            }
+
+            _server = log.Value.Server;
+            _lines.Clear();
+            await foreach (var batch in InBatchesAsync(log.Value.Lines, following.Token))
+            {
+                _lines.AddRange(batch);
+                if (_lines.Count > KeptLines)
+                {
+                    _lines.RemoveRange(0, _lines.Count - KeptLines);
+                }
+
+                StateHasChanged();
+            }
+
+            _notice = "The server is not running. Its log goes on here when it starts again.";
+        }
+        catch (OperationCanceledException) when (following.IsCancellationRequested)
+        {
+            // The page was closed.
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning(exception, "Lost the log of the server {Id}", Id);
+            _notice = "The panel cannot reach Docker. The log goes on here once it can.";
+        }
+        finally
+        {
+            _isFollowing = false;
+            if (!following.IsCancellationRequested)
+            {
+                StateHasChanged();
+            }
+        }
+    }
+
+    // Raised on the monitor's thread; following belongs on the page's.
+    private void OnContainersChanged(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        var canFollow = _server is { } server
+            ? Containers.StateOf(server) == ServerState.Running
+            : Containers.IsAvailable;
+        if (!_isFollowing && _error is null && canFollow)
+        {
+            _ = FollowAsync();
+        }
+    });
+
+    /// <summary>
+    /// Hands on lines in batches of what has arrived since the last one, so 500 lines at
+    /// once are one render rather than 500.
+    /// </summary>
+    private static async IAsyncEnumerable<List<string>> InBatchesAsync(
+        IAsyncEnumerable<string> lines,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var arrived = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var line in lines.WithCancellation(cancellationToken))
+                {
+                    arrived.Writer.TryWrite(line);
+                }
+
+                arrived.Writer.TryComplete();
+            }
+            catch (Exception exception)
+            {
+                // Rethrown to the reader by WaitToReadAsync.
+                arrived.Writer.TryComplete(exception);
+            }
+        }, CancellationToken.None);
+
+        while (await arrived.Reader.WaitToReadAsync(cancellationToken))
+        {
+            var batch = new List<string>();
+            while (arrived.Reader.TryRead(out var line))
+            {
+                batch.Add(line);
+            }
+
+            yield return batch;
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Containers.Changed -= OnContainersChanged;
+            _following?.Cancel();
+            _following?.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+}
