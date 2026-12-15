@@ -1,8 +1,10 @@
 using System.Security.Claims;
 using Bunit;
+using Bunit.TestDoubles;
 using GameDeck.Core;
 using GameDeck.Core.Servers;
 using GameDeck.Testing;
+using GameDeck.Ui.Accounts;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 
@@ -10,10 +12,12 @@ namespace GameDeck.Ui.Tests.Pages;
 
 /// <summary>
 /// Renders pages with bUnit on the panel's own services, wired as the hosts wire them,
-/// signed in as the owner.
+/// signed in as the owner unless a test signs in as someone else.
 /// </summary>
 public abstract class PageTests : BunitContext, IAsyncLifetime
 {
+    private BunitAuthorizationContext _authorization = null!;
+
     protected TestServices Panel { get; private set; } = null!;
 
     protected Actor Owner { get; private set; } = null!;
@@ -35,9 +39,18 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         Services.AddScoped(_ => new PanelScope(Panel.CreateScope()));
         UsesScoped<ServerManagement>();
 
-        var authorization = AddAuthorization();
-        authorization.SetAuthorized(TestAccounts.OwnerName);
-        authorization.SetClaims(new Claim(ClaimTypes.NameIdentifier, Owner.UserId!.Value.Value.ToString()));
+        _authorization = AddAuthorization();
+        await SignInAsync(Owner);
+    }
+
+    /// <summary>Signs in as this account, with the claims the sign-in cookie would carry, for the pages rendered next.</summary>
+    protected async Task SignInAsync(Actor actor)
+    {
+        var user = await Panel.FindUserAsync(actor);
+        _authorization.SetAuthorized(user.UserName ?? throw new InvalidOperationException("Every account has a user name."));
+        _authorization.SetClaims(
+            new Claim(ClaimTypes.NameIdentifier, user.UserId.Value.ToString()),
+            new Claim(AccountClaims.Role, user.Role.ToString()));
     }
 
     public new async ValueTask DisposeAsync()
