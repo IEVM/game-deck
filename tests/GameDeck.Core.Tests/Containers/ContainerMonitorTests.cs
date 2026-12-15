@@ -7,9 +7,6 @@ namespace GameDeck.Core.Tests.Containers;
 
 public sealed class ContainerMonitorTests : IAsyncLifetime
 {
-    // The monitor follows changes in the background; a moment is plenty for it to catch up.
-    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(5);
-
     private readonly CancellationTokenSource _running = new();
     private TestServices _services = null!;
     private ContainerMonitor _monitor = null!;
@@ -25,7 +22,7 @@ public sealed class ContainerMonitorTests : IAsyncLifetime
 
         _monitor = _services.Provider.GetRequiredService<ContainerMonitor>();
         _monitoring = _monitor.RunAsync(_running.Token);
-        await EventuallyAsync(() => _monitor.IsAvailable);
+        await Eventually.TrueAsync(() => _monitor.IsAvailable);
     }
 
     public async ValueTask DisposeAsync()
@@ -54,7 +51,7 @@ public sealed class ContainerMonitorTests : IAsyncLifetime
         _services.Containers.Add(new SimulatedContainer("enshrouded", "sknnr/enshrouded-dedicated-server"));
         _services.Containers.Remove("minecraft");
 
-        await EventuallyAsync(() => !_monitor.Containers.ContainsKey("minecraft"));
+        await Eventually.TrueAsync(() => !_monitor.Containers.ContainsKey("minecraft"));
         _monitor.Containers["valheim"].State.ShouldBe(ContainerState.Running);
         _monitor.Containers["enshrouded"].State.ShouldBe(ContainerState.Exited);
         Volatile.Read(ref told).ShouldBe(3);
@@ -64,7 +61,7 @@ public sealed class ContainerMonitorTests : IAsyncLifetime
     public async Task Knows_nothing_while_the_connection_is_lost_and_catches_up_after_reconnecting()
     {
         _services.Containers.BreakConnection();
-        await EventuallyAsync(() => !_monitor.IsAvailable);
+        await Eventually.TrueAsync(() => !_monitor.IsAvailable);
         _monitor.Containers.ShouldBeEmpty();
 
         // What changes meanwhile is not reported; listing again after reconnecting finds it.
@@ -79,7 +76,7 @@ public sealed class ContainerMonitorTests : IAsyncLifetime
     public async Task Keeps_trying_until_the_connection_is_back()
     {
         _services.Containers.BreakConnection();
-        await EventuallyAsync(() => !_monitor.IsAvailable);
+        await Eventually.TrueAsync(() => !_monitor.IsAvailable);
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
@@ -101,7 +98,7 @@ public sealed class ContainerMonitorTests : IAsyncLifetime
         await _services.Containers.StartAsync("valheim", Cancellation);
         await _services.Containers.StopAsync("minecraft", Cancellation);
 
-        await EventuallyAsync(() => _monitor.Containers["minecraft"].State == ContainerState.Exited);
+        await Eventually.TrueAsync(() => _monitor.Containers["minecraft"].State == ContainerState.Exited);
         _monitor.Containers["valheim"].State.ShouldBe(ContainerState.Running);
         _monitor.IsAvailable.ShouldBeTrue();
     }
@@ -111,26 +108,16 @@ public sealed class ContainerMonitorTests : IAsyncLifetime
     {
         await _running.CancelAsync();
 
-        await _monitoring.WaitAsync(_patience, Cancellation);
+        await _monitoring.WaitAsync(Eventually.Patience, Cancellation);
     }
 
     /// <summary>
     /// Moves the clock on until the monitor has reconnected. It may not be waiting yet when
     /// the clock first moves, so this keeps moving it; moving it too often does no harm.
     /// </summary>
-    private Task ReconnectAsync() => EventuallyAsync(() =>
+    private Task ReconnectAsync() => Eventually.TrueAsync(() =>
     {
         _services.Time.Advance(ContainerMonitor.ReconnectDelay);
         return _monitor.IsAvailable;
     });
-
-    private static async Task EventuallyAsync(Func<bool> condition)
-    {
-        using var patience = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
-        patience.CancelAfter(_patience);
-        while (!condition())
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), patience.Token);
-        }
-    }
 }

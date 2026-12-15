@@ -1,4 +1,5 @@
 using GameDeck.Core;
+using GameDeck.Core.Containers;
 using GameDeck.Persistence;
 using GameDeck.Simulation;
 using GameDeck.Simulation.Containers;
@@ -17,6 +18,8 @@ public sealed class TestServices : IAsyncDisposable
 {
     private readonly InMemoryDatabase _database;
     private readonly ServiceProvider _provider;
+    private readonly CancellationTokenSource _stopping = new();
+    private Task _monitoring = Task.CompletedTask;
 
     private TestServices(InMemoryDatabase database, ServiceProvider provider, FakeTimeProvider time)
     {
@@ -58,11 +61,26 @@ public sealed class TestServices : IAsyncDisposable
     /// <summary>A new scope, like one request or one page in the app.</summary>
     public AsyncServiceScope CreateScope() => _provider.CreateAsyncScope();
 
+    /// <summary>
+    /// Starts the container monitor, as the hosts do in the background, and waits until it
+    /// knows the containers. It runs until these services are disposed.
+    /// </summary>
+    public async Task<ContainerMonitor> StartContainerMonitorAsync()
+    {
+        var monitor = _provider.GetRequiredService<ContainerMonitor>();
+        _monitoring = monitor.RunAsync(_stopping.Token);
+        await Eventually.TrueAsync(() => monitor.IsAvailable);
+        return monitor;
+    }
+
     public GameDeckDbContext CreateDbContext() =>
         _provider.GetRequiredService<IDbContextFactory<GameDeckDbContext>>().CreateDbContext();
 
     public async ValueTask DisposeAsync()
     {
+        await _stopping.CancelAsync();
+        await _monitoring;
+        _stopping.Dispose();
         await _provider.DisposeAsync();
         _database.Dispose();
     }
