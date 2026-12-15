@@ -30,7 +30,7 @@
   </ItemGroup>
 
   <ItemGroup Label="User interface">
-    <PackageVersion Include="MudBlazor" Version="9.15.0" />
+    <PackageVersion Include="MudBlazor" Version="9.16.0" />
     <PackageVersion Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
