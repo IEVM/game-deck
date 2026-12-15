@@ -64,28 +64,36 @@ else
                     {
                         <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@failure.Message</MudAlert>
                     }
-                    @if (_isOwner)
+                    @{
+                        // Only what this user may do, and what makes sense in the state the server is in.
+                        var allowed = _permissions.GetValueOrDefault(server.Id);
+                        var idle = operation is not { IsRunning: true };
+                        var canStart = idle && state == ServerState.Stopped && allowed.HasFlag(ServerPermissions.Start);
+                        var canStop = idle && state == ServerState.Running && allowed.HasFlag(ServerPermissions.StopRestart);
+                        var canReadLogs = state != ServerState.Missing && allowed.HasFlag(ServerPermissions.Logs);
+                    }
+                    @if (canStart || canStop || canReadLogs || _isOwner)
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
-                            @if (operation is not { IsRunning: true })
+                            @if (canStart)
                             {
-                                @if (state == ServerState.Stopped)
-                                {
-                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => StartAsync(server)">Start</MudButton>
-                                }
-                                else if (state == ServerState.Running)
-                                {
-                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="() => RestartAsync(server)">Restart</MudButton>
-                                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop" OnClick="() => StopAsync(server)">Stop</MudButton>
-                                }
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => StartAsync(server)">Start</MudButton>
                             }
-                            @if (state != ServerState.Missing)
+                            @if (canStop)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="() => RestartAsync(server)">Restart</MudButton>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop" OnClick="() => StopAsync(server)">Stop</MudButton>
+                            }
+                            @if (canReadLogs)
                             {
                                 <MudButton Href="@($"servers/{server.Id}/logs")" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Article">Logs</MudButton>
                             }
-                            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => RenameAsync(server)">Rename</MudButton>
-                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(server)">Remove</MudButton>
+                            @if (_isOwner)
+                            {
+                                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => RenameAsync(server)">Rename</MudButton>
+                                <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(server)">Remove</MudButton>
+                            }
                         </div>
                     }
                 </MudPaper>
@@ -126,6 +134,7 @@ else
     private IReadOnlyList<ServerSummary>? _servers;
     private string? _error;
     private bool _isOwner;
+    private IReadOnlyDictionary<ServerId, ServerPermissions> _permissions = new Dictionary<ServerId, ServerPermissions>();
     private Actor _actor = Actor.Anonymous;
 
     [CascadingParameter]
@@ -148,8 +157,10 @@ else
     {
         // Leaves the error of the change before it, if any, on show.
         var servers = await Service.ListAsync(_actor);
+        var permissions = await ScopedServices.GetRequiredService<ServerAccess>().ListMineAsync(_actor);
         _servers = servers.Succeeded ? servers.Value : [];
-        _error = servers.Error?.Message ?? _error;
+        _permissions = permissions.Succeeded ? permissions.Value : new Dictionary<ServerId, ServerPermissions>();
+        _error = servers.Error?.Message ?? permissions.Error?.Message ?? _error;
     }
 
     private IReadOnlyList<ContainerInfo> OtherContainers(IReadOnlyList<ServerSummary> servers)

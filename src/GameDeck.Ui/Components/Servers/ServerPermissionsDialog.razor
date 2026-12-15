@@ -1,0 +1,137 @@
+@* What one friend may do with each server, for the owner to change. *@
+@using Microsoft.Extensions.DependencyInjection
+@inherits OwningComponentBase<ServerAccess>
+
+<MudDialog>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+        }
+
+        @if (_rows is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else if (_rows.Count == 0)
+        {
+            <MudText Class="gd-muted">There are no servers yet.</MudText>
+        }
+        else
+        {
+            <MudText Class="gd-muted mb-4">You may do everything with every server; these are for @FriendName only.</MudText>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <thead>
+                    <tr>
+                        <th>Server</th>
+                        <th>Start</th>
+                        <th>Stop and restart</th>
+                        <th>Logs</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _rows)
+                    {
+                        <tr data-server="@row.Server.ContainerName">
+                            <td>@row.Server.Name</td>
+                            @foreach (var permission in (ServerPermissions[])[ServerPermissions.Start, ServerPermissions.StopRestart, ServerPermissions.Logs])
+                            {
+                                <td>
+                                    <MudCheckBox T="bool" Value="row.Permissions.HasFlag(permission)" ValueChanged="granted => row.Set(permission, granted)"
+                                                 Color="Color.Primary" data-permission="@permission"
+                                                 aria-label="@($"{Describe(permission)} {row.Server.Name}")" />
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_rows is null || _busy" OnClick="SaveAsync">Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<Row>? _rows;
+    private string? _error;
+    private bool _busy;
+    private Actor _actor = Actor.Anonymous;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public UserId Friend { get; set; }
+
+    [Parameter, EditorRequired]
+    public string FriendName { get; set; } = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthenticationState).User.ToActor();
+
+        var servers = await ScopedServices.GetRequiredService<ServerManagement>().ListAsync(_actor);
+        var granted = await Service.ListForFriendAsync(_actor, Friend);
+        if (!servers.Succeeded || !granted.Succeeded)
+        {
+            _error = servers.Error?.Message ?? granted.Error?.Message;
+            return;
+        }
+
+        _rows = [.. servers.Value.Select(server => new Row(server, granted.Value.GetValueOrDefault(server.Id)))];
+    }
+
+    /// <summary>Saves the servers whose permissions changed, and closes once all are saved.</summary>
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            foreach (var row in _rows!.Where(row => row.Permissions != row.Saved))
+            {
+                var saved = await Service.SetAsync(_actor, Friend, row.Server.Id, row.Permissions);
+                if (!saved.Succeeded)
+                {
+                    _error = saved.Error.Message;
+                    return;
+                }
+
+                row.Saved = row.Permissions;
+            }
+
+            Dialog.Close();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Describe(ServerPermissions permission) => permission switch
+    {
+        ServerPermissions.Start => "Start",
+        ServerPermissions.StopRestart => "Stop and restart",
+        _ => "Read the logs of",
+    };
+
+    private sealed class Row(ServerSummary server, ServerPermissions saved)
+    {
+        public ServerSummary Server { get; } = server;
+
+        /// <summary>What is saved now.</summary>
+        public ServerPermissions Saved { get; set; } = saved;
+
+        /// <summary>What the owner has ticked.</summary>
+        public ServerPermissions Permissions { get; private set; } = saved;
+
+        public void Set(ServerPermissions permission, bool granted) =>
+            Permissions = granted ? Permissions | permission : Permissions & ~permission;
+    }
+}
