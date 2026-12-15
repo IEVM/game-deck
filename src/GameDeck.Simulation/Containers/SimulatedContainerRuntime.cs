@@ -52,6 +52,10 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
             }
 
             _watchers.Clear();
+            foreach (var entry in _containers.Values)
+            {
+                entry.EndFollowers(LostConnection());
+            }
         }
     }
 
@@ -60,6 +64,26 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         lock (_gate)
         {
             _connected = true;
+        }
+    }
+
+    /// <summary>Writes a line to a running container's output, as the game in it would.</summary>
+    public void WriteLog(string name, string line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+
+        lock (_gate)
+        {
+            if (!_containers.TryGetValue(name, out var entry) || entry.Info.State != ContainerState.Running)
+            {
+                throw new InvalidOperationException($"There is no running container named {name} to write to.");
+            }
+
+            entry.Log.Add(line);
+            foreach (var follower in entry.Followers)
+            {
+                follower.TryWrite(line);
+            }
         }
     }
 
@@ -73,6 +97,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
                 // Whoever waits for it to stop can stop waiting: it is gone.
                 entry.Stopping?.TrySetResult();
                 entry.Stopping = null;
+                entry.EndFollowers();
                 Report(name, null);
             }
         }
@@ -151,6 +176,46 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         return stopped.Succeeded ? await StartAsync(name, cancellationToken) : stopped;
     }
 
+    public Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tail);
+
+        var channel = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+        lock (_gate)
+        {
+            EnsureConnected();
+            if (!_containers.TryGetValue(name, out var entry))
+            {
+                return Task.FromResult<Result<IAsyncEnumerable<string>>>(ContainerErrors.NotFound(name));
+            }
+
+            foreach (var line in entry.Log.TakeLast(tail))
+            {
+                channel.Writer.TryWrite(line);
+            }
+
+            if (entry.Info.State == ContainerState.Running)
+            {
+                entry.Followers.Add(channel.Writer);
+                cancellationToken.Register(() =>
+                {
+                    lock (_gate)
+                    {
+                        entry.Followers.Remove(channel.Writer);
+                    }
+
+                    channel.Writer.TryComplete();
+                });
+            }
+            else
+            {
+                channel.Writer.TryComplete();
+            }
+        }
+
+        return Task.FromResult(Result.Success(channel.Reader.ReadAllAsync(cancellationToken)));
+    }
+
     public IAsyncEnumerable<ContainerChange> Watch(CancellationToken cancellationToken)
     {
         var channel = Channel.CreateUnbounded<ContainerChange>(new UnboundedChannelOptions { SingleReader = true });
@@ -212,6 +277,11 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     private void SetState(Entry entry, ContainerState state)
     {
         entry.Info = entry.Info with { State = state };
+        if (state != ContainerState.Running)
+        {
+            entry.EndFollowers();
+        }
+
         Report(entry.Info.Name, entry.Info);
     }
 
@@ -232,5 +302,21 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
 
         /// <summary>Set while the container is stopping; completes when it has stopped.</summary>
         public TaskCompletionSource? Stopping { get; set; }
+
+        /// <summary>Everything the container has written, kept like Docker's log.</summary>
+        public List<string> Log { get; } = [];
+
+        /// <summary>Those following the log, until the container stops.</summary>
+        public List<ChannelWriter<string>> Followers { get; } = [];
+
+        public void EndFollowers(Exception? error = null)
+        {
+            foreach (var follower in Followers)
+            {
+                follower.TryComplete(error);
+            }
+
+            Followers.Clear();
+        }
     }
 }

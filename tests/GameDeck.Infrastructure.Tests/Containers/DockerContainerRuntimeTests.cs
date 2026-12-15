@@ -28,6 +28,30 @@ public sealed class DockerContainerRuntimeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Logs_of_a_container_with_a_terminal_read_as_plain_lines()
+    {
+        // With a terminal Docker sends the output as it is, not split into stdout and
+        // stderr, and the terminal ends lines with \r\n.
+        var (name, _) = await _containers.CreateAsync(running: true, terminal: true, cancellationToken: Cancellation);
+        await _containers.WriteLogAsync(name, "Server started on port 2456", cancellationToken: Cancellation);
+        await _containers.WriteLogAsync(name, "Ready", cancellationToken: Cancellation);
+        await Runtime.StopAsync(name, Cancellation);
+
+        (await ReadLogsAsync(name)).ShouldBe(["Server started on port 2456", "Ready"]);
+    }
+
+    [Fact]
+    public async Task A_last_line_without_a_line_break_is_kept()
+    {
+        var (name, _) = await _containers.CreateAsync(running: true, cancellationToken: Cancellation);
+        await _containers.WriteLogAsync(name, "Saving the world", cancellationToken: Cancellation);
+        await _containers.WriteLogAsync(name, "Saving chunks...", lineBreak: false, Cancellation);
+        await Runtime.StopAsync(name, Cancellation);
+
+        (await ReadLogsAsync(name)).ShouldBe(["Saving the world", "Saving chunks..."]);
+    }
+
+    [Fact]
     public async Task A_renamed_container_is_reported_gone_under_its_old_name_and_present_under_its_new_one()
     {
         var (name, id) = await _containers.CreateAsync(running: false, cancellationToken: Cancellation);
@@ -54,5 +78,17 @@ public sealed class DockerContainerRuntimeTests : IAsyncDisposable
         }
 
         throw new InvalidOperationException("Watching ended without the wanted change.");
+    }
+
+    private async Task<List<string>> ReadLogsAsync(string name)
+    {
+        var logs = await Runtime.FollowLogsAsync(name, tail: 10, Cancellation);
+        var lines = new List<string>();
+        await foreach (var line in logs.Value)
+        {
+            lines.Add(line);
+        }
+
+        return lines;
     }
 }

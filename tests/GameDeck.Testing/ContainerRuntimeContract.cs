@@ -33,6 +33,9 @@ public abstract class ContainerRuntimeContract
     /// <summary>Removes a container, as <c>docker rm --force</c> would.</summary>
     protected abstract Task RemoveContainerAsync(string name);
 
+    /// <summary>Makes a running container write a line to its output, as the game in it would.</summary>
+    protected abstract Task WriteLogAsync(string name, string line);
+
     [Fact]
     public async Task Lists_containers_with_their_image_state_and_compose_project()
     {
@@ -102,6 +105,7 @@ public abstract class ContainerRuntimeContract
         (await Runtime.StartAsync(name, Cancellation)).Error.ShouldBe(missing);
         (await Runtime.StopAsync(name, Cancellation)).Error.ShouldBe(missing);
         (await Runtime.RestartAsync(name, Cancellation)).Error.ShouldBe(missing);
+        (await Runtime.FollowLogsAsync(name, tail: 10, Cancellation)).Error.ShouldBe(missing);
     }
 
     [Fact]
@@ -132,6 +136,68 @@ public abstract class ContainerRuntimeContract
 
         await NextChangeAsync(changes, stopping, change => change.Container?.State == ContainerState.Exited);
         await NextChangeAsync(changes, removed, change => change.Container is null);
+    }
+
+    [Fact]
+    public async Task Logs_start_with_the_last_lines_and_follow_new_ones()
+    {
+        var name = await CreateContainerAsync(running: true);
+        await WriteLogAsync(name, "Loading world");
+        await WriteLogAsync(name, "Preparing spawn area");
+        await WriteLogAsync(name, "Done! For help, type \"help\"");
+        using var following = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+
+        var logs = await Runtime.FollowLogsAsync(name, tail: 2, following.Token);
+
+        await using var lines = logs.Value.GetAsyncEnumerator(following.Token);
+        (await NextLineAsync(lines)).ShouldBe("Preparing spawn area");
+        (await NextLineAsync(lines)).ShouldBe("Done! For help, type \"help\"");
+        await WriteLogAsync(name, "anna joined the game");
+        (await NextLineAsync(lines)).ShouldBe("anna joined the game");
+        await following.CancelAsync();
+    }
+
+    [Fact]
+    public async Task Following_the_logs_ends_when_the_container_stops()
+    {
+        var name = await CreateContainerAsync(running: true);
+        await WriteLogAsync(name, "Saving the world");
+        var logs = await Runtime.FollowLogsAsync(name, tail: 10, Cancellation);
+        var reading = ReadToEndAsync(logs.Value);
+
+        await Runtime.StopAsync(name, Cancellation);
+
+        (await reading.WaitAsync(_patience, Cancellation)).ShouldBe(["Saving the world"]);
+    }
+
+    [Fact]
+    public async Task A_stopped_containers_logs_end_after_its_last_lines()
+    {
+        var name = await CreateContainerAsync(running: true);
+        await WriteLogAsync(name, "Saving the world");
+        await WriteLogAsync(name, "Stopped");
+        await Runtime.StopAsync(name, Cancellation);
+
+        var logs = await Runtime.FollowLogsAsync(name, tail: 1, Cancellation);
+
+        (await ReadToEndAsync(logs.Value).WaitAsync(_patience, Cancellation)).ShouldBe(["Stopped"]);
+    }
+
+    private static async Task<string> NextLineAsync(IAsyncEnumerator<string> lines)
+    {
+        (await lines.MoveNextAsync().AsTask().WaitAsync(_patience, Cancellation)).ShouldBeTrue();
+        return lines.Current;
+    }
+
+    private static async Task<List<string>> ReadToEndAsync(IAsyncEnumerable<string> lines)
+    {
+        var read = new List<string>();
+        await foreach (var line in lines)
+        {
+            read.Add(line);
+        }
+
+        return read;
     }
 
     private async Task<ContainerState?> StateOfAsync(string name) =>

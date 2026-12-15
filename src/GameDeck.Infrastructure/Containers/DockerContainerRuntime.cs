@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Threading.Channels;
 using Docker.DotNet;
 using Docker.DotNet.Models;
@@ -48,6 +50,29 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
         Detached(
             WithContainerAsync(name, id => docker.Containers.RestartContainerAsync(id, new ContainerRestartParameters(), CancellationToken.None), CancellationToken.None),
             cancellationToken);
+
+    public async Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tail);
+
+        if (await FindAsync(name, cancellationToken) is not { } id)
+        {
+            return ContainerErrors.NotFound(name);
+        }
+
+        var output = await docker.Containers.GetContainerLogsAsync(
+            id,
+            new ContainerLogsParameters
+            {
+                ShowStdout = true,
+                ShowStderr = true,
+                Follow = true,
+                Tail = tail.ToString(CultureInfo.InvariantCulture),
+            },
+            cancellationToken);
+
+        return Result.Success(ReadLinesAsync(output, cancellationToken));
+    }
 
     public IAsyncEnumerable<ContainerChange> Watch(CancellationToken cancellationToken)
     {
@@ -146,6 +171,26 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
     /// <summary>Runs an operation on the container with exactly this name.</summary>
     private async Task<Result> WithContainerAsync(string name, Func<string, Task> operation, CancellationToken cancellationToken)
     {
+        if (await FindAsync(name, cancellationToken) is not { } id)
+        {
+            return ContainerErrors.NotFound(name);
+        }
+
+        try
+        {
+            await operation(id);
+            return Result.Success();
+        }
+        catch (DockerContainerNotFoundException)
+        {
+            // Removed in the meantime.
+            return ContainerErrors.NotFound(name);
+        }
+    }
+
+    /// <summary>The ID of the container with exactly this name, or null if there is none.</summary>
+    private async Task<string?> FindAsync(string name, CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
         try
@@ -154,17 +199,53 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
             // this check, a missing server's container name could start another container
             // whose ID happens to begin with it.
             var container = await docker.Containers.InspectContainerAsync(name, cancellationToken);
-            if (container.Name != "/" + name)
-            {
-                return ContainerErrors.NotFound(name);
-            }
-
-            await operation(container.ID);
-            return Result.Success();
+            return container.Name == "/" + name ? container.ID : null;
         }
         catch (DockerContainerNotFoundException)
         {
-            return ContainerErrors.NotFound(name);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Splits Docker's log stream into lines. Stdout and stderr arrive in chunks that can
+    /// interleave mid-line, so each gets its own decoder and partial line.
+    /// </summary>
+    private static async IAsyncEnumerable<string> ReadLinesAsync(
+        MultiplexedStream output,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        using (output)
+        {
+            var buffer = new byte[16 * 1024];
+            var streams = new Dictionary<MultiplexedStream.TargetStream, LineReader>();
+            while (true)
+            {
+                var read = await output.ReadOutputAsync(buffer, 0, buffer.Length, cancellationToken);
+                if (read.EOF)
+                {
+                    break;
+                }
+
+                if (!streams.TryGetValue(read.Target, out var reader))
+                {
+                    reader = new LineReader();
+                    streams.Add(read.Target, reader);
+                }
+
+                foreach (var line in reader.Read(buffer.AsSpan(0, read.Count)))
+                {
+                    yield return line;
+                }
+            }
+
+            foreach (var reader in streams.Values)
+            {
+                if (reader.Rest() is { } rest)
+                {
+                    yield return rest;
+                }
+            }
         }
     }
 
@@ -193,6 +274,45 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
 
     /// <summary>Docker shows names with a leading slash in some places.</summary>
     private static string Bare(string name) => name.StartsWith('/') ? name[1..] : name;
+
+    /// <summary>Turns one stream's bytes into lines, keeping the unfinished last one.</summary>
+    private sealed class LineReader
+    {
+        private readonly Decoder _decoder = Encoding.UTF8.GetDecoder();
+        private readonly StringBuilder _line = new();
+
+        public List<string> Read(ReadOnlySpan<byte> bytes)
+        {
+            var characters = new char[_decoder.GetCharCount(bytes, flush: false)];
+            _decoder.GetChars(bytes, characters, flush: false);
+
+            var lines = new List<string>();
+            foreach (var character in characters)
+            {
+                if (character == '\n')
+                {
+                    lines.Add(TakeLine());
+                }
+                else
+                {
+                    _line.Append(character);
+                }
+            }
+
+            return lines;
+        }
+
+        /// <summary>The last line, if the output ended without a line break.</summary>
+        public string? Rest() => _line.Length > 0 ? TakeLine() : null;
+
+        private string TakeLine()
+        {
+            // Programs that write for a terminal end lines with \r\n.
+            var line = _line.ToString().TrimEnd('\r');
+            _line.Clear();
+            return line;
+        }
+    }
 
     /// <summary>
     /// Docker.DotNet reports events through <see cref="IProgress{T}"/>. The usual
