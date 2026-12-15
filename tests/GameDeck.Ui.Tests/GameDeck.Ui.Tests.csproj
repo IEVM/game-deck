@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="bunit" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\GameDeck.Ui\GameDeck.Ui.csproj" />
+    <ProjectReference Include="..\GameDeck.Testing\GameDeck.Testing.csproj" />
   </ItemGroup>
 
 </Project>

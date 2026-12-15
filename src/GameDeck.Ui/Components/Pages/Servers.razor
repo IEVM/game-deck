@@ -1,4 +1,8 @@
 @page "/"
+@* The page gets its own service scope, so its database work does not share state with
+   the rest of the connection, which lives for hours. *@
+@inherits OwningComponentBase<ServerManagement>
+@inject ContainerMonitor Containers
 
 <PageTitle>GameDeck</PageTitle>
 
@@ -6,7 +10,95 @@
     Start, stop and watch the game servers on this host.
 </PageHeading>
 
-<MudPaper Outlined="true" Class="gd-empty">
-    <MudText Typo="Typo.h6">No servers yet</MudText>
-    <MudText Class="gd-muted">Servers appear here once they have been added to the panel.</MudText>
-</MudPaper>
+@if (!Containers.IsAvailable)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-6">
+        The panel cannot reach Docker, so it does not know what the servers are doing. It keeps trying.
+    </MudAlert>
+}
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-6">@_error</MudAlert>
+}
+
+@if (_servers is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_servers.Count == 0)
+{
+    <MudPaper Outlined="true" Class="gd-empty">
+        <MudText Typo="Typo.h6" HtmlTag="h2">No servers yet</MudText>
+        <MudText Class="gd-muted">Servers appear here once they have been added to the panel.</MudText>
+    </MudPaper>
+}
+else
+{
+    <MudGrid Spacing="3">
+        @foreach (var server in _servers)
+        {
+            var state = Containers.StateOf(server);
+            <MudItem xs="12" sm="6" lg="3">
+                <MudPaper Outlined="true" Class="gd-card pa-5" Style="height: 100%;" data-server="@server.ContainerName">
+                    <MudText Typo="Typo.h6" HtmlTag="h2">@server.Name</MudText>
+                    <MudText Typo="Typo.caption" Class="gd-muted">Container @server.ContainerName</MudText>
+                    <div class="mt-3">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="ColourOf(state)" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@Describe(state)</MudChip>
+                    </div>
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    private IReadOnlyList<ServerSummary>? _servers;
+    private string? _error;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The list comes from the database once; the states come from the monitor, which
+        // already knows them, on every change.
+        Containers.Changed += OnContainersChanged;
+
+        var actor = (await AuthenticationState).User.ToActor();
+        var servers = await Service.ListAsync(actor);
+        _servers = servers.Succeeded ? servers.Value : [];
+        _error = servers.Error?.Message;
+    }
+
+    // Raised on the monitor's thread; rendering belongs on the page's.
+    private void OnContainersChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    private static string Describe(ServerState state) => state switch
+    {
+        ServerState.Running => "Running",
+        ServerState.Restarting => "Restarting",
+        ServerState.Paused => "Paused",
+        ServerState.Stopped => "Stopped",
+        ServerState.Missing => "Container missing",
+        _ => "Unknown",
+    };
+
+    private static Color ColourOf(ServerState state) => state switch
+    {
+        ServerState.Running => Color.Success,
+        ServerState.Restarting or ServerState.Missing => Color.Warning,
+        ServerState.Paused => Color.Info,
+        _ => Color.Default,
+    };
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Containers.Changed -= OnContainersChanged;
+        }
+
+        base.Dispose(disposing);
+    }
+}
