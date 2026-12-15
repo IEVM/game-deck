@@ -196,6 +196,37 @@ public sealed class ServersPageTests : PageTests
     }
 
     [Fact]
+    public async Task A_friend_sees_only_what_they_may_do()
+    {
+        Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server") { State = ContainerState.Running });
+        Panel.Containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));
+        await Panel.StartContainerMonitorAsync();
+        var minecraft = await AdoptAsync("Minecraft", "minecraft");
+        await AdoptAsync("Valheim", "valheim");
+        var (friend, _) = await Panel.CreateFriendAsync(Owner, "anna");
+        await using (var scope = Panel.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ServerAccess>()
+                .SetAsync(Owner, friend.UserId!.Value, minecraft.Id, ServerPermissions.StopRestart | ServerPermissions.Logs, Cancellation);
+        }
+
+        // Added after anna joined, so she may not start it.
+        Panel.Containers.Add(new SimulatedContainer("enshrouded", "sknnr/enshrouded-dedicated-server"));
+        await AdoptAsync("Enshrouded", "enshrouded");
+
+        await SignInAsync(friend);
+        var page = Render<Servers>();
+
+        page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Running"));
+        ButtonsIn(page.Find("[data-server=minecraft]")).ShouldBe(["Restart", "Stop"]);
+        page.Find("[data-server=minecraft] a").TextContent.Trim().ShouldBe("Logs");
+        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start"]);
+        page.FindAll("[data-server=valheim] a").ShouldBeEmpty();
+        page.WaitForAssertion(() => StateOf(page, "enshrouded").ShouldBe("Stopped"));
+        ButtonsIn(page.Find("[data-server=enshrouded]")).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task The_owner_starts_a_stopped_server()
     {
         Panel.Containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));

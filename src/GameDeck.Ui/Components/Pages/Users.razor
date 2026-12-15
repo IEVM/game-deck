@@ -61,6 +61,7 @@ else
             <MudTd>
                 @if (context.Role == AccountRole.Friend)
                 {
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_busy" OnClick="() => EditPermissionsAsync(context)">Permissions</MudButton>
                     <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_busy" OnClick="() => ResetPasswordAsync(context)">Reset password</MudButton>
                     @if (context.IsDisabled)
                     {
@@ -126,6 +127,16 @@ else
 
         return created;
     });
+
+    private Task EditPermissionsAsync(AccountSummary account) =>
+        Dialogs.ShowAsync<ServerPermissionsDialog>(
+            $"What {account.UserName} may do",
+            new DialogParameters<ServerPermissionsDialog>
+            {
+                { dialog => dialog.Friend, account.Id },
+                { dialog => dialog.FriendName, account.UserName },
+            },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
 
     private async Task ResetPasswordAsync(AccountSummary account)
     {
