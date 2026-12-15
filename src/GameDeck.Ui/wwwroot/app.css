@@ -366,3 +366,25 @@
     float: right;
     cursor: pointer;
 }
+
+/* A server's log. Laid out bottom up, so it opens at the newest line and stays there as
+   lines arrive, without script; scrolling up to read holds it until scrolled back down. */
+.gd-log {
+    display: flex;
+    flex-direction: column-reverse;
+    max-height: 70vh;
+    overflow: auto;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 8px;
+    background: var(--mud-palette-background);
+}
+
+.gd-log pre {
+    margin: 0;
+    padding: 16px;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

@@ -39,6 +39,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         Services.AddScoped(_ => new PanelScope(Panel.CreateScope()));
         UsesScoped<ServerManagement>();
         UsesScoped<ServerControl>();
+        UsesScoped<ServerLogs>();
 
         _authorization = AddAuthorization();
         await SignInAsync(Owner);

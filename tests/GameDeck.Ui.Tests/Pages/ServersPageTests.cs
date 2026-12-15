@@ -18,7 +18,7 @@ public sealed class ServersPageTests : PageTests
         Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server") { State = ContainerState.Running });
         Panel.Containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));
         await Panel.StartContainerMonitorAsync();
-        await AdoptAsync("Minecraft", "minecraft");
+        var minecraft = await AdoptAsync("Minecraft", "minecraft");
         await AdoptAsync("Valheim", "valheim");
         await AdoptAsync("Terraria", "terraria");
 
@@ -28,6 +28,9 @@ public sealed class ServersPageTests : PageTests
         StateOf(page, "valheim").ShouldBe("Stopped");
         StateOf(page, "terraria").ShouldBe("Container missing");
         page.Find("[data-server=minecraft] h2").TextContent.ShouldBe("Minecraft");
+        page.Find("[data-server=minecraft] a").GetAttribute("href").ShouldBe($"servers/{minecraft.Id}/logs");
+        page.Find("[data-server=valheim] a").TextContent.Trim().ShouldBe("Logs");
+        page.FindAll("[data-server=terraria] a").ShouldBeEmpty();
         page.FindAll(".mud-alert").ShouldBeEmpty();
     }
 
@@ -188,6 +191,7 @@ public sealed class ServersPageTests : PageTests
 
         page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Running"));
         page.FindAll("button").ShouldBeEmpty();
+        page.FindAll("[data-server] a").ShouldBeEmpty();
         page.FindAll("[data-container]").ShouldBeEmpty();
     }
 
