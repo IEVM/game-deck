@@ -688,12 +688,19 @@
           "Microsoft.EntityFrameworkCore.Sqlite": "[11.0.1, )"
         }
       },
+      "gamedeck.simulation": {
+        "type": "Project",
+        "dependencies": {
+          "GameDeck.Core": "[1.0.0, )"
+        }
+      },
       "gamedeck.testing": {
         "type": "Project",
         "dependencies": {
           "AngleSharp": "[1.11.1, )",
           "GameDeck.Core": "[1.0.0, )",
           "GameDeck.Persistence": "[1.0.0, )",
+          "GameDeck.Simulation": "[1.0.0, )",
           "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
           "Shouldly": "[4.3.0, )",
           "xunit.v3.extensibility.core": "[4.0.4, )"

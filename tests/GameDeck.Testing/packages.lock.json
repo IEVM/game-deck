@@ -279,6 +279,12 @@
           "Microsoft.EntityFrameworkCore.Sqlite": "[11.0.1, )"
         }
       },
+      "gamedeck.simulation": {
+        "type": "Project",
+        "dependencies": {
+          "GameDeck.Core": "[1.0.0, )"
+        }
+      },
       "Microsoft.AspNetCore.DataProtection.EntityFrameworkCore": {
         "type": "CentralTransitive",
         "requested": "[11.0.1, )",

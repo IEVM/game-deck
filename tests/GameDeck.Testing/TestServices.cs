@@ -1,5 +1,7 @@
 using GameDeck.Core;
 using GameDeck.Persistence;
+using GameDeck.Simulation;
+using GameDeck.Simulation.Containers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -8,7 +10,8 @@ namespace GameDeck.Testing;
 
 /// <summary>
 /// Core and Persistence wired as the hosts wire them, on a fresh in-memory database with
-/// the real migrations, and a clock the test controls.
+/// the real migrations, with simulated containers and a clock the test controls. Nothing
+/// runs in the background unless a test starts it.
 /// </summary>
 public sealed class TestServices : IAsyncDisposable
 {
@@ -27,6 +30,9 @@ public sealed class TestServices : IAsyncDisposable
 
     public IServiceProvider Provider => _provider;
 
+    /// <summary>The simulated containers on the host, empty at the start.</summary>
+    public SimulatedContainerRuntime Containers => _provider.GetRequiredService<SimulatedContainerRuntime>();
+
     public static async Task<TestServices> StartAsync()
     {
         var database = new InMemoryDatabase();
@@ -37,6 +43,7 @@ public sealed class TestServices : IAsyncDisposable
         services.AddSingleton<TimeProvider>(time);
         services.AddCore();
         services.AddPersistence(database.ConnectionString);
+        services.AddSimulation();
 
         var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {
