@@ -1,8 +1,10 @@
+using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
 using GameDeck.Core.Servers;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
+using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Servers;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -12,8 +14,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace GameDeck.Persistence;
 
 /// <summary>
-/// The panel's database: Identity's account tables, the servers and who may do what with
-/// them, the activity log, and the keys that protect sign-in cookies. Create one per
+/// The panel's database: Identity's account tables, the servers, who may do what with
+/// them and the RAM kept back from them, the activity log, and the keys that protect sign-in cookies. Create one per
 /// operation through <see cref="IDbContextFactory{TContext}"/>; never hold one for a
 /// page's lifetime.
 /// </summary>
@@ -23,6 +25,8 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
     public DbSet<Server> Servers => Set<Server>();
 
     internal DbSet<ServerPermissionGrant> ServerPermissions => Set<ServerPermissionGrant>();
+
+    internal DbSet<StoredCapacityLimits> CapacityLimits => Set<StoredCapacityLimits>();
 
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
 
@@ -37,6 +41,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<DateTimeOffsetToBinaryConverter>();
         configurationBuilder.Properties<UserId>().HaveConversion<UserIdConverter>();
         configurationBuilder.Properties<ServerId>().HaveConversion<ServerIdConverter>();
+        configurationBuilder.Properties<MemorySize>().HaveConversion<MemorySizeConverter>();
     }
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -47,6 +52,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         UserConfiguration.NameIdentityTables(builder);
         builder.ApplyConfiguration(new ServerConfiguration());
         builder.ApplyConfiguration(new ServerPermissionGrantConfiguration());
+        builder.ApplyConfiguration(new StoredCapacityLimitsConfiguration());
         builder.ApplyConfiguration(new ActivityEntryConfiguration());
     }
 }
