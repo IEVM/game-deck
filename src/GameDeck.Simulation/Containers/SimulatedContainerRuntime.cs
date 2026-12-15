@@ -14,6 +14,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Entry> _containers = new(StringComparer.Ordinal);
     private readonly List<ChannelWriter<ContainerChange>> _watchers = [];
+    private bool _connected = true;
 
     /// <summary>Creates a container, as <c>docker create</c> would.</summary>
     public void Add(SimulatedContainer container)
@@ -32,6 +33,33 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
                 container.StopDuration);
             _containers.Add(container.Name, entry);
             Report(container.Name, entry.Info);
+        }
+    }
+
+    /// <summary>
+    /// Loses the connection, as when the Docker daemon restarts: watching ends with an
+    /// error, and every request fails until <see cref="RestoreConnection"/>. The containers
+    /// themselves carry on.
+    /// </summary>
+    public void BreakConnection()
+    {
+        lock (_gate)
+        {
+            _connected = false;
+            foreach (var watcher in _watchers)
+            {
+                watcher.TryComplete(LostConnection());
+            }
+
+            _watchers.Clear();
+        }
+    }
+
+    public void RestoreConnection()
+    {
+        lock (_gate)
+        {
+            _connected = true;
         }
     }
 
@@ -54,6 +82,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     {
         lock (_gate)
         {
+            EnsureConnected();
             IReadOnlyList<ContainerInfo> containers = [.. _containers.Values.Select(entry => entry.Info).OrderBy(info => info.Name, StringComparer.Ordinal)];
             return Task.FromResult(containers);
         }
@@ -63,6 +92,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     {
         lock (_gate)
         {
+            EnsureConnected();
             if (!_containers.TryGetValue(name, out var entry))
             {
                 return Task.FromResult<Result>(ContainerErrors.NotFound(name));
@@ -83,6 +113,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         Entry? startedStopping = null;
         lock (_gate)
         {
+            EnsureConnected();
             if (!_containers.TryGetValue(name, out var entry))
             {
                 return ContainerErrors.NotFound(name);
@@ -125,7 +156,14 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         var channel = Channel.CreateUnbounded<ContainerChange>(new UnboundedChannelOptions { SingleReader = true });
         lock (_gate)
         {
-            _watchers.Add(channel.Writer);
+            if (_connected)
+            {
+                _watchers.Add(channel.Writer);
+            }
+            else
+            {
+                channel.Writer.TryComplete(LostConnection());
+            }
         }
 
         cancellationToken.Register(() =>
@@ -156,6 +194,17 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
             entry.Stopping = null;
             SetState(entry, ContainerState.Exited);
             stopping.TrySetResult();
+        }
+    }
+
+    private static IOException LostConnection() => new("The simulated connection to Docker is lost.");
+
+    // Callers hold the gate.
+    private void EnsureConnected()
+    {
+        if (!_connected)
+        {
+            throw LostConnection();
         }
     }
 
