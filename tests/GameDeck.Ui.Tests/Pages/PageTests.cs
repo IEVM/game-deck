@@ -27,6 +27,9 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        // bUnit waits a second by default, too short when every test project runs at once.
+        DefaultWaitTimeout = Eventually.Patience;
+
         Panel = await TestServices.StartAsync();
         Owner = await Panel.CreateOwnerAsync();
 
