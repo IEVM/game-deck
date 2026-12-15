@@ -47,6 +47,21 @@ jobs:
           name: coverage
           path: coverage/
 
+  image:
+    name: Release image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The image builds with Microsoft's SDK image, not the flake's, and restores in locked mode.
+      - name: Build
+        run: docker build --tag gamedeck:ci .
+
+      - name: Run
+        run: .github/scripts/test-image.sh gamedeck:ci
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

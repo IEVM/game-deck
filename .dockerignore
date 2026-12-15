@@ -1,0 +1,11 @@
+# Only what the image is built from; everything else, such as legacy/ and local data,
+# never reaches the build.
+*
+!.editorconfig
+!global.json
+!Directory.Build.props
+!Directory.Packages.props
+!src/
+src/**/bin/
+src/**/obj/
+src/GameDeck.Web/data/
