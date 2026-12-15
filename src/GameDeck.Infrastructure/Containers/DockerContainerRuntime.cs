@@ -74,6 +74,9 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
         return Result.Success(ReadLinesAsync(output, cancellationToken));
     }
 
+    public async Task<MemorySize> GetHostMemoryAsync(CancellationToken cancellationToken = default) =>
+        new((await docker.System.GetSystemInfoAsync(cancellationToken)).MemTotal);
+
     public IAsyncEnumerable<ContainerChange> Watch(CancellationToken cancellationToken)
     {
         // Docker replays events from this second on, so nothing between this call and the

@@ -1,3 +1,4 @@
+using GameDeck.Core;
 using GameDeck.Core.Containers;
 using GameDeck.Simulation.Containers;
 using Microsoft.Extensions.Time.Testing;
@@ -80,6 +81,7 @@ public sealed class SimulatedContainerRuntimeTests
         await Should.ThrowAsync<IOException>(async () => await changes.MoveNextAsync());
         await Should.ThrowAsync<IOException>(() => _runtime.ListAsync(Cancellation));
         await Should.ThrowAsync<IOException>(() => _runtime.StopAsync("enshrouded", Cancellation));
+        await Should.ThrowAsync<IOException>(() => _runtime.GetHostMemoryAsync(Cancellation));
         await using var later = _runtime.Watch(Cancellation).GetAsyncEnumerator(Cancellation);
         await Should.ThrowAsync<IOException>(async () => await later.MoveNextAsync());
 
@@ -87,6 +89,17 @@ public sealed class SimulatedContainerRuntimeTests
 
         // The container carried on running meanwhile.
         (await StateAsync()).ShouldBe(ContainerState.Running);
+    }
+
+    [Fact]
+    public async Task The_host_has_as_much_RAM_as_the_test_gives_it()
+    {
+        (await _runtime.GetHostMemoryAsync(Cancellation)).ShouldBe(SimulatedContainerRuntime.DefaultHostMemory);
+
+        _runtime.HostMemory = MemorySize.FromGibibytes(16);
+
+        (await _runtime.GetHostMemoryAsync(Cancellation)).ShouldBe(MemorySize.FromGibibytes(16));
+        Should.Throw<ArgumentOutOfRangeException>(() => _runtime.HostMemory = MemorySize.Zero);
     }
 
     private static async Task<ContainerState?> NextStateAsync(IAsyncEnumerator<ContainerChange> changes)
