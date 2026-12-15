@@ -33,6 +33,9 @@ public interface IContainerRuntime
     /// </summary>
     Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default);
 
+    /// <summary>The RAM of the host the containers run on, as the runtime sees it.</summary>
+    Task<MemorySize> GetHostMemoryAsync(CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Reports every change to every container, from the moment this is called until the
     /// token is cancelled, including changes made before the caller starts reading. So

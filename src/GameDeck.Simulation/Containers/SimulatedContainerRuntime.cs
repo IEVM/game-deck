@@ -15,6 +15,31 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     private readonly Dictionary<string, Entry> _containers = new(StringComparer.Ordinal);
     private readonly List<ChannelWriter<ContainerChange>> _watchers = [];
     private bool _connected = true;
+    private MemorySize _hostMemory = DefaultHostMemory;
+
+    /// <summary>The RAM the simulated host has unless set otherwise.</summary>
+    public static readonly MemorySize DefaultHostMemory = MemorySize.FromGibibytes(32);
+
+    /// <summary>The RAM of the simulated host.</summary>
+    public MemorySize HostMemory
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _hostMemory;
+            }
+        }
+
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(value, MemorySize.Zero);
+            lock (_gate)
+            {
+                _hostMemory = value;
+            }
+        }
+    }
 
     /// <summary>Creates a container, as <c>docker create</c> would.</summary>
     public void Add(SimulatedContainer container)
@@ -214,6 +239,15 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         }
 
         return Task.FromResult(Result.Success(channel.Reader.ReadAllAsync(cancellationToken)));
+    }
+
+    public Task<MemorySize> GetHostMemoryAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            EnsureConnected();
+            return Task.FromResult(_hostMemory);
+        }
     }
 
     public IAsyncEnumerable<ContainerChange> Watch(CancellationToken cancellationToken)

@@ -1,3 +1,4 @@
+using GameDeck.Core;
 using GameDeck.Core.Containers;
 using Shouldly;
 using Xunit;
@@ -181,6 +182,15 @@ public abstract class ContainerRuntimeContract
         var logs = await Runtime.FollowLogsAsync(name, tail: 1, Cancellation);
 
         (await ReadToEndAsync(logs.Value).WaitAsync(_patience, Cancellation)).ShouldBe(["Stopped"]);
+    }
+
+    [Fact]
+    public async Task Reports_the_RAM_of_the_host()
+    {
+        var memory = await Runtime.GetHostMemoryAsync(Cancellation);
+
+        // Any machine that runs game servers has more than this.
+        memory.ShouldBeGreaterThan(MemorySize.FromMebibytes(512));
     }
 
     private static async Task<string> NextLineAsync(IAsyncEnumerator<string> lines)
