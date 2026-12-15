@@ -1,5 +1,6 @@
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
+using GameDeck.Core.Capacity;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
 using GameDeck.Playground.Accounts;
@@ -12,7 +13,8 @@ namespace GameDeck.Playground.Servers;
 /// The containers the playground's host starts with, some with a few lines of log, and the
 /// servers the owner has made of them: one running, one stopped, one slow to stop, one
 /// whose container is gone, and a container that is not a server. The sample friend may do
-/// a little more with some servers than with others.
+/// a little more with some servers than with others. The host has 32 GiB, and with
+/// Minecraft and Enshrouded running, Valheim does not fit.
 /// </summary>
 internal static class SampleServers
 {
@@ -54,14 +56,15 @@ internal static class SampleServers
             ?? throw new InvalidOperationException("Create the sample accounts before the sample servers.");
         var servers = scope.ServiceProvider.GetRequiredService<ServerManagement>();
         var access = scope.ServiceProvider.GetRequiredService<ServerAccess>();
+        var capacity = scope.ServiceProvider.GetRequiredService<ServerCapacity>();
         var asOwner = Actor.ForUser(owner.UserId);
 
-        foreach (var (name, containerName, friendMay) in new[]
+        foreach (var (name, containerName, friendMay, plannedGibibytes) in new (string, string, ServerPermissions, int?)[]
         {
-            ("Minecraft", "minecraft", ServerPermissions.Start | ServerPermissions.Logs),
-            ("Valheim", "valheim", ServerPermissions.Start),
-            ("Enshrouded", "enshrouded", ServerPermissions.All),
-            ("Terraria", "terraria", ServerPermissions.None),
+            ("Minecraft", "minecraft", ServerPermissions.Start | ServerPermissions.Logs, 6),
+            ("Valheim", "valheim", ServerPermissions.Start, 8),
+            ("Enshrouded", "enshrouded", ServerPermissions.All, 16),
+            ("Terraria", "terraria", ServerPermissions.None, null),
         })
         {
             var adopted = await servers.AdoptAsync(asOwner, name, containerName);
@@ -74,6 +77,12 @@ internal static class SampleServers
             if (!granted.Succeeded)
             {
                 throw new InvalidOperationException($"Could not grant the sample friend permissions on {name}: {granted.Error.Message}");
+            }
+
+            var planned = await capacity.PlanForAsync(asOwner, adopted.Value.Id, plannedGibibytes is { } gibibytes ? MemorySize.FromGibibytes(gibibytes) : null);
+            if (!planned.Succeeded)
+            {
+                throw new InvalidOperationException($"Could not plan the RAM of {name}: {planned.Error.Message}");
             }
         }
     }
