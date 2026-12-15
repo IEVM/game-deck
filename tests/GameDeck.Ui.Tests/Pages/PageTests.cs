@@ -38,6 +38,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         Services.AddFallbackServiceProvider(Panel.Provider);
         Services.AddScoped(_ => new PanelScope(Panel.CreateScope()));
         UsesScoped<ServerManagement>();
+        UsesScoped<ServerControl>();
 
         _authorization = AddAuthorization();
         await SignInAsync(Owner);

@@ -1,8 +1,10 @@
 @page "/"
+@using Microsoft.Extensions.DependencyInjection
 @* The page gets its own service scope, so its database work does not share state with
    the rest of the connection, which lives for hours. *@
 @inherits OwningComponentBase<ServerManagement>
 @inject ContainerMonitor Containers
+@inject ServerOperations Operations
 @inject IDialogService Dialogs
 
 <PageTitle>GameDeck</PageTitle>
@@ -42,17 +44,42 @@ else
         @foreach (var server in _servers)
         {
             var state = Containers.StateOf(server);
+            var operation = Operations.Find(server.Id);
             <MudItem xs="12" sm="6" lg="3">
                 <MudPaper Outlined="true" Class="gd-card pa-5" Style="height: 100%;" data-server="@server.ContainerName">
                     <MudText Typo="Typo.h6" HtmlTag="h2">@server.Name</MudText>
                     <MudText Typo="Typo.caption" Class="gd-muted">Container @server.ContainerName</MudText>
                     <div class="mt-3">
-                        <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="ColourOf(state)" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@Describe(state)</MudChip>
+                        @if (operation is { IsRunning: true })
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="Color.Warning" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@Describe(operation.Operation)…</MudChip>
+                            <MudProgressLinear Indeterminate="true" Color="Color.Warning" Rounded="true" Class="mt-2" aria-label="@($"{Describe(operation.Operation)} {server.Name}")" />
+                        }
+                        else
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="ColourOf(state)" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@Describe(state)</MudChip>
+                        }
                     </div>
+                    @if (operation?.Failure is { } failure)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@failure.Message</MudAlert>
+                    }
                     @if (_isOwner)
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
+                            @if (operation is not { IsRunning: true })
+                            {
+                                @if (state == ServerState.Stopped)
+                                {
+                                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => StartAsync(server)">Start</MudButton>
+                                }
+                                else if (state == ServerState.Running)
+                                {
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="() => RestartAsync(server)">Restart</MudButton>
+                                    <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop" OnClick="() => StopAsync(server)">Stop</MudButton>
+                                }
+                            }
                             <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => RenameAsync(server)">Rename</MudButton>
                             <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(server)">Remove</MudButton>
                         </div>
@@ -104,7 +131,8 @@ else
     {
         // The list comes from the database once; the states come from the monitor, which
         // already knows them, on every change.
-        Containers.Changed += OnContainersChanged;
+        Containers.Changed += OnChanged;
+        Operations.Changed += OnChanged;
 
         var user = (await AuthenticationState).User;
         _actor = user.ToActor();
@@ -159,6 +187,49 @@ else
         }
     }
 
+    private Task StartAsync(ServerSummary server) =>
+        ControlAsync(control => control.StartAsync(_actor, server.Id));
+
+    private async Task StopAsync(ServerSummary server)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Stop {server.Name}?",
+            "Everyone playing on it is disconnected. The game saves and shuts down first, which can take a minute.",
+            yesText: "Stop",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            await ControlAsync(control => control.StopAsync(_actor, server.Id));
+        }
+    }
+
+    private async Task RestartAsync(ServerSummary server)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Restart {server.Name}?",
+            "Everyone playing on it is disconnected until it is back. The game saves and shuts down first.",
+            yesText: "Restart",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            await ControlAsync(control => control.RestartAsync(_actor, server.Id));
+        }
+    }
+
+    /// <summary>Begins an operation; it runs on after this returns, and the card follows it.</summary>
+    private async Task ControlAsync(Func<ServerControl, Task<Result>> operation)
+    {
+        var begun = await operation(ScopedServices.GetRequiredService<ServerControl>());
+        _error = begun.Error?.Message;
+    }
+
+    private static string Describe(ServerOperation operation) => operation switch
+    {
+        ServerOperation.Start => "Starting",
+        ServerOperation.Stop => "Stopping",
+        _ => "Restarting",
+    };
+
     private async Task RemoveAsync(ServerSummary server)
     {
         var confirmed = await Dialogs.ShowMessageBoxAsync(
@@ -177,7 +248,7 @@ else
     }
 
     // Raised on the monitor's thread; rendering belongs on the page's.
-    private void OnContainersChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     private static string Describe(ServerState state) => state switch
     {
@@ -201,7 +272,8 @@ else
     {
         if (disposing)
         {
-            Containers.Changed -= OnContainersChanged;
+            Containers.Changed -= OnChanged;
+            Operations.Changed -= OnChanged;
         }
 
         base.Dispose(disposing);
