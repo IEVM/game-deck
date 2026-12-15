@@ -3,6 +3,7 @@
    the rest of the connection, which lives for hours. *@
 @inherits OwningComponentBase<ServerManagement>
 @inject ContainerMonitor Containers
+@inject IDialogService Dialogs
 
 <PageTitle>GameDeck</PageTitle>
 
@@ -30,7 +31,9 @@ else if (_servers.Count == 0)
 {
     <MudPaper Outlined="true" Class="gd-empty">
         <MudText Typo="Typo.h6" HtmlTag="h2">No servers yet</MudText>
-        <MudText Class="gd-muted">Servers appear here once they have been added to the panel.</MudText>
+        <MudText Class="gd-muted">
+            @(_isOwner ? "Add one from the containers on this host, below." : "Servers appear here once the owner adds them.")
+        </MudText>
     </MudPaper>
 }
 else
@@ -46,15 +49,53 @@ else
                     <div class="mt-3">
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="ColourOf(state)" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@Describe(state)</MudChip>
                     </div>
+                    @if (_isOwner)
+                    {
+                        <MudDivider Class="my-4" />
+                        <div class="d-flex flex-wrap gap-2">
+                            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => RenameAsync(server)">Rename</MudButton>
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(server)">Remove</MudButton>
+                        </div>
+                    }
                 </MudPaper>
             </MudItem>
         }
     </MudGrid>
 }
 
+@if (_isOwner && _servers is not null && Containers.IsAvailable)
+{
+    var others = OtherContainers(_servers);
+    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-10 mb-1">Other containers on this host</MudText>
+    <MudText Class="gd-muted mb-4">Add a container as a server to manage it here. Its container stays as it is.</MudText>
+    @if (others.Count == 0)
+    {
+        <MudText Class="gd-muted">Every container on this host is a server already.</MudText>
+    }
+    else
+    {
+        <MudTable Items="others" Outlined="true" Elevation="0" Class="gd-card" Breakpoint="Breakpoint.Sm" Dense="true">
+            <HeaderContent>
+                <MudTh>Container</MudTh>
+                <MudTh>Image</MudTh>
+                <MudTh><span class="gd-visually-hidden">Actions</span></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Container" data-container="@context.Name">@context.Name</MudTd>
+                <MudTd DataLabel="Image" Class="gd-muted">@context.Image</MudTd>
+                <MudTd>
+                    <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" OnClick="() => AdoptAsync(context)">Add as server</MudButton>
+                </MudTd>
+            </RowTemplate>
+        </MudTable>
+    }
+}
+
 @code {
     private IReadOnlyList<ServerSummary>? _servers;
     private string? _error;
+    private bool _isOwner;
+    private Actor _actor = Actor.Anonymous;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
@@ -65,10 +106,74 @@ else
         // already knows them, on every change.
         Containers.Changed += OnContainersChanged;
 
-        var actor = (await AuthenticationState).User.ToActor();
-        var servers = await Service.ListAsync(actor);
+        var user = (await AuthenticationState).User;
+        _actor = user.ToActor();
+        _isOwner = user.IsOwner();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        // Leaves the error of the change before it, if any, on show.
+        var servers = await Service.ListAsync(_actor);
         _servers = servers.Succeeded ? servers.Value : [];
-        _error = servers.Error?.Message;
+        _error = servers.Error?.Message ?? _error;
+    }
+
+    private IReadOnlyList<ContainerInfo> OtherContainers(IReadOnlyList<ServerSummary> servers)
+    {
+        var adopted = servers.Select(server => server.ContainerName).ToHashSet(StringComparer.Ordinal);
+        return [.. Containers.Containers.Values
+            .Where(container => !adopted.Contains(container.Name))
+            .OrderBy(container => container.Name, StringComparer.Ordinal)];
+    }
+
+    private Task AdoptAsync(ContainerInfo container) => AskForNameAsync(
+        $"Add {container.Name} as a server",
+        container.Name,
+        "The name everyone sees. It can differ from the container's name.",
+        "Add server",
+        async name => await Service.AdoptAsync(_actor, name, container.Name));
+
+    private Task RenameAsync(ServerSummary server) => AskForNameAsync(
+        $"Rename {server.Name}",
+        server.Name,
+        explanation: null,
+        "Rename",
+        name => Service.RenameAsync(_actor, server.Id, name));
+
+    private async Task AskForNameAsync(string title, string name, string? explanation, string saveText, Func<string, Task<Result>> save)
+    {
+        var dialog = await Dialogs.ShowAsync<ServerNameDialog>(title, new DialogParameters<ServerNameDialog>
+        {
+            { dialog => dialog.Name, name },
+            { dialog => dialog.Explanation, explanation },
+            { dialog => dialog.SaveText, saveText },
+            { dialog => dialog.Save, save },
+        });
+
+        if (await dialog.Result is { Canceled: false })
+        {
+            _error = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task RemoveAsync(ServerSummary server)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Remove {server.Name}?",
+            $"The panel stops managing it. Its container, {server.ContainerName}, is left exactly as it is, running or not.",
+            yesText: "Remove",
+            cancelText: "Cancel");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var removed = await Service.RemoveAsync(_actor, server.Id);
+        _error = removed.Error?.Message;
+        await LoadAsync();
     }
 
     // Raised on the monitor's thread; rendering belongs on the page's.
