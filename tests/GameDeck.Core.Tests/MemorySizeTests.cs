@@ -7,6 +7,8 @@ public sealed class MemorySizeTests
     {
         MemorySize.FromMebibytes(1).Bytes.ShouldBe(1024 * 1024);
         MemorySize.FromGibibytes(4).ShouldBe(MemorySize.FromMebibytes(4096));
+        MemorySize.FromGibibytes(3.5m).ShouldBe(MemorySize.FromMebibytes(3584));
+        MemorySize.FromMebibytes(3584).Gibibytes.ShouldBe(3.5m);
     }
 
     [Fact]
