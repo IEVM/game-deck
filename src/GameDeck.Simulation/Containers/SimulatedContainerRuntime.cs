@@ -1,0 +1,187 @@
+using System.Threading.Channels;
+using GameDeck.Core;
+using GameDeck.Core.Containers;
+
+namespace GameDeck.Simulation.Containers;
+
+/// <summary>
+/// Containers in memory that behave like Docker's: stopping takes as long as the container
+/// needs, and every change is reported to watchers. It passes the same contract tests as
+/// the Docker adapter. Time comes from the <see cref="TimeProvider"/>, so tests can move it.
+/// </summary>
+public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRuntime
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Entry> _containers = new(StringComparer.Ordinal);
+    private readonly List<ChannelWriter<ContainerChange>> _watchers = [];
+
+    /// <summary>Creates a container, as <c>docker create</c> would.</summary>
+    public void Add(SimulatedContainer container)
+    {
+        ArgumentNullException.ThrowIfNull(container);
+
+        lock (_gate)
+        {
+            if (_containers.ContainsKey(container.Name))
+            {
+                throw new InvalidOperationException($"There is a container named {container.Name} already.");
+            }
+
+            var entry = new Entry(
+                new ContainerInfo(container.Name, container.Image, container.State, container.ComposeProject, container.ComposeConfigFiles),
+                container.StopDuration);
+            _containers.Add(container.Name, entry);
+            Report(container.Name, entry.Info);
+        }
+    }
+
+    /// <summary>Removes a container, as <c>docker rm --force</c> would.</summary>
+    public void Remove(string name)
+    {
+        lock (_gate)
+        {
+            if (_containers.Remove(name, out var entry))
+            {
+                // Whoever waits for it to stop can stop waiting: it is gone.
+                entry.Stopping?.TrySetResult();
+                entry.Stopping = null;
+                Report(name, null);
+            }
+        }
+    }
+
+    public Task<IReadOnlyList<ContainerInfo>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            IReadOnlyList<ContainerInfo> containers = [.. _containers.Values.Select(entry => entry.Info).OrderBy(info => info.Name, StringComparer.Ordinal)];
+            return Task.FromResult(containers);
+        }
+    }
+
+    public Task<Result> StartAsync(string name, CancellationToken cancellationToken = default)
+    {
+        lock (_gate)
+        {
+            if (!_containers.TryGetValue(name, out var entry))
+            {
+                return Task.FromResult<Result>(ContainerErrors.NotFound(name));
+            }
+
+            if (entry.Info.State != ContainerState.Running)
+            {
+                SetState(entry, ContainerState.Running);
+            }
+
+            return Task.FromResult(Result.Success());
+        }
+    }
+
+    public async Task<Result> StopAsync(string name, CancellationToken cancellationToken = default)
+    {
+        Task stopped;
+        Entry? startedStopping = null;
+        lock (_gate)
+        {
+            if (!_containers.TryGetValue(name, out var entry))
+            {
+                return ContainerErrors.NotFound(name);
+            }
+
+            if (entry.Info.State != ContainerState.Running)
+            {
+                return Result.Success();
+            }
+
+            // A second stop waits for the first, as with Docker.
+            if (entry.Stopping is null)
+            {
+                entry.Stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                startedStopping = entry;
+            }
+
+            stopped = entry.Stopping.Task;
+        }
+
+        if (startedStopping is not null)
+        {
+            // Not tied to the caller's token: like Docker, the container stops even if
+            // nobody waits for it any more.
+            _ = FinishStoppingAsync(startedStopping);
+        }
+
+        await stopped.WaitAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    public async Task<Result> RestartAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var stopped = await StopAsync(name, cancellationToken);
+        return stopped.Succeeded ? await StartAsync(name, cancellationToken) : stopped;
+    }
+
+    public IAsyncEnumerable<ContainerChange> Watch(CancellationToken cancellationToken)
+    {
+        var channel = Channel.CreateUnbounded<ContainerChange>(new UnboundedChannelOptions { SingleReader = true });
+        lock (_gate)
+        {
+            _watchers.Add(channel.Writer);
+        }
+
+        cancellationToken.Register(() =>
+        {
+            lock (_gate)
+            {
+                _watchers.Remove(channel.Writer);
+            }
+
+            channel.Writer.TryComplete();
+        });
+
+        return channel.Reader.ReadAllAsync(cancellationToken);
+    }
+
+    private async Task FinishStoppingAsync(Entry entry)
+    {
+        await Task.Delay(entry.StopDuration, time);
+
+        lock (_gate)
+        {
+            // Removed in the meantime: Remove has already let the waiters go.
+            if (entry.Stopping is not { } stopping)
+            {
+                return;
+            }
+
+            entry.Stopping = null;
+            SetState(entry, ContainerState.Exited);
+            stopping.TrySetResult();
+        }
+    }
+
+    // Callers hold the gate, so watchers see changes in the order they happened.
+    private void SetState(Entry entry, ContainerState state)
+    {
+        entry.Info = entry.Info with { State = state };
+        Report(entry.Info.Name, entry.Info);
+    }
+
+    private void Report(string name, ContainerInfo? container)
+    {
+        var change = new ContainerChange(name, container);
+        foreach (var watcher in _watchers)
+        {
+            watcher.TryWrite(change);
+        }
+    }
+
+    private sealed class Entry(ContainerInfo info, TimeSpan stopDuration)
+    {
+        public ContainerInfo Info { get; set; } = info;
+
+        public TimeSpan StopDuration { get; } = stopDuration;
+
+        /// <summary>Set while the container is stopping; completes when it has stopped.</summary>
+        public TaskCompletionSource? Stopping { get; set; }
+    }
+}

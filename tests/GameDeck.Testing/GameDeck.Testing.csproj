@@ -5,6 +5,9 @@
   <ItemGroup>
     <PackageReference Include="AngleSharp" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <!-- For contract tests, which test projects inherit and run against their own adapter. -->
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
   </ItemGroup>
 
   <ItemGroup>
