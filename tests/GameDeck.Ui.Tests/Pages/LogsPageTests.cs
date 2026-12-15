@@ -58,8 +58,11 @@ public sealed class LogsPageTests : PageTests
 
         page.WaitForAssertion(() => page.Find(".mud-alert").TextContent.ShouldContain("cannot reach Docker"));
 
-        Panel.Containers.RestoreConnection();
+        // The page can notice before the monitor does. Restored before the monitor notices,
+        // it would notice afterwards and wait to reconnect with nobody moving the clock.
         var monitor = Panel.Provider.GetRequiredService<ContainerMonitor>();
+        await Eventually.TrueAsync(() => !monitor.IsAvailable);
+        Panel.Containers.RestoreConnection();
         await Eventually.TrueAsync(() =>
         {
             Panel.Time.Advance(ContainerMonitor.ReconnectDelay);
