@@ -13,13 +13,14 @@ public sealed class SimulatedContainerRuntimeContractTests : ContainerRuntimeCon
 
     protected override string Image => "gamedeck/simulated-game:1";
 
-    protected override Task<string> CreateContainerAsync(bool running, string? composeProject = null)
+    protected override Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default)
     {
         var name = $"gamedeck-test-{Guid.NewGuid():N}";
         _runtime.Add(new SimulatedContainer(name, Image)
         {
             State = running ? ContainerState.Running : ContainerState.Exited,
             ComposeProject = composeProject,
+            StopDuration = stopDuration,
         });
         return Task.FromResult(name);
     }

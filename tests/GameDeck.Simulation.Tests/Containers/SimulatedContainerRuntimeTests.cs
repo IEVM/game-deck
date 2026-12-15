@@ -60,19 +60,6 @@ public sealed class SimulatedContainerRuntimeTests
     }
 
     [Fact]
-    public async Task Cancelling_a_stop_only_stops_the_waiting()
-    {
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
-        var stopping = _runtime.StopAsync("enshrouded", waiting.Token);
-
-        await waiting.CancelAsync();
-        await Should.ThrowAsync<OperationCanceledException>(() => stopping);
-        _time.Advance(_saving);
-
-        await WaitForStateAsync(ContainerState.Exited);
-    }
-
-    [Fact]
     public async Task Removing_a_container_that_is_stopping_ends_the_wait()
     {
         var stopping = _runtime.StopAsync("enshrouded", Cancellation);
@@ -91,14 +78,4 @@ public sealed class SimulatedContainerRuntimeTests
 
     private async Task<ContainerState> StateAsync() =>
         (await _runtime.ListAsync(Cancellation)).Single().State;
-
-    private async Task WaitForStateAsync(ContainerState state)
-    {
-        using var patience = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
-        patience.CancelAfter(_moment);
-        while (await StateAsync() != state)
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(10), patience.Token);
-        }
-    }
 }

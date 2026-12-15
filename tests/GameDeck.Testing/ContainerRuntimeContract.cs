@@ -25,7 +25,10 @@ public abstract class ContainerRuntimeContract
     /// Creates a container that only this test uses: running, or exited after having run.
     /// Returns its name.
     /// </summary>
-    protected abstract Task<string> CreateContainerAsync(bool running, string? composeProject = null);
+    /// <param name="running">Whether it is running.</param>
+    /// <param name="composeProject">The Compose project to label it with, if any.</param>
+    /// <param name="stopDuration">How long it takes to stop, like a game saving its world.</param>
+    protected abstract Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default);
 
     /// <summary>Removes a container, as <c>docker rm --force</c> would.</summary>
     protected abstract Task RemoveContainerAsync(string name);
@@ -63,6 +66,19 @@ public abstract class ContainerRuntimeContract
 
         (await Runtime.StopAsync(name, Cancellation)).Succeeded.ShouldBeTrue();
         (await StateOfAsync(name)).ShouldBe(ContainerState.Exited);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_stop_only_stops_the_waiting()
+    {
+        var name = await CreateContainerAsync(running: true, stopDuration: TimeSpan.FromSeconds(2));
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+
+        var stopping = Runtime.StopAsync(name, waiting.Token);
+        await waiting.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => stopping);
+        await WaitForStateAsync(name, ContainerState.Exited);
     }
 
     [Theory]
@@ -120,6 +136,16 @@ public abstract class ContainerRuntimeContract
 
     private async Task<ContainerState?> StateOfAsync(string name) =>
         (await Runtime.ListAsync(Cancellation)).SingleOrDefault(container => container.Name == name)?.State;
+
+    private async Task WaitForStateAsync(string name, ContainerState state)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        patience.CancelAfter(_patience);
+        while (await StateOfAsync(name) != state)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), patience.Token);
+        }
+    }
 
     /// <summary>Reads on until the wanted change to the named container, skipping others.</summary>
     private static async Task<ContainerChange> NextChangeAsync(
