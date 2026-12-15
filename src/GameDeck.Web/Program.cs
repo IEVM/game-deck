@@ -2,7 +2,13 @@ using GameDeck.Core;
 using GameDeck.Infrastructure;
 using GameDeck.Persistence;
 using GameDeck.Ui;
+using GameDeck.Web.Health;
 using Microsoft.Data.Sqlite;
+
+if (args is [HealthProbe.Argument])
+{
+    return await HealthProbe.RunAsync();
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -26,7 +32,14 @@ builder.Services
     .AddInfrastructure()
     .AddUi();
 
+builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
+
 var app = builder.Build();
 await app.Services.MigrateDatabaseAsync();
 app.UseUi();
+
+// Answers "Healthy" or "Unhealthy" and nothing more, to anyone: Docker and self-updates ask.
+app.MapHealthChecks("/" + HealthProbe.Path).AllowAnonymous();
+
 await app.RunAsync();
+return 0;
