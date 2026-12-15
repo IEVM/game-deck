@@ -26,3 +26,15 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+
+  # The base images are pinned by digest in the Dockerfile; this keeps the digests current.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
