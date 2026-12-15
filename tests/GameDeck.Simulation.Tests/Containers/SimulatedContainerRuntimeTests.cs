@@ -70,6 +70,25 @@ public sealed class SimulatedContainerRuntimeTests
         (await _runtime.ListAsync(Cancellation)).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task A_lost_connection_fails_watching_and_requests_until_it_is_restored()
+    {
+        await using var changes = _runtime.Watch(Cancellation).GetAsyncEnumerator(Cancellation);
+
+        _runtime.BreakConnection();
+
+        await Should.ThrowAsync<IOException>(async () => await changes.MoveNextAsync());
+        await Should.ThrowAsync<IOException>(() => _runtime.ListAsync(Cancellation));
+        await Should.ThrowAsync<IOException>(() => _runtime.StopAsync("enshrouded", Cancellation));
+        await using var later = _runtime.Watch(Cancellation).GetAsyncEnumerator(Cancellation);
+        await Should.ThrowAsync<IOException>(async () => await later.MoveNextAsync());
+
+        _runtime.RestoreConnection();
+
+        // The container carried on running meanwhile.
+        (await StateAsync()).ShouldBe(ContainerState.Running);
+    }
+
     private static async Task<ContainerState?> NextStateAsync(IAsyncEnumerator<ContainerChange> changes)
     {
         (await changes.MoveNextAsync()).ShouldBeTrue();
