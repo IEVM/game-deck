@@ -3,6 +3,9 @@ namespace GameDeck.Core.Capacity;
 /// <summary>The expected refusals of the RAM capacity rules.</summary>
 public static class CapacityErrors
 {
+    /// <summary>The code of <see cref="Exceeded"/>, whatever server it is about.</summary>
+    public const string ExceededCode = "capacity.exceeded";
+
     public static Error InvalidPlan { get; } = new(
         "capacity.invalid-plan",
         $"Plan for more than nothing and at most {CapacityLimits.Most}.");
@@ -17,7 +20,7 @@ public static class CapacityErrors
 
     /// <summary>The server does not fit. The owner may start it anyway.</summary>
     public static Error Exceeded(string serverName, MemorySize needed, MemorySize free) => new(
-        "capacity.exceeded",
+        ExceededCode,
         free > MemorySize.Zero
             ? $"{serverName} is planned to use {needed} of RAM, but only {free} is free. Stop another server first."
             : $"{serverName} is planned to use {needed} of RAM, but none is free. Stop another server first.");

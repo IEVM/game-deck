@@ -15,7 +15,12 @@ public readonly record struct MemorySize(long Bytes) : IComparable<MemorySize>
 
     public static MemorySize FromMebibytes(long mebibytes) => new(checked(mebibytes * BytesPerMebibyte));
 
-    public static MemorySize FromGibibytes(long gibibytes) => new(checked(gibibytes * BytesPerGibibyte));
+    /// <summary>An amount in GiB, such as 3.5, to the nearest byte.</summary>
+    public static MemorySize FromGibibytes(decimal gibibytes) =>
+        new(decimal.ToInt64(decimal.Round(gibibytes * BytesPerGibibyte)));
+
+    /// <summary>The amount in GiB, such as 3.5.</summary>
+    public decimal Gibibytes => Bytes / (decimal)BytesPerGibibyte;
 
     public static MemorySize operator +(MemorySize left, MemorySize right) => new(checked(left.Bytes + right.Bytes));
 
