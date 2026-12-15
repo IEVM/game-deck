@@ -3,6 +3,7 @@ using Bunit;
 using Bunit.TestDoubles;
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
+using GameDeck.Core.Capacity;
 using GameDeck.Core.Servers;
 using GameDeck.Testing;
 using GameDeck.Ui.Accounts;
@@ -45,6 +46,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<ServerControl>();
         UsesScoped<ServerLogs>();
         UsesScoped<ServerAccess>();
+        UsesScoped<ServerCapacity>();
         UsesScoped<AccountManagement>();
 
         _authorization = AddAuthorization();

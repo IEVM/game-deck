@@ -10,7 +10,7 @@ using MudBlazor;
 
 namespace GameDeck.Ui.Tests.Pages;
 
-public sealed class ServersPageTests : PageTests
+public sealed partial class ServersPageTests : PageTests
 {
     [Fact]
     public async Task Shows_every_server_with_what_it_is_doing()
@@ -119,22 +119,6 @@ public sealed class ServersPageTests : PageTests
     }
 
     [Fact]
-    public async Task The_owner_renames_a_server()
-    {
-        Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server"));
-        await Panel.StartContainerMonitorAsync();
-        await AdoptAsync("Minecraft", "minecraft");
-        var dialogs = Render<MudDialogProvider>();
-        var page = Render<Servers>();
-
-        ButtonIn(page.Find("[data-server=minecraft]"), "Rename").Click();
-        dialogs.WaitForElement("input").Input("Minecraft Creative");
-        dialogs.Find("form").Submit();
-
-        page.WaitForAssertion(() => page.Find("[data-server=minecraft] h2").TextContent.ShouldBe("Minecraft Creative"));
-    }
-
-    [Fact]
     public async Task The_owner_removes_a_server_after_confirming_and_its_container_stays()
     {
         Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server") { State = ContainerState.Running });
@@ -234,12 +218,12 @@ public sealed class ServersPageTests : PageTests
         await AdoptAsync("Valheim", "valheim");
         var page = Render<Servers>();
         page.WaitForAssertion(() => StateOf(page, "valheim").ShouldBe("Stopped"));
-        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start", "Rename", "Remove"]);
+        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start", "Edit", "Remove"]);
 
         ButtonIn(page.Find("[data-server=valheim]"), "Start").Click();
 
         page.WaitForAssertion(() => StateOf(page, "valheim").ShouldBe("Running"));
-        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Restart", "Stop", "Rename", "Remove"]);
+        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Restart", "Stop", "Edit", "Remove"]);
     }
 
     [Fact]
@@ -261,7 +245,7 @@ public sealed class ServersPageTests : PageTests
 
         page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Stopping…"));
         page.Find("[data-server=minecraft] [role=progressbar]").GetAttribute("aria-label").ShouldBe("Stopping Minecraft");
-        ButtonsIn(page.Find("[data-server=minecraft]")).ShouldBe(["Rename", "Remove"]);
+        ButtonsIn(page.Find("[data-server=minecraft]")).ShouldBe(["Edit", "Remove"]);
 
         await SaveAndFinishAsync(server, saving);
 

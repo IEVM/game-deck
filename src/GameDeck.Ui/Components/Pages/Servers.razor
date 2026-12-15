@@ -6,6 +6,7 @@
 @inject ContainerMonitor Containers
 @inject ServerOperations Operations
 @inject IDialogService Dialogs
+@inject IServiceScopeFactory ScopeFactory
 
 <PageTitle>GameDeck</PageTitle>
 
@@ -23,6 +24,11 @@
 @if (_error is not null)
 {
     <MudAlert Severity="Severity.Error" Class="mb-6">@_error</MudAlert>
+}
+
+@if (_servers is not null)
+{
+    <CapacityCard Forecast="_forecast" Error="@_forecastError" IsOwner="_isOwner" OnEdit="EditLimitsAsync" />
 }
 
 @if (_servers is null)
@@ -49,6 +55,9 @@ else
                 <MudPaper Outlined="true" Class="gd-card pa-5" Style="height: 100%;" data-server="@server.ContainerName">
                     <MudText Typo="Typo.h6" HtmlTag="h2">@server.Name</MudText>
                     <MudText Typo="Typo.caption" Class="gd-muted">Container @server.ContainerName</MudText>
+                    <MudText Typo="Typo.caption" Class="gd-muted d-block" data-plan>
+                        Planned for @server.MemoryToPlanFor@(server.PlannedMemory is null ? ", the default" : "")
+                    </MudText>
                     <div class="mt-3">
                         @if (operation is { IsRunning: true })
                         {
@@ -71,14 +80,27 @@ else
                         var canStart = idle && state == ServerState.Stopped && allowed.HasFlag(ServerPermissions.Start);
                         var canStop = idle && state == ServerState.Running && allowed.HasFlag(ServerPermissions.StopRestart);
                         var canReadLogs = state != ServerState.Missing && allowed.HasFlag(ServerPermissions.Logs);
+
+                        // Unknown while Docker cannot be asked; starting then says why it cannot.
+                        var fits = _forecast is not { } forecast || forecast.Counts(server.Id) || forecast.Fits(server.MemoryToPlanFor);
+                    }
+                    @if (canStart && !fits)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3" data-hint>
+                            Needs @server.MemoryToPlanFor of RAM; @FreeInWords() free.
+                        </MudText>
                     }
                     @if (canStart || canStop || canReadLogs || _isOwner)
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
-                            @if (canStart)
+                            @if (canStart && !fits && _isOwner)
                             {
-                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => StartAsync(server)">Start</MudButton>
+                                <MudButton Variant="Variant.Outlined" Color="Color.Warning" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="() => StartAnywayAsync(server)">Start anyway…</MudButton>
+                            }
+                            else if (canStart)
+                            {
+                                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlayArrow" Disabled="!fits" OnClick="() => StartAsync(server)">Start</MudButton>
                             }
                             @if (canStop)
                             {
@@ -91,7 +113,7 @@ else
                             }
                             @if (_isOwner)
                             {
-                                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => RenameAsync(server)">Rename</MudButton>
+                                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => EditAsync(server)">Edit</MudButton>
                                 <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(server)">Remove</MudButton>
                             }
                         </div>
@@ -132,6 +154,10 @@ else
 
 @code {
     private IReadOnlyList<ServerSummary>? _servers;
+    private CapacityForecast? _forecast;
+    private string? _forecastError;
+    private bool _forecasting;
+    private bool _forecastAgain;
     private string? _error;
     private bool _isOwner;
     private IReadOnlyDictionary<ServerId, ServerPermissions> _permissions = new Dictionary<ServerId, ServerPermissions>();
@@ -143,7 +169,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         // The list comes from the database once; the states come from the monitor, which
-        // already knows them, on every change.
+        // already knows them, on every change. The forecast is asked for again on each.
         Containers.Changed += OnChanged;
         Operations.Changed += OnChanged;
 
@@ -151,6 +177,7 @@ else
         _actor = user.ToActor();
         _isOwner = user.IsOwner();
         await LoadAsync();
+        await ForecastAsync();
     }
 
     private async Task LoadAsync()
@@ -163,6 +190,41 @@ else
         _error = servers.Error?.Message ?? permissions.Error?.Message ?? _error;
     }
 
+    /// <summary>
+    /// Asks for the forecast, one at a time, and once more if anything changed meanwhile.
+    /// Each in a scope of its own, so it never shares a database context with what the
+    /// user is doing on the page at the same time.
+    /// </summary>
+    private async Task ForecastAsync()
+    {
+        if (_forecasting)
+        {
+            _forecastAgain = true;
+            return;
+        }
+
+        _forecasting = true;
+        try
+        {
+            do
+            {
+                _forecastAgain = false;
+                await using var scope = ScopeFactory.CreateAsyncScope();
+                var forecast = await scope.ServiceProvider.GetRequiredService<ServerCapacity>().ForecastAsync(_actor);
+                _forecast = forecast.Succeeded ? forecast.Value : null;
+                _forecastError = forecast.Error?.Message;
+            }
+            while (_forecastAgain);
+        }
+        finally
+        {
+            _forecasting = false;
+        }
+    }
+
+    private string FreeInWords() =>
+        _forecast is { Free: var free } && free > MemorySize.Zero ? free.ToString() : "none";
+
     private IReadOnlyList<ContainerInfo> OtherContainers(IReadOnlyList<ServerSummary> servers)
     {
         var adopted = servers.Select(server => server.ContainerName).ToHashSet(StringComparer.Ordinal);
@@ -171,25 +233,46 @@ else
             .OrderBy(container => container.Name, StringComparer.Ordinal)];
     }
 
-    private Task AdoptAsync(ContainerInfo container) => AskForNameAsync(
+    private Task AdoptAsync(ContainerInfo container) => AskForServerAsync(
         $"Add {container.Name} as a server",
         container.Name,
+        plannedMemory: null,
         "The name everyone sees. It can differ from the container's name.",
         "Add server",
-        async name => await Service.AdoptAsync(_actor, name, container.Name));
+        async (name, plannedMemory) =>
+        {
+            var adopted = await Service.AdoptAsync(_actor, name, container.Name);
+            return adopted.Succeeded && plannedMemory is not null
+                ? await ScopedServices.GetRequiredService<ServerCapacity>().PlanForAsync(_actor, adopted.Value.Id, plannedMemory)
+                : adopted;
+        });
 
-    private Task RenameAsync(ServerSummary server) => AskForNameAsync(
-        $"Rename {server.Name}",
+    private Task EditAsync(ServerSummary server) => AskForServerAsync(
+        $"Edit {server.Name}",
         server.Name,
+        server.PlannedMemory,
         explanation: null,
-        "Rename",
-        name => Service.RenameAsync(_actor, server.Id, name));
+        "Save",
+        async (name, plannedMemory) =>
+        {
+            var renamed = await Service.RenameAsync(_actor, server.Id, name);
+            return renamed.Succeeded
+                ? await ScopedServices.GetRequiredService<ServerCapacity>().PlanForAsync(_actor, server.Id, plannedMemory)
+                : renamed;
+        });
 
-    private async Task AskForNameAsync(string title, string name, string? explanation, string saveText, Func<string, Task<Result>> save)
+    private async Task AskForServerAsync(
+        string title,
+        string name,
+        MemorySize? plannedMemory,
+        string? explanation,
+        string saveText,
+        Func<string, MemorySize?, Task<Result>> save)
     {
-        var dialog = await Dialogs.ShowAsync<ServerNameDialog>(title, new DialogParameters<ServerNameDialog>
+        var dialog = await Dialogs.ShowAsync<ServerDialog>(title, new DialogParameters<ServerDialog>
         {
             { dialog => dialog.Name, name },
+            { dialog => dialog.PlannedMemory, plannedMemory },
             { dialog => dialog.Explanation, explanation },
             { dialog => dialog.SaveText, saveText },
             { dialog => dialog.Save, save },
@@ -199,11 +282,62 @@ else
         {
             _error = null;
             await LoadAsync();
+            await ForecastAsync();
         }
     }
 
-    private Task StartAsync(ServerSummary server) =>
-        ControlAsync(control => control.StartAsync(_actor, server.Id));
+    private async Task EditLimitsAsync()
+    {
+        if (_forecast is not { } forecast)
+        {
+            return;
+        }
+
+        var dialog = await Dialogs.ShowAsync<CapacityLimitsDialog>("RAM kept back from servers", new DialogParameters<CapacityLimitsDialog>
+        {
+            { dialog => dialog.Limits, forecast.Limits },
+            { dialog => dialog.Save, limits => ScopedServices.GetRequiredService<ServerCapacity>().SetLimitsAsync(_actor, limits) },
+        });
+
+        if (await dialog.Result is { Canceled: false })
+        {
+            await ForecastAsync();
+        }
+    }
+
+    private async Task StartAsync(ServerSummary server)
+    {
+        var begun = await ScopedServices.GetRequiredService<ServerControl>().StartAsync(_actor, server.Id);
+
+        // The forecast on show was out of date, such as after the limits changed in another tab.
+        if (begun.Error is { Code: CapacityErrors.ExceededCode } exceeded && _isOwner)
+        {
+            await ForecastAsync();
+            await ConfirmStartAnywayAsync(server, exceeded.Message);
+            return;
+        }
+
+        _error = begun.Error?.Message;
+    }
+
+    private Task StartAnywayAsync(ServerSummary server)
+    {
+        var free = _forecast?.Free ?? MemorySize.Zero;
+        return ConfirmStartAnywayAsync(server, CapacityErrors.Exceeded(server.Name, server.MemoryToPlanFor, free).Message);
+    }
+
+    private async Task ConfirmStartAnywayAsync(ServerSummary server, string reason)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Start {server.Name} anyway?",
+            $"{reason} Started anyway, the host may run short of RAM, and games may slow down or stop.",
+            yesText: "Start anyway",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            await ControlAsync(control => control.StartBeyondCapacityAsync(_actor, server.Id));
+        }
+    }
 
     private async Task StopAsync(ServerSummary server)
     {
@@ -262,8 +396,14 @@ else
         await LoadAsync();
     }
 
-    // Raised on the monitor's thread; rendering belongs on the page's.
-    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+    // Raised on the monitor's thread; rendering belongs on the page's. The states are shown
+    // at once, the forecast once Docker has answered.
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        StateHasChanged();
+        await ForecastAsync();
+        StateHasChanged();
+    });
 
     private static string Describe(ServerState state) => state switch
     {

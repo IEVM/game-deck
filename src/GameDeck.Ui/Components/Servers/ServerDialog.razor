@@ -1,0 +1,88 @@
+@* Asks for a server's name and the RAM to plan for it, for adding a server and for
+   editing one. It stays open until both are accepted, showing why they were not, so
+   nothing typed is lost. *@
+
+<MudDialog>
+    <DialogContent>
+        <form id="@_formId" @onsubmit="SaveAsync">
+            @if (Explanation is not null)
+            {
+                <MudText Class="gd-muted mb-4">@Explanation</MudText>
+            }
+            <MudTextField @bind-Value="_name" Label="Name" Variant="Variant.Outlined" Immediate="true" AutoFocus="true"
+                          MaxLength="Server.MaxNameLength" data-field="name" />
+            <MudNumericField T="decimal?" @bind-Value="_plannedGibibytes" Label="RAM to plan for" Variant="Variant.Outlined" Immediate="true"
+                             Step="MemoryInput.Step" Min="MemoryInput.Step" Max="MemoryInput.MostGibibytes"
+                             Adornment="Adornment.End" AdornmentText="GiB" Class="mt-4" data-field="plan"
+                             HelperText="@($"What the game needs at most. Leave it empty for the default, {Server.DefaultPlannedMemory}.")"
+                             Error="MemoryInput.Problem(_plannedGibibytes) is not null" ErrorText="@MemoryInput.Problem(_plannedGibibytes)" />
+            @if (_error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
+            }
+        </form>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton ButtonType="ButtonType.Submit" form="@_formId" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="string.IsNullOrWhiteSpace(_name) || MemoryInput.Problem(_plannedGibibytes) is not null || _busy">@SaveText</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly string _formId = $"server-{Guid.NewGuid():N}";
+    private string _name = "";
+    private decimal? _plannedGibibytes;
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>The name to start from.</summary>
+    [Parameter]
+    public string Name { get; set; } = "";
+
+    /// <summary>The RAM to start from; null for the default.</summary>
+    [Parameter]
+    public MemorySize? PlannedMemory { get; set; }
+
+    [Parameter]
+    public string? Explanation { get; set; }
+
+    [Parameter]
+    public string SaveText { get; set; } = "Save";
+
+    /// <summary>Saves the name and the RAM, null for the default; the dialog closes once this succeeds.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, MemorySize?, Task<Result>> Save { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        _name = Name;
+        _plannedGibibytes = MemoryInput.ToField(PlannedMemory);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (MemoryInput.Problem(_plannedGibibytes) is not null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var saved = await Save(_name, MemoryInput.FromField(_plannedGibibytes));
+            _error = saved.Error?.Message;
+            if (saved.Succeeded)
+            {
+                Dialog.Close();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

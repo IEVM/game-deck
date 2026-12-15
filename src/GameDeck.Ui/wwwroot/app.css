@@ -388,3 +388,58 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+/* RAM capacity: a bar of what the host's RAM is planned for, with a legend in words. */
+
+.gd-capacity-bar {
+    display: flex;
+    gap: 2px;
+    height: 12px;
+    overflow: hidden;
+    border-radius: 6px;
+    background: var(--mud-palette-lines-default);
+}
+
+.gd-capacity-bar > span {
+    flex: none;
+}
+
+.gd-capacity-baseline {
+    background: var(--mud-palette-text-disabled);
+}
+
+.gd-capacity-reserve {
+    background: var(--mud-palette-info);
+}
+
+.gd-capacity-server {
+    background: var(--mud-palette-primary);
+}
+
+.gd-capacity-free {
+    background: var(--mud-palette-lines-default);
+}
+
+.gd-capacity-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 20px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--mud-palette-text-secondary);
+}
+
+.gd-capacity-legend strong {
+    margin-left: 4px;
+    color: var(--mud-palette-text-primary);
+    font-weight: 600;
+}
+
+.gd-capacity-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 2px;
+}
