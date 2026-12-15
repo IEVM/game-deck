@@ -292,7 +292,10 @@ Delivered as three pull requests:
    6. adopting, renaming and removing servers on the page;
    7. start, stop and restart in the background, one at a time per server;
    8. logs.
-3. **Permissions and capacity.** Start, Stop/Restart, Logs, Files and Configure per user per server, checked in Core; the capacity rules moved forward from step 3 (RAM forecast from each server's "plan for" value plus a reserve, exclusive groups), which friends cannot override and the owner can.
+3. **Permissions and capacity.** Start, Stop/Restart, Logs, Files and Configure per user per server, checked in Core; the capacity rules moved forward from step 3 (RAM forecast from each server's "plan for" value plus a reserve, exclusive groups), which friends cannot override and the owner can. In three pull requests, each opened once the one before is merged:
+   1. permissions: Start, Stop/Restart and Logs per friend per server, set by the owner on the Users page. Files and Configure come with their features in step 4. A new friend gets Start on the servers that exist when the account is made; servers added later start with no grants;
+   2. RAM capacity: a "plan for" value per server, and a baseline for the host and other services plus a safety reserve that the owner sets (step 3 replaces the baseline with a measurement); starting is refused when the forecast exceeds the host's RAM, unless the owner overrides it;
+   3. exclusive groups: servers of which only one may run at a time.
 
 Done when: a friend's account can start any server that fits, and restart exactly the servers it is allowed to, and nothing else, proven by tests.
 
