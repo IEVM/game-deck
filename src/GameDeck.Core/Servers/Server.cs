@@ -11,6 +11,8 @@ public sealed class Server
 
     public const int MaxContainerNameLength = 255;
 
+    public const int MaxExclusiveGroupLength = 64;
+
     /// <summary>What a server counts as in the RAM forecast until the owner plans for it.</summary>
     public static readonly MemorySize DefaultPlannedMemory = MemorySize.FromGibibytes(4);
 
@@ -38,7 +40,15 @@ public sealed class Server
     /// <summary>What the server counts as in the RAM forecast.</summary>
     public MemorySize MemoryToPlanFor => PlannedMemory ?? DefaultPlannedMemory;
 
+    /// <summary>
+    /// A group, such as "Survival", of which only one server runs at a time. Servers share
+    /// it when their groups are the same, ignoring case. Null for none.
+    /// </summary>
+    public string? ExclusiveGroup { get; private set; }
+
     public void Rename(string name) => Name = name;
 
     public void PlanFor(MemorySize? memory) => PlannedMemory = memory;
+
+    public void JoinExclusiveGroup(string? group) => ExclusiveGroup = group;
 }

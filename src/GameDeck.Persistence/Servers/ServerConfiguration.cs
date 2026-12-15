@@ -20,5 +20,7 @@ internal sealed class ServerConfiguration : IEntityTypeConfiguration<Server>
         // Docker's names are case-sensitive, so these are compared exactly.
         builder.Property(server => server.ContainerName).HasMaxLength(Server.MaxContainerNameLength);
         builder.HasIndex(server => server.ContainerName).IsUnique();
+
+        builder.Property(server => server.ExclusiveGroup).HasMaxLength(Server.MaxExclusiveGroupLength);
     }
 }

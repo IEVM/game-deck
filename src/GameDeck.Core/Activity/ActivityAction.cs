@@ -27,4 +27,5 @@ public enum ActivityAction
     PermissionsChanged,
     CapacityLimitsChanged,
     ServerMemoryPlanned,
+    ServerGroupChanged,
 }

@@ -93,9 +93,43 @@ public sealed partial class ServerCapacity(
     }
 
     /// <summary>
+    /// Puts the server in an exclusive group, such as "Survival", or, with null or blank,
+    /// in none. For the owner only.
+    /// </summary>
+    public async Task<Result> SetExclusiveGroupAsync(Actor actor, ServerId id, string? group, CancellationToken cancellationToken = default)
+    {
+        if (await users.FindActiveAsync(actor) is not { IsOwner: true } owner)
+        {
+            return ServerErrors.OwnerOnly;
+        }
+
+        var trimmed = string.IsNullOrWhiteSpace(group) ? null : group.Trim();
+        if (trimmed is { Length: > Server.MaxExclusiveGroupLength } || (trimmed?.Any(char.IsControl) ?? false))
+        {
+            return CapacityErrors.InvalidGroup;
+        }
+
+        if (await servers.FindAsync(id, cancellationToken) is not { } server)
+        {
+            return ServerErrors.NotFound;
+        }
+
+        if (server.ExclusiveGroup == trimmed)
+        {
+            return Result.Success();
+        }
+
+        server.JoinExclusiveGroup(trimmed);
+        await servers.UpdateAsync(server, cancellationToken);
+        await RecordAsync(ActivityAction.ServerGroupChanged, owner, server.Name, trimmed ?? "none", cancellationToken);
+        return Result.Success();
+    }
+
+    /// <summary>
     /// Whether the server may start. <see cref="ServerOperations"/> asks one start at a
-    /// time, with the servers <paramref name="starting"/> meanwhile. Returns a note for the
-    /// start's entry in the activity log when the owner starts it beyond the forecast.
+    /// time, with the servers <paramref name="starting"/> meanwhile. It may not while another
+    /// server of its exclusive group runs, nor if it does not fit in the RAM. Returns a note
+    /// for the start's entry in the activity log when the owner starts it anyway.
     /// </summary>
     internal async Task<Result<string?>> AdmitAsync(
         Server server,
@@ -111,15 +145,33 @@ public sealed partial class ServerCapacity(
 
         // Already counted, so starting it takes nothing more, such as restarting it.
         var current = forecast.Value;
-        var needed = server.MemoryToPlanFor;
-        if (current.Counts(server.Id) || current.Fits(needed))
+        if (current.Counts(server.Id))
         {
             return Result.Success<string?>(null);
         }
 
-        return beyondCapacity
-            ? $"beyond the planned RAM: it needs {needed}, {current.Free} was free"
-            : CapacityErrors.Exceeded(server.Name, needed, current.Free);
+        var rival = current.RivalOf(ServerSummary.Of(server));
+        var needed = server.MemoryToPlanFor;
+        var fits = current.Fits(needed);
+        if (rival is null && fits)
+        {
+            return Result.Success<string?>(null);
+        }
+
+        // The group first: stopping its other server may also free the RAM.
+        if (!beyondCapacity)
+        {
+            return rival is not null
+                ? CapacityErrors.GroupTaken(server.Name, server.ExclusiveGroup!, rival.Name)
+                : CapacityErrors.Exceeded(server.Name, needed, current.Free);
+        }
+
+        string?[] notes =
+        [
+            rival is null ? null : $"alongside {rival.Name} of the exclusive group {server.ExclusiveGroup}",
+            fits ? null : $"beyond the planned RAM: it needs {needed}, {current.Free} was free",
+        ];
+        return string.Join("; ", notes.OfType<string>());
     }
 
     private async Task<Result<CapacityForecast>> ForecastAsync(IReadOnlySet<ServerId> starting, CancellationToken cancellationToken)
