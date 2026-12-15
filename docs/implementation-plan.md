@@ -303,11 +303,14 @@ Done when: a friend's account can start any server that fits, and restart exactl
 
 ### Step 2: Delivery and self-update
 
-- Release image, signed attestation, published to GitHub's container registry from `main`.
-- Install script, published with each release: `curl -fsSL <release URL>/install.sh | sh`, or download, read and run it. It checks for Docker and Compose, asks for an install folder, writes `compose.yaml` and the Caddy configuration, generates secrets, and starts the panel, which then asks for the owner account in the browser. It installs the release it was published with, a checksum is published next to it, and running it again repairs an installation without touching its data. CI runs ShellCheck on it and a full install on a clean runner.
-- Deployment guide for doing the same by hand: Docker Compose, Caddy with the Tailscale certificate, sharing the machine with another Tailscale user, and preparing the second SSD (format, mount) for backups.
-- Self-update with signature check, health check and rollback; button and schedule.
-- ZAP and Trivy scans in CI.
+Every push to `main` that passes CI is a release: a GitHub release named by the date and the number of the release that day, such as `2026.12.16.1`, with the image tagged the same and `latest`. The image is .NET's chiseled image: no shell, no package manager, a user that is not root. The panel never mounts Docker's socket; it talks to a socket proxy that allows only what the panel uses. In six parts, each opened once the one before is merged:
+
+1. the release image: a multi-stage Dockerfile on digests that Dependabot keeps current, a `/health` endpoint that checks the database, and a CI job that builds the image and runs it read-only as its own user until it reports healthy;
+2. publishing: the image pushed to GitHub's container registry from `main`, with a signed build attestation, a Trivy scan, and the GitHub release;
+3. running it: `compose.yaml` with the socket proxy and Caddy with the Tailscale certificate, and a deployment guide for doing it by hand: Docker Compose, Caddy, sharing the machine with another Tailscale user, and preparing the second SSD (format, mount) for backups. The homelab is deployed by hand once, following the guide;
+4. the install script, published with each release: `curl -fsSL <release URL>/install.sh | sh`, or download, read and run it. It checks for Docker and Compose, asks for an install folder, writes `compose.yaml` and the Caddy configuration, generates secrets, and starts the panel, which then asks for the owner account in the browser. It installs the release it was published with, a checksum is published next to it, and running it again repairs an installation without touching its data. CI runs ShellCheck on it and a full install on a clean runner;
+5. self-update: the attestation of the new image is checked, the container swapped, its health checked, and the old one put back if it fails; a button and a schedule. Probably two or three pull requests;
+6. a ZAP scan in CI.
 
 Done when: merging to `main` ends with the homelab running the new version without anyone logging in to the host.
 
