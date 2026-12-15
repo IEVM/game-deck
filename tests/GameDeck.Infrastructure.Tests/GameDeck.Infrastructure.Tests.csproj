@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs against the real Docker daemon, with throwaway containers only. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GameDeck.Infrastructure\GameDeck.Infrastructure.csproj" />
+    <ProjectReference Include="..\GameDeck.Testing\GameDeck.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

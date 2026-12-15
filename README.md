@@ -23,6 +23,8 @@ dotnet watch --project src/GameDeck.Playground    # the playground on http://loc
 dotnet ef migrations add <Name> --project src/GameDeck.Persistence --output-dir Migrations   # after changing the database model
 ```
 
+The tests need a running Docker: `GameDeck.Infrastructure.Tests` checks the Docker adapter against the real daemon. They only touch containers they create (named `gamedeck-test-…`, labelled `gamedeck.test`) and remove them afterwards.
+
 The playground runs the real interface against simulated servers and a database in memory, so it is safe to try anything there, and a restart resets it. It signs you in as a sample owner; the switch in its banner changes to a sample friend or to signed out, to try the sign-in page (the sample passwords are shown there).
 
 The production host, `src/GameDeck.Web`, is started the same way on port 5080. It keeps its database in `src/GameDeck.Web/data/`. On the first start it writes a setup code to its log; open the panel and enter it to create the owner account.
