@@ -11,10 +11,11 @@ namespace GameDeck.Playground.Servers;
 
 /// <summary>
 /// The containers the playground's host starts with, some with a few lines of log, and the
-/// servers the owner has made of them: one running, one stopped, one slow to stop, one
+/// servers the owner has made of them: two running, two stopped, one slow to stop, one
 /// whose container is gone, and a container that is not a server. The sample friend may do
 /// a little more with some servers than with others. The host has 32 GiB, and with
-/// Minecraft and Enshrouded running, Valheim does not fit.
+/// Minecraft and Enshrouded running, Palworld does not fit; Valheim would, but shares the
+/// exclusive group Survival with Enshrouded.
 /// </summary>
 internal static class SampleServers
 {
@@ -28,6 +29,7 @@ internal static class SampleServers
             ComposeConfigFiles = "/srv/minecraft/compose.yaml",
         });
         containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));
+        containers.Add(new SimulatedContainer("palworld", "thijsvanloef/palworld-server-docker"));
         containers.Add(new SimulatedContainer("enshrouded", "sknnr/enshrouded-dedicated-server")
         {
             State = ContainerState.Running,
@@ -59,12 +61,13 @@ internal static class SampleServers
         var capacity = scope.ServiceProvider.GetRequiredService<ServerCapacity>();
         var asOwner = Actor.ForUser(owner.UserId);
 
-        foreach (var (name, containerName, friendMay, plannedGibibytes) in new (string, string, ServerPermissions, int?)[]
+        foreach (var (name, containerName, friendMay, plannedGibibytes, group) in new (string, string, ServerPermissions, int?, string?)[]
         {
-            ("Minecraft", "minecraft", ServerPermissions.Start | ServerPermissions.Logs, 6),
-            ("Valheim", "valheim", ServerPermissions.Start, 8),
-            ("Enshrouded", "enshrouded", ServerPermissions.All, 16),
-            ("Terraria", "terraria", ServerPermissions.None, null),
+            ("Minecraft", "minecraft", ServerPermissions.Start | ServerPermissions.Logs, 6, null),
+            ("Valheim", "valheim", ServerPermissions.Start, 4, "Survival"),
+            ("Enshrouded", "enshrouded", ServerPermissions.All, 16, "Survival"),
+            ("Palworld", "palworld", ServerPermissions.Start, 12, null),
+            ("Terraria", "terraria", ServerPermissions.None, null, null),
         })
         {
             var adopted = await servers.AdoptAsync(asOwner, name, containerName);
@@ -83,6 +86,12 @@ internal static class SampleServers
             if (!planned.Succeeded)
             {
                 throw new InvalidOperationException($"Could not plan the RAM of {name}: {planned.Error.Message}");
+            }
+
+            var grouped = await capacity.SetExclusiveGroupAsync(asOwner, adopted.Value.Id, group);
+            if (!grouped.Succeeded)
+            {
+                throw new InvalidOperationException($"Could not put {name} in its exclusive group: {grouped.Error.Message}");
             }
         }
     }
