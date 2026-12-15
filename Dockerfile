@@ -17,12 +17,24 @@ COPY src/GameDeck.Web/GameDeck.Web.csproj src/GameDeck.Web/packages.lock.json sr
 RUN dotnet restore src/GameDeck.Web/GameDeck.Web.csproj --locked-mode
 
 COPY src/ src/
+
+# The release, such as 2026.12.16.1, which the release job passes in. Declared after the
+# restore, so a new release does not download the packages again. Not named VERSION: a
+# build argument is an environment variable to RUN, which MSBuild would take as $(Version).
+ARG GAMEDECK_VERSION=development
 RUN dotnet publish src/GameDeck.Web/GameDeck.Web.csproj --configuration Release --no-restore --output /app \
+        -p:GameDeckVersion="$GAMEDECK_VERSION" \
     && mkdir /data
 
 # Chiseled: no shell and no package manager, and it runs as a user without rights. The
 # "extra" variant brings time zones and culture data, for schedules in local time.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra@sha256:62902a8f21a98ade71a906ba685357939da9c385528ca7b36a3708f04e676e7f
+
+# Links the image on GitHub's registry to the repository it is built from.
+LABEL org.opencontainers.image.source="https://github.com/IEVM/game-deck" \
+      org.opencontainers.image.description="GameDeck: a panel for the game servers on a homelab" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
+
 WORKDIR /app
 COPY --from=build /app ./
 
