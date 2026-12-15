@@ -9,9 +9,9 @@ using Microsoft.AspNetCore.Identity;
 namespace GameDeck.Playground.Servers;
 
 /// <summary>
-/// The containers the playground's host starts with, and the servers the owner has made
-/// of them: one running, one stopped, one slow to stop, one whose container is gone, and a
-/// container that is not a server.
+/// The containers the playground's host starts with, some with a few lines of log, and the
+/// servers the owner has made of them: one running, one stopped, one slow to stop, one
+/// whose container is gone, and a container that is not a server.
 /// </summary>
 internal static class SampleServers
 {
@@ -31,6 +31,19 @@ internal static class SampleServers
             StopDuration = TimeSpan.FromSeconds(20),
         });
         containers.Add(new SimulatedContainer("jellyfin", "jellyfin/jellyfin") { State = ContainerState.Running });
+
+        foreach (var line in (string[])[
+            "[Server thread/INFO]: Starting minecraft server version 1.21.4",
+            "[Server thread/INFO]: Preparing level \"world\"",
+            "[Server thread/INFO]: Preparing spawn area: 100%",
+            "[Server thread/INFO]: Done (4.215s)! For help, type \"help\"",
+            "[Server thread/INFO]: anna joined the game",
+        ])
+        {
+            containers.WriteLog("minecraft", line);
+        }
+
+        containers.WriteLog("enshrouded", "[Session] Server is ready, waiting for players");
 
         await using var scope = services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
