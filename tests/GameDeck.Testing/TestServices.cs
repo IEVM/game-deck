@@ -36,7 +36,8 @@ public sealed class TestServices : IAsyncDisposable
     /// <summary>The simulated containers on the host, empty at the start.</summary>
     public SimulatedContainerRuntime Containers => _provider.GetRequiredService<SimulatedContainerRuntime>();
 
-    public static async Task<TestServices> StartAsync()
+    /// <param name="configure">Changes to the services after they are added, such as a runtime that wraps the simulated one.</param>
+    public static async Task<TestServices> StartAsync(Action<IServiceCollection>? configure = null)
     {
         var database = new InMemoryDatabase();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero));
@@ -47,6 +48,7 @@ public sealed class TestServices : IAsyncDisposable
         services.AddCore();
         services.AddPersistence(database.ConnectionString);
         services.AddSimulation();
+        configure?.Invoke(services);
 
         var provider = services.BuildServiceProvider(new ServiceProviderOptions
         {

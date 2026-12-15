@@ -15,9 +15,10 @@ public sealed partial class ServerOperations(
     IContainerRuntime runtime,
     IActivityLog activity,
     TimeProvider time,
-    ILogger<ServerOperations> logger)
+    ILogger<ServerOperations> logger) : IDisposable
 {
     private readonly Lock _lock = new();
+    private readonly SemaphoreSlim _admitting = new(1, 1);
 
     // Replaced whole, never changed, so readers always see one consistent state.
     private volatile ImmutableDictionary<ServerId, ServerOperationStatus> _statuses =
@@ -32,8 +33,40 @@ public sealed partial class ServerOperations(
     /// </summary>
     public ServerOperationStatus? Find(ServerId id) => _statuses.GetValueOrDefault(id);
 
+    /// <summary>
+    /// Begins a start or restart once <paramref name="admit"/> lets it. Admissions are made
+    /// one at a time, each told which servers are <see cref="Starting"/>, so two starts
+    /// cannot both take the last free RAM. The note <paramref name="admit"/> returns goes
+    /// into the activity log with the operation.
+    /// </summary>
+    internal async Task<Result> BeginAsync(
+        Server server,
+        ServerOperation operation,
+        User requestedBy,
+        Func<IReadOnlySet<ServerId>, Task<Result<string?>>> admit,
+        CancellationToken cancellationToken)
+    {
+        await _admitting.WaitAsync(cancellationToken);
+        try
+        {
+            var admitted = await admit(Starting());
+            return admitted.Succeeded ? Begin(server, operation, requestedBy, admitted.Value) : admitted.Error;
+        }
+        finally
+        {
+            _admitting.Release();
+        }
+    }
+
+    /// <summary>The servers with a start or restart running.</summary>
+    internal IReadOnlySet<ServerId> Starting() =>
+        _statuses
+            .Where(status => status.Value is { IsRunning: true, Operation: not ServerOperation.Stop })
+            .Select(status => status.Key)
+            .ToHashSet();
+
     /// <summary>Begins the operation unless one is running on the server already.</summary>
-    internal Result Begin(Server server, ServerOperation operation, User requestedBy)
+    internal Result Begin(Server server, ServerOperation operation, User requestedBy, string? note = null)
     {
         var status = new ServerOperationStatus(operation, requestedBy.UserName ?? string.Empty, time.GetUtcNow());
         lock (_lock)
@@ -50,11 +83,13 @@ public sealed partial class ServerOperations(
 
         // Not awaited: it goes on after the request that began it has ended. RunAsync
         // handles every failure itself.
-        _ = RunAsync(server, status, requestedBy);
+        _ = RunAsync(server, status, requestedBy, note);
         return Result.Success();
     }
 
-    private async Task RunAsync(Server server, ServerOperationStatus status, User requestedBy)
+    public void Dispose() => _admitting.Dispose();
+
+    private async Task RunAsync(Server server, ServerOperationStatus status, User requestedBy, string? note)
     {
         // Yields first, so the caller gets its answer before any work is done.
         await Task.Yield();
@@ -78,7 +113,7 @@ public sealed partial class ServerOperations(
         }
 
         // Recorded first, so whoever sees the operation end finds it in the activity log.
-        await RecordAsync(server, status.Operation, requestedBy, result.Error);
+        await RecordAsync(server, status.Operation, requestedBy, result.Error, note);
 
         lock (_lock)
         {
@@ -90,7 +125,7 @@ public sealed partial class ServerOperations(
         RaiseChanged();
     }
 
-    private async Task RecordAsync(Server server, ServerOperation operation, User requestedBy, Error? failure)
+    private async Task RecordAsync(Server server, ServerOperation operation, User requestedBy, Error? failure, string? note)
     {
         var action = (operation, failure) switch
         {
@@ -105,7 +140,7 @@ public sealed partial class ServerOperations(
         try
         {
             await activity.RecordAsync(
-                new ActivityEntry(time.GetUtcNow(), action, requestedBy.UserId, requestedBy.UserName, server.Name, failure?.Message),
+                new ActivityEntry(time.GetUtcNow(), action, requestedBy.UserId, requestedBy.UserName, server.Name, failure?.Message ?? note),
                 CancellationToken.None);
         }
         catch (Exception exception)

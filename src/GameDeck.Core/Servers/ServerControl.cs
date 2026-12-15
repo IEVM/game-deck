@@ -1,4 +1,5 @@
 using GameDeck.Core.Accounts;
+using GameDeck.Core.Capacity;
 using Microsoft.AspNetCore.Identity;
 
 namespace GameDeck.Core.Servers;
@@ -6,25 +7,49 @@ namespace GameDeck.Core.Servers;
 /// <summary>
 /// Starts, stops and restarts servers. Each call returns once the operation has begun;
 /// <see cref="ServerOperations"/> runs it and tells how it went. Starting needs the Start
-/// permission on the server, stopping and restarting the Stop/Restart permission.
+/// permission on the server, stopping and restarting the Stop/Restart permission. Starting
+/// and restarting also need the RAM the server is planned for, as <see cref="ServerCapacity"/>
+/// forecasts it.
 /// </summary>
-public sealed class ServerControl(UserManager<User> users, IServerStore servers, ServerAccess access, ServerOperations operations)
+public sealed class ServerControl(
+    UserManager<User> users,
+    IServerStore servers,
+    ServerAccess access,
+    ServerCapacity capacity,
+    ServerOperations operations)
 {
     public Task<Result> StartAsync(Actor actor, ServerId id, CancellationToken cancellationToken = default) =>
-        BeginAsync(actor, id, ServerOperation.Start, cancellationToken);
+        BeginAsync(actor, id, ServerOperation.Start, beyondCapacity: false, cancellationToken);
+
+    /// <summary>
+    /// Starts the server even though the RAM it is planned for is not free. For the owner
+    /// only, once they have confirmed it; the activity log notes it.
+    /// </summary>
+    public Task<Result> StartBeyondCapacityAsync(Actor actor, ServerId id, CancellationToken cancellationToken = default) =>
+        BeginAsync(actor, id, ServerOperation.Start, beyondCapacity: true, cancellationToken);
 
     /// <summary>Stops the server, letting the game save and shut down as long as its container allows.</summary>
     public Task<Result> StopAsync(Actor actor, ServerId id, CancellationToken cancellationToken = default) =>
-        BeginAsync(actor, id, ServerOperation.Stop, cancellationToken);
+        BeginAsync(actor, id, ServerOperation.Stop, beyondCapacity: false, cancellationToken);
 
     public Task<Result> RestartAsync(Actor actor, ServerId id, CancellationToken cancellationToken = default) =>
-        BeginAsync(actor, id, ServerOperation.Restart, cancellationToken);
+        BeginAsync(actor, id, ServerOperation.Restart, beyondCapacity: false, cancellationToken);
 
-    private async Task<Result> BeginAsync(Actor actor, ServerId id, ServerOperation operation, CancellationToken cancellationToken)
+    private async Task<Result> BeginAsync(
+        Actor actor,
+        ServerId id,
+        ServerOperation operation,
+        bool beyondCapacity,
+        CancellationToken cancellationToken)
     {
         if (await users.FindActiveAsync(actor) is not { } user)
         {
             return ServerErrors.NotSignedIn;
+        }
+
+        if (beyondCapacity && !user.IsOwner)
+        {
+            return ServerErrors.OwnerOnly;
         }
 
         if (await servers.FindAsync(id, cancellationToken) is not { } server)
@@ -38,6 +63,14 @@ public sealed class ServerControl(UserManager<User> users, IServerStore servers,
             return ServerErrors.NotAllowed(server.Name, needed);
         }
 
-        return operations.Begin(server, operation, user);
+        // Stopping frees RAM, so only starts and restarts are admitted.
+        return operation == ServerOperation.Stop
+            ? operations.Begin(server, operation, user)
+            : await operations.BeginAsync(
+                server,
+                operation,
+                user,
+                starting => capacity.AdmitAsync(server, beyondCapacity, starting, cancellationToken),
+                cancellationToken);
     }
 }

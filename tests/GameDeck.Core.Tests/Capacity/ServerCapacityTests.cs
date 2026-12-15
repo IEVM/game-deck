@@ -1,25 +1,194 @@
 using GameDeck.Core.Activity;
 using GameDeck.Core.Capacity;
+using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
+using GameDeck.Simulation.Containers;
 using GameDeck.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GameDeck.Core.Tests.Capacity;
 
+/// <summary>
+/// On a host with 16 GiB, of which the default limits keep 6 GiB back, so 10 GiB are left
+/// for servers.
+/// </summary>
 public sealed class ServerCapacityTests : IAsyncLifetime
 {
     private TestServices _services = null!;
+    private GatedContainerRuntime _runtime = null!;
     private Actor _owner = null!;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
-        _services = await TestServices.StartAsync();
+        _services = await TestServices.StartAsync(services =>
+        {
+            services.AddSingleton<GatedContainerRuntime>();
+            services.AddSingleton<IContainerRuntime>(provider => provider.GetRequiredService<GatedContainerRuntime>());
+        });
+        _services.Containers.HostMemory = MemorySize.FromGibibytes(16);
+        _runtime = _services.Provider.GetRequiredService<GatedContainerRuntime>();
         _owner = await _services.CreateOwnerAsync();
     }
 
     public async ValueTask DisposeAsync() => await _services.DisposeAsync();
+
+    [Fact]
+    public async Task Running_paused_and_restarting_servers_count_at_what_they_are_planned_for()
+    {
+        await AdoptAsync("Minecraft", ContainerState.Running, plan: 3);
+        await AdoptAsync("Valheim", ContainerState.Paused);
+        await AdoptAsync("Enshrouded", ContainerState.Restarting, plan: 2);
+        await AdoptAsync("Terraria", ContainerState.Exited, plan: 1);
+        await AdoptAsync("Palworld");
+        _services.Containers.Add(new SimulatedContainer("jellyfin", "jellyfin/jellyfin") { State = ContainerState.Running });
+
+        var forecast = (await WithAsync(capacity => capacity.ForecastAsync(_owner, Cancellation))).Value;
+
+        forecast.HostMemory.ShouldBe(Gib(16));
+        forecast.Limits.ShouldBe(CapacityLimits.Default);
+        forecast.ForServers.ShouldBe(Gib(10));
+        forecast.Servers.Select(server => server.Name).ShouldBe(["Enshrouded", "Minecraft", "Valheim"]);
+
+        // Valheim has no plan yet, so it counts as the default.
+        forecast.Planned.ShouldBe(Gib(9));
+        forecast.Free.ShouldBe(Gib(1));
+    }
+
+    [Fact]
+    public async Task A_friend_starts_what_fits_and_is_refused_what_does_not()
+    {
+        await AdoptAsync("Minecraft", ContainerState.Running, plan: 6);
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited, plan: 4);
+        var enshrouded = await AdoptAsync("Enshrouded", ContainerState.Exited, plan: 1);
+        var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
+
+        // Takes exactly what is left.
+        (await ControlAsync(control => control.StartAsync(friend, valheim.Id, Cancellation))).Succeeded.ShouldBeTrue();
+        await FinishedAsync(valheim);
+
+        var refused = await ControlAsync(control => control.StartAsync(friend, enshrouded.Id, Cancellation));
+
+        refused.Error.ShouldBe(CapacityErrors.Exceeded("Enshrouded", Gib(1), MemorySize.Zero));
+        refused.Error!.Message.ShouldBe("Enshrouded is planned to use 1 GiB of RAM, but none is free. Stop another server first.");
+        Operations.Find(enshrouded.Id).ShouldBeNull();
+        (await StateOfAsync("enshrouded")).ShouldBe(ContainerState.Exited);
+    }
+
+    [Fact]
+    public async Task The_owner_is_refused_too_but_may_start_beyond_the_forecast_and_it_is_logged()
+    {
+        await AdoptAsync("Minecraft", ContainerState.Running, plan: 8);
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited, plan: 4);
+
+        var refused = await ControlAsync(control => control.StartAsync(_owner, valheim.Id, Cancellation));
+        var started = await ControlAsync(control => control.StartBeyondCapacityAsync(_owner, valheim.Id, Cancellation));
+
+        refused.Error.ShouldBe(CapacityErrors.Exceeded("Valheim", Gib(4), Gib(2)));
+        refused.Error!.Message.ShouldBe("Valheim is planned to use 4 GiB of RAM, but only 2 GiB is free. Stop another server first.");
+        started.Succeeded.ShouldBeTrue();
+        await FinishedAsync(valheim);
+        var logged = await LatestActivityAsync();
+        logged.Action.ShouldBe(ActivityAction.ServerStarted);
+        logged.Details.ShouldBe("beyond the planned RAM: it needs 4 GiB, 2 GiB was free");
+
+        (await WithAsync(capacity => capacity.ForecastAsync(_owner, Cancellation))).Value.Free.ShouldBe(Gib(-2));
+    }
+
+    [Fact]
+    public async Task A_start_that_fits_is_not_noted_even_beyond_the_forecast()
+    {
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited);
+
+        (await ControlAsync(control => control.StartBeyondCapacityAsync(_owner, valheim.Id, Cancellation))).Succeeded.ShouldBeTrue();
+
+        await FinishedAsync(valheim);
+        (await LatestActivityAsync()).Details.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Only_the_owner_starts_beyond_the_forecast()
+    {
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited);
+        var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
+
+        var started = await ControlAsync(control => control.StartBeyondCapacityAsync(friend, valheim.Id, Cancellation));
+
+        started.Error.ShouldBe(ServerErrors.OwnerOnly);
+        Operations.Find(valheim.Id).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_running_server_restarts_however_full_the_host_is_but_a_stopped_one_counts_as_a_start()
+    {
+        var minecraft = await AdoptAsync("Minecraft", ContainerState.Running, plan: 12);
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited);
+
+        (await ControlAsync(control => control.RestartAsync(_owner, minecraft.Id, Cancellation))).Succeeded.ShouldBeTrue();
+        await FinishedAsync(minecraft);
+
+        var restarted = await ControlAsync(control => control.RestartAsync(_owner, valheim.Id, Cancellation));
+        restarted.Error.ShouldBe(CapacityErrors.Exceeded("Valheim", Server.DefaultPlannedMemory, Gib(-2)));
+    }
+
+    [Fact]
+    public async Task Stopping_needs_no_free_RAM()
+    {
+        var minecraft = await AdoptAsync("Minecraft", ContainerState.Running, plan: 12);
+        _runtime.Listing.Close();
+
+        // Docker is not asked for the forecast, which the closed gate would hold.
+        var stopped = await ControlAsync(control => control.StopAsync(_owner, minecraft.Id, Cancellation)).WaitAsync(Eventually.Patience, Cancellation);
+
+        stopped.Succeeded.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_start_still_in_progress_counts()
+    {
+        var minecraft = await AdoptAsync("Minecraft", ContainerState.Exited, plan: 6);
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited, plan: 6);
+        _runtime.Starting.Close();
+
+        (await ControlAsync(control => control.StartAsync(_owner, minecraft.Id, Cancellation))).Succeeded.ShouldBeTrue();
+        await Eventually.TrueAsync(() => _runtime.Starting.Waiting == 1);
+
+        // Docker has not started it yet, but the forecast counts it.
+        (await StateOfAsync("minecraft")).ShouldBe(ContainerState.Exited);
+        var refused = await ControlAsync(control => control.StartAsync(_owner, valheim.Id, Cancellation));
+        refused.Error.ShouldBe(CapacityErrors.Exceeded("Valheim", Gib(6), Gib(4)));
+
+        _runtime.Starting.Open();
+        await FinishedAsync(minecraft);
+    }
+
+    [Fact]
+    public async Task Two_starts_at_once_cannot_both_take_the_last_free_RAM()
+    {
+        var minecraft = await AdoptAsync("Minecraft", ContainerState.Exited, plan: 6);
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited, plan: 6);
+        _runtime.Listing.Close();
+
+        var first = ControlAsync(control => control.StartAsync(_owner, minecraft.Id, Cancellation));
+        await Eventually.TrueAsync(() => _runtime.Listing.Waiting == 1);
+        var second = ControlAsync(control => control.StartAsync(_owner, valheim.Id, Cancellation));
+        _runtime.Listing.Open();
+
+        (await first).Succeeded.ShouldBeTrue();
+        (await second).Error.ShouldBe(CapacityErrors.Exceeded("Valheim", Gib(6), Gib(4)));
+    }
+
+    [Fact]
+    public async Task Without_Docker_nothing_starts_and_the_forecast_says_why()
+    {
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited);
+        _services.Containers.BreakConnection();
+
+        (await ControlAsync(control => control.StartAsync(_owner, valheim.Id, Cancellation))).Error.ShouldBe(CapacityErrors.HostUnreachable);
+        (await WithAsync(capacity => capacity.ForecastAsync(_owner, Cancellation))).Error.ShouldBe(CapacityErrors.HostUnreachable);
+        Operations.Find(valheim.Id).ShouldBeNull();
+    }
 
     [Fact]
     public async Task The_owner_sets_the_limits_and_each_change_is_logged()
@@ -99,13 +268,40 @@ public sealed class ServerCapacityTests : IAsyncLifetime
         (await PlanForAsync(_owner, ServerId.New(), Gib(6))).Error.ShouldBe(ServerErrors.NotFound);
     }
 
+    [Fact]
+    public async Task Everyone_signed_in_sees_the_forecast_and_nobody_else()
+    {
+        var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
+
+        (await WithAsync(capacity => capacity.ForecastAsync(friend, Cancellation))).Succeeded.ShouldBeTrue();
+        (await WithAsync(capacity => capacity.ForecastAsync(Actor.Anonymous, Cancellation))).Error.ShouldBe(ServerErrors.NotSignedIn);
+    }
+
     private static MemorySize Gib(int gibibytes) => MemorySize.FromGibibytes(gibibytes);
 
-    private async Task<ServerSummary> AdoptAsync(string name)
+    private ServerOperations Operations => _services.Provider.GetRequiredService<ServerOperations>();
+
+    /// <summary>
+    /// Adopts a server, with a container in the given state, or none if null, planned for
+    /// some GiB, or the default if null.
+    /// </summary>
+    private async Task<ServerSummary> AdoptAsync(string name, ContainerState? state = null, int? plan = null)
     {
+        var containerName = name.ToLowerInvariant();
+        if (state is { } existing)
+        {
+            _services.Containers.Add(new SimulatedContainer(containerName, "games/" + containerName) { State = existing });
+        }
+
         await using var scope = _services.CreateScope();
         var servers = scope.ServiceProvider.GetRequiredService<ServerManagement>();
-        return (await servers.AdoptAsync(_owner, name, name.ToLowerInvariant(), Cancellation)).Value;
+        var adopted = (await servers.AdoptAsync(_owner, name, containerName, Cancellation)).Value;
+        if (plan is { } gibibytes)
+        {
+            (await PlanForAsync(_owner, adopted.Id, Gib(gibibytes))).Succeeded.ShouldBeTrue();
+        }
+
+        return adopted;
     }
 
     private Task<Result> PlanForAsync(Actor actor, ServerId id, MemorySize? memory) =>
@@ -117,6 +313,12 @@ public sealed class ServerCapacityTests : IAsyncLifetime
         return await action(scope.ServiceProvider.GetRequiredService<ServerCapacity>());
     }
 
+    private async Task<Result> ControlAsync(Func<ServerControl, Task<Result>> action)
+    {
+        await using var scope = _services.CreateScope();
+        return await action(scope.ServiceProvider.GetRequiredService<ServerControl>());
+    }
+
     private async Task<ServerSummary> ServerAsync(ServerSummary server)
     {
         await using var scope = _services.CreateScope();
@@ -124,9 +326,16 @@ public sealed class ServerCapacityTests : IAsyncLifetime
         return all.Single(found => found.Id == server.Id);
     }
 
+    private Task FinishedAsync(ServerSummary server) => Eventually.TrueAsync(() => Operations.Find(server.Id) is null);
+
+    private async Task<ContainerState> StateOfAsync(string containerName) =>
+        (await _services.Containers.ListAsync(Cancellation)).Single(container => container.Name == containerName).State;
+
     private Task<CapacityLimits?> LimitsAsync() =>
         _services.Provider.GetRequiredService<ICapacityLimitsStore>().FindAsync(Cancellation);
 
     private async Task<IReadOnlyList<ActivityEntry>> ActivityAsync() =>
         await _services.Provider.GetRequiredService<IActivityLog>().ListRecentAsync(50, Cancellation);
+
+    private async Task<ActivityEntry> LatestActivityAsync() => (await ActivityAsync())[0];
 }
