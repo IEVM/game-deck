@@ -63,6 +63,9 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
             new Claim(AccountClaims.Role, user.Role.ToString()));
     }
 
+    /// <summary>Signs out, for the pages rendered next.</summary>
+    protected void SignOut() => _authorization.SetNotAuthorized();
+
     public new async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();

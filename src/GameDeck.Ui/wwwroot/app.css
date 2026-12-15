@@ -107,6 +107,12 @@
     color: var(--mud-palette-text-secondary);
 }
 
+.gd-nav-version {
+    display: block;
+    padding: 16px 24px 8px;
+    color: var(--mud-palette-text-disabled);
+}
+
 /* Page heading */
 
 .gd-heading {
