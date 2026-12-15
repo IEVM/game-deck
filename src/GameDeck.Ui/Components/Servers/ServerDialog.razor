@@ -1,6 +1,6 @@
-@* Asks for a server's name and the RAM to plan for it, for adding a server and for
-   editing one. It stays open until both are accepted, showing why they were not, so
-   nothing typed is lost. *@
+@* Asks for a server's name, the RAM to plan for it and its exclusive group, for adding a
+   server and for editing one. It stays open until all are accepted, showing why they
+   were not, so nothing typed is lost. *@
 
 <MudDialog>
     <DialogContent>
@@ -16,6 +16,15 @@
                              Adornment="Adornment.End" AdornmentText="GiB" Class="mt-4" data-field="plan"
                              HelperText="@($"What the game needs at most. Leave it empty for the default, {Server.DefaultPlannedMemory}.")"
                              Error="MemoryInput.Problem(_plannedGibibytes) is not null" ErrorText="@MemoryInput.Problem(_plannedGibibytes)" />
+            <MudTextField @bind-Value="_group" Label="Exclusive group" Variant="Variant.Outlined" Immediate="true" Class="mt-4"
+                          MaxLength="Server.MaxExclusiveGroupLength" data-field="group" list="@_groupsId"
+                          HelperText="Of the servers in a group, such as Survival, only one runs at a time. Leave it empty for none." />
+            <datalist id="@_groupsId">
+                @foreach (var group in Groups)
+                {
+                    <option value="@group"></option>
+                }
+            </datalist>
             @if (_error is not null)
             {
                 <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
@@ -31,21 +40,23 @@
 
 @code {
     private readonly string _formId = $"server-{Guid.NewGuid():N}";
+    private readonly string _groupsId = $"server-groups-{Guid.NewGuid():N}";
     private string _name = "";
     private decimal? _plannedGibibytes;
+    private string? _group;
     private string? _error;
     private bool _busy;
 
     [CascadingParameter]
     private IMudDialogInstance Dialog { get; set; } = default!;
 
-    /// <summary>The name to start from.</summary>
-    [Parameter]
-    public string Name { get; set; } = "";
+    /// <summary>What to start from.</summary>
+    [Parameter, EditorRequired]
+    public Details Initial { get; set; } = default!;
 
-    /// <summary>The RAM to start from; null for the default.</summary>
+    /// <summary>The exclusive groups there are, to choose from.</summary>
     [Parameter]
-    public MemorySize? PlannedMemory { get; set; }
+    public IReadOnlyList<string> Groups { get; set; } = [];
 
     [Parameter]
     public string? Explanation { get; set; }
@@ -53,14 +64,15 @@
     [Parameter]
     public string SaveText { get; set; } = "Save";
 
-    /// <summary>Saves the name and the RAM, null for the default; the dialog closes once this succeeds.</summary>
+    /// <summary>Saves what was entered; the dialog closes once this succeeds.</summary>
     [Parameter, EditorRequired]
-    public Func<string, MemorySize?, Task<Result>> Save { get; set; } = default!;
+    public Func<Details, Task<Result>> Save { get; set; } = default!;
 
     protected override void OnInitialized()
     {
-        _name = Name;
-        _plannedGibibytes = MemoryInput.ToField(PlannedMemory);
+        _name = Initial.Name;
+        _plannedGibibytes = MemoryInput.ToField(Initial.PlannedMemory);
+        _group = Initial.ExclusiveGroup;
     }
 
     private async Task SaveAsync()
@@ -73,7 +85,7 @@
         _busy = true;
         try
         {
-            var saved = await Save(_name, MemoryInput.FromField(_plannedGibibytes));
+            var saved = await Save(new Details(_name, MemoryInput.FromField(_plannedGibibytes), _group));
             _error = saved.Error?.Message;
             if (saved.Succeeded)
             {
@@ -85,4 +97,7 @@
             _busy = false;
         }
     }
+
+    /// <summary>A server's name, the RAM to plan for it, null for the default, and its exclusive group, if any.</summary>
+    public sealed record Details(string Name, MemorySize? PlannedMemory, string? ExclusiveGroup);
 }
