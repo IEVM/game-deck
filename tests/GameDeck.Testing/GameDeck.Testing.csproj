@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameDeck.Core\GameDeck.Core.csproj" />
     <ProjectReference Include="..\..\src\GameDeck.Persistence\GameDeck.Persistence.csproj" />
+    <ProjectReference Include="..\..\src\GameDeck.Simulation\GameDeck.Simulation.csproj" />
   </ItemGroup>
 
 </Project>
