@@ -25,4 +25,6 @@ public enum ActivityAction
     ServerStopFailed,
     ServerRestartFailed,
     PermissionsChanged,
+    CapacityLimitsChanged,
+    ServerMemoryPlanned,
 }

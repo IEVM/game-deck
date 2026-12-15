@@ -1,5 +1,6 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Capacity;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
 using Microsoft.AspNetCore.Identity;
@@ -34,6 +35,7 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<ServerControl>();
         services.AddScoped<ServerLogs>();
         services.AddScoped<ServerAccess>();
+        services.AddScoped<ServerCapacity>();
         services.AddSingleton<ServerOperations>();
 
         services.AddSingleton<ContainerMonitor>();

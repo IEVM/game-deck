@@ -33,6 +33,8 @@ public static class ActivityText
             ActivityAction.ServerStopFailed => $"Could not stop {entry.SubjectName}",
             ActivityAction.ServerRestartFailed => $"Could not restart {entry.SubjectName}",
             ActivityAction.PermissionsChanged => $"Changed what {entry.SubjectName} may do",
+            ActivityAction.CapacityLimitsChanged => "Changed the RAM kept back from servers",
+            ActivityAction.ServerMemoryPlanned => $"Changed the RAM planned for {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };
 

@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215174048_AddServerPermissions";
+    public override string LastMigrationId => "20261215184700_AddCapacityPlanning";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -161,6 +161,9 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
+                b.Property<long?>("PlannedMemory")
+                    .HasColumnType("INTEGER");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ContainerName")
@@ -170,6 +173,25 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Servers");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Capacity.StoredCapacityLimits", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Baseline")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Reserve")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.ToTable("CapacityLimits", t =>
+                    {
+                        t.HasCheckConstraint("CK_CapacityLimits_OneRow", "Id = 1");
+                    });
             });
 
         modelBuilder.Entity("GameDeck.Persistence.Servers.ServerPermissionGrant", b =>

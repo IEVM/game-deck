@@ -70,7 +70,7 @@ public sealed partial class ServerManagement(
         await servers.AddAsync(adopted, cancellationToken);
 
         await RecordAsync(ActivityAction.ServerAdopted, owner, adopted.Name, $"container {adopted.ContainerName}", cancellationToken);
-        return new ServerSummary(adopted.Id, adopted.Name, adopted.ContainerName, adopted.AdoptedAt);
+        return ServerSummary.Of(adopted);
     }
 
     public async Task<Result> RenameAsync(

@@ -36,7 +36,7 @@ public sealed class ServerLogs(UserManager<User> users, IServerStore servers, Se
 
         var lines = await runtime.FollowLogsAsync(server.ContainerName, RecentLines, cancellationToken);
         return lines.Succeeded
-            ? new ServerLog(new ServerSummary(server.Id, server.Name, server.ContainerName, server.AdoptedAt), lines.Value)
+            ? new ServerLog(ServerSummary.Of(server), lines.Value)
             : lines.Error;
     }
 }

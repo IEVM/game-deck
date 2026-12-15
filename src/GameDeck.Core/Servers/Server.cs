@@ -11,6 +11,9 @@ public sealed class Server
 
     public const int MaxContainerNameLength = 255;
 
+    /// <summary>What a server counts as in the RAM forecast until the owner plans for it.</summary>
+    public static readonly MemorySize DefaultPlannedMemory = MemorySize.FromGibibytes(4);
+
     public Server(ServerId id, string name, string containerName, DateTimeOffset adoptedAt)
     {
         Id = id;
@@ -29,5 +32,13 @@ public sealed class Server
 
     public DateTimeOffset AdoptedAt { get; private set; }
 
+    /// <summary>The RAM the owner expects the server to use; null until they say.</summary>
+    public MemorySize? PlannedMemory { get; private set; }
+
+    /// <summary>What the server counts as in the RAM forecast.</summary>
+    public MemorySize MemoryToPlanFor => PlannedMemory ?? DefaultPlannedMemory;
+
     public void Rename(string name) => Name = name;
+
+    public void PlanFor(MemorySize? memory) => PlannedMemory = memory;
 }
