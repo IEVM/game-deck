@@ -1,4 +1,5 @@
 using GameDeck.Core.Activity;
+using GameDeck.Core.Servers;
 using Microsoft.AspNetCore.Identity;
 
 namespace GameDeck.Core.Accounts;
@@ -7,6 +8,7 @@ namespace GameDeck.Core.Accounts;
 public sealed class AccountManagement(
     UserManager<User> users,
     IAccountDirectory directory,
+    IServerPermissionStore permissions,
     IActivityLog activity,
     TimeProvider time)
 {
@@ -25,7 +27,8 @@ public sealed class AccountManagement(
 
     /// <summary>
     /// Creates an account for a friend with a temporary password, which the owner passes
-    /// on and the friend replaces when first signing in.
+    /// on and the friend replaces when first signing in. The friend may start every server
+    /// there is now.
     /// </summary>
     public async Task<Result<TemporaryPassword>> CreateFriendAsync(
         Actor actor,
@@ -48,6 +51,10 @@ public sealed class AccountManagement(
         {
             return created.ToError();
         }
+
+        // A new friend may start the servers there are now; servers added later start
+        // with no grants, so the owner decides for each.
+        await permissions.GrantOnEveryServerAsync(friend.UserId, ServerPermissions.Start, cancellationToken);
 
         await RecordAsync(ActivityAction.AccountCreated, owner.Value, friend, now, cancellationToken);
         return password;

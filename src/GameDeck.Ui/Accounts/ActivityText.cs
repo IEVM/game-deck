@@ -32,6 +32,7 @@ public static class ActivityText
             ActivityAction.ServerStartFailed => $"Could not start {entry.SubjectName}",
             ActivityAction.ServerStopFailed => $"Could not stop {entry.SubjectName}",
             ActivityAction.ServerRestartFailed => $"Could not restart {entry.SubjectName}",
+            ActivityAction.PermissionsChanged => $"Changed what {entry.SubjectName} may do",
             _ => entry.Action.ToString(),
         };
 
