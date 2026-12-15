@@ -18,4 +18,10 @@ public enum ActivityAction
     ServerAdopted,
     ServerRenamed,
     ServerRemoved,
+    ServerStarted,
+    ServerStopped,
+    ServerRestarted,
+    ServerStartFailed,
+    ServerStopFailed,
+    ServerRestartFailed,
 }
