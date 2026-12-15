@@ -610,14 +610,6 @@
           "xunit.v3.runner.inproc.console": "[4.0.4]"
         }
       },
-      "xunit.v3.extensibility.core": {
-        "type": "Transitive",
-        "resolved": "4.0.4",
-        "contentHash": "HridVtNMjkbvFrsC6N5FVWs6q2PyxD6RtlCSFGTpgwnc8diFCRTnPCBgeeEzf1fOGhyPZMAXX68UPCuWWa+0yA==",
-        "dependencies": {
-          "xunit.v3.common": "[4.0.4]"
-        }
-      },
       "xunit.v3.runner.common": {
         "type": "Transitive",
         "resolved": "4.0.4",
@@ -664,7 +656,9 @@
           "AngleSharp": "[1.11.1, )",
           "GameDeck.Core": "[1.0.0, )",
           "GameDeck.Persistence": "[1.0.0, )",
-          "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )"
+          "Microsoft.Extensions.TimeProvider.Testing": "[11.1.0, )",
+          "Shouldly": "[4.3.0, )",
+          "xunit.v3.extensibility.core": "[4.0.4, )"
         }
       },
       "gamedeck.ui": {
@@ -758,6 +752,15 @@
         "contentHash": "5hLj/PNkFnIcSk9VOJzhBgspByhSkBtF0tAJpWyLOXqZ0c2WE2H8YTWEEOArLkjwXZh5LHfpoqjDwomrJq0mGA==",
         "dependencies": {
           "System.Drawing.Common": "6.0.0"
+        }
+      },
+      "xunit.v3.extensibility.core": {
+        "type": "CentralTransitive",
+        "requested": "[4.0.4, )",
+        "resolved": "4.0.4",
+        "contentHash": "HridVtNMjkbvFrsC6N5FVWs6q2PyxD6RtlCSFGTpgwnc8diFCRTnPCBgeeEzf1fOGhyPZMAXX68UPCuWWa+0yA==",
+        "dependencies": {
+          "xunit.v3.common": "[4.0.4]"
         }
       }
     }

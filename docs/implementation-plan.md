@@ -56,6 +56,7 @@ tests/
   GameDeck.Testing               helpers shared by the test projects (not a test project)
   GameDeck.Core.Tests            use cases and rules, fast, with an in-memory database where Identity needs one
   GameDeck.Persistence.Tests     migrations and queries against real SQLite
+  GameDeck.Simulation.Tests      the simulated adapters keep the same contracts as the real ones
   GameDeck.Infrastructure.Tests  against real Docker
   GameDeck.Ui.Tests              component tests (bUnit)
   GameDeck.Web.Tests             the whole app in memory: login, permissions, security headers
@@ -140,6 +141,7 @@ CI fails when any of these fail, and when `dotnet format` would change a file.
 - **Core**: unit tests with hand-written fakes (the simulated adapters) rather than mocking frameworks. Use cases built on Identity run against the real Persistence on an in-memory SQLite database, because faking Identity's seven store interfaces would only test the fake.
 - **Persistence**: the real migrations against SQLite, including a check that the model has no changes without a migration.
 - **Infrastructure**: against the real Docker daemon using throwaway, labelled containers that are removed afterwards.
+- **Contract tests**: what an adapter interface promises is written once in `GameDeck.Testing` (such as `ContainerRuntimeContract`) and run against both the simulated and the real adapter. So the playground and Core's tests can rely on the simulation behaving like production.
 - **Ui**: unit tests for the UI's own rules; component tests with bUnit once components have behaviour worth testing on their own.
 - **Web**: the whole app through `WebApplicationFactory`: logging in, being refused without permission, security headers, antiforgery.
 - Libraries: xUnit v3, Shouldly, NSubstitute only where a fake would be overkill.

@@ -12,6 +12,7 @@
     <Project Path="tests/GameDeck.Testing/GameDeck.Testing.csproj" />
     <Project Path="tests/GameDeck.Core.Tests/GameDeck.Core.Tests.csproj" />
     <Project Path="tests/GameDeck.Persistence.Tests/GameDeck.Persistence.Tests.csproj" />
+    <Project Path="tests/GameDeck.Simulation.Tests/GameDeck.Simulation.Tests.csproj" />
     <Project Path="tests/GameDeck.Ui.Tests/GameDeck.Ui.Tests.csproj" />
     <Project Path="tests/GameDeck.Web.Tests/GameDeck.Web.Tests.csproj" />
     <Project Path="tests/GameDeck.Playground.Tests/GameDeck.Playground.Tests.csproj" />

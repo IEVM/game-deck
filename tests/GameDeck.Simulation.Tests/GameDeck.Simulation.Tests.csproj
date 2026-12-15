@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GameDeck.Simulation\GameDeck.Simulation.csproj" />
+    <ProjectReference Include="..\GameDeck.Testing\GameDeck.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

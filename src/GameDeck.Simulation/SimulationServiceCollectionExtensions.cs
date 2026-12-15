@@ -1,13 +1,22 @@
+using GameDeck.Core.Containers;
+using GameDeck.Simulation.Containers;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GameDeck.Simulation;
 
 public static class SimulationServiceCollectionExtensions
 {
-    /// <summary>Adds the services of GameDeck.Simulation: simulated adapters that stand in for Docker and the host.</summary>
+    /// <summary>
+    /// Adds the services of GameDeck.Simulation: simulated adapters that stand in for Docker
+    /// and the host. The simulated runtime starts empty; the host puts containers into it.
+    /// </summary>
     public static IServiceCollection AddSimulation(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+
+        services.AddSingleton<SimulatedContainerRuntime>();
+        services.AddSingleton<IContainerRuntime>(provider => provider.GetRequiredService<SimulatedContainerRuntime>());
+
         return services;
     }
 }
