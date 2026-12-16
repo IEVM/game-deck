@@ -1,5 +1,6 @@
 using Bunit;
 using GameDeck.Core;
+using GameDeck.Testing;
 using GameDeck.Ui.Components.Layout;
 using GameDeck.Ui.Tests.Pages;
 
@@ -13,6 +14,17 @@ public sealed class NavMenuTests : PageTests
         var menu = Render<NavMenu>();
 
         menu.Find(".gd-nav-version").TextContent.ShouldBe($"GameDeck {PanelVersion.Current}");
+    }
+
+    [Fact]
+    public async Task Only_the_owner_finds_the_updates()
+    {
+        Render<NavMenu>().Find("a[href=updates]").TextContent.ShouldBe("Updates");
+
+        var (friend, _) = await Panel.CreateFriendAsync(Owner, "anna");
+        await SignInAsync(friend);
+
+        Render<NavMenu>().FindAll("a[href=updates]").ShouldBeEmpty();
     }
 
     [Fact]

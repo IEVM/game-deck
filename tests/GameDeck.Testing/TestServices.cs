@@ -1,5 +1,6 @@
 using GameDeck.Core;
 using GameDeck.Core.Containers;
+using GameDeck.Core.Updates;
 using GameDeck.Persistence;
 using GameDeck.Simulation;
 using GameDeck.Simulation.Containers;
@@ -20,6 +21,7 @@ public sealed class TestServices : IAsyncDisposable
     private readonly ServiceProvider _provider;
     private readonly CancellationTokenSource _stopping = new();
     private Task _monitoring = Task.CompletedTask;
+    private Task _updates = Task.CompletedTask;
 
     private TestServices(InMemoryDatabase database, ServiceProvider provider, FakeTimeProvider time)
     {
@@ -75,6 +77,18 @@ public sealed class TestServices : IAsyncDisposable
         return monitor;
     }
 
+    /// <summary>
+    /// Starts the update monitor, as the hosts do in the background. It reads the updater at
+    /// once and then whenever <see cref="Time"/> has moved on by its interval, until these
+    /// services are disposed.
+    /// </summary>
+    public UpdateMonitor StartUpdateMonitor()
+    {
+        var monitor = _provider.GetRequiredService<UpdateMonitor>();
+        _updates = monitor.RunAsync(_stopping.Token);
+        return monitor;
+    }
+
     public GameDeckDbContext CreateDbContext() =>
         _provider.GetRequiredService<IDbContextFactory<GameDeckDbContext>>().CreateDbContext();
 
@@ -82,6 +96,7 @@ public sealed class TestServices : IAsyncDisposable
     {
         await _stopping.CancelAsync();
         await _monitoring;
+        await _updates;
         _stopping.Dispose();
         await _provider.DisposeAsync();
         _database.Dispose();
