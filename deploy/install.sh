@@ -81,8 +81,8 @@ case "$compose" in
   2.2[0-9]* | 2.[3-9][0-9]* | [3-9]*) ;;
   *) fail "Docker Compose $compose is too old; 2.20 or newer is needed." ;;
 esac
-docker_gid=$(getent group docker | cut -d: -f3)
-[ -n "$docker_gid" ] || fail "there is no docker group, which Docker's socket belongs to."
+# The group Docker's socket belongs to, which the socket proxy runs in.
+docker_gid=$(stat -c %g /var/run/docker.sock 2>/dev/null) || fail "Docker's socket is not at /var/run/docker.sock."
 
 dir=$(ask "Folder for GameDeck" "$dir")
 case "$dir" in
@@ -108,13 +108,20 @@ if [ ! -w "$dir" ]; then
 fi
 cd "$dir"
 
-# The release's Compose files, written whole, so running this again repairs them.
-cat >compose.yaml <<'GAMEDECK_COMPOSE_YAML'
+# The release's files, written whole, so running this again repairs them. Each is written
+# beside and then moved into place: the updater may be running updater.sh meanwhile.
+cat >compose.yaml.new <<'GAMEDECK_COMPOSE_YAML'
 @COMPOSE_YAML@
 GAMEDECK_COMPOSE_YAML
-cat >socket-proxy.env <<'GAMEDECK_SOCKET_PROXY_ENV'
+cat >socket-proxy.env.new <<'GAMEDECK_SOCKET_PROXY_ENV'
 @SOCKET_PROXY_ENV@
 GAMEDECK_SOCKET_PROXY_ENV
+cat >updater.sh.new <<'GAMEDECK_UPDATER_SH'
+@UPDATER_SH@
+GAMEDECK_UPDATER_SH
+for file in compose.yaml socket-proxy.env updater.sh; do
+  mv "$file.new" "$file"
+done
 
 # The settings this script makes; any other line in .env is kept.
 set_setting() { # <name> <value>
@@ -124,6 +131,7 @@ set_setting() { # <name> <value>
   mv .env.new .env
 }
 set_setting DOCKER_GID "$docker_gid"
+set_setting GAMEDECK_DIR "$dir"
 set_setting GAMEDECK_IMAGE "$image"
 set_setting GAMEDECK_PORT "$port"
 

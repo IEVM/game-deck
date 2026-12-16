@@ -37,9 +37,14 @@ services:
   docker-proxy:
     labels:
       gamedeck.test: "true"
+  updater:
+    labels:
+      gamedeck.test: "true"
 EOF
 
 export GAMEDECK_IMAGE="$image"
+GAMEDECK_DIR="$(pwd)/deploy"
+export GAMEDECK_DIR
 export GAMEDECK_PORT=0
 DOCKER_GID=$(stat --format %g /var/run/docker.sock)
 export DOCKER_GID
