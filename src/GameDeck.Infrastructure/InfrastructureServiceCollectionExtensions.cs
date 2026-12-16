@@ -1,6 +1,8 @@
 using Docker.DotNet;
 using GameDeck.Core.Containers;
+using GameDeck.Core.Updates;
 using GameDeck.Infrastructure.Containers;
+using GameDeck.Infrastructure.Updates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -8,7 +10,7 @@ namespace GameDeck.Infrastructure;
 
 public static class InfrastructureServiceCollectionExtensions
 {
-    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker.</summary>
+    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker and the updater.</summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -29,6 +31,12 @@ public static class InfrastructureServiceCollectionExtensions
             return (options.Endpoint is { } endpoint ? builder.WithEndpoint(endpoint) : builder).Build();
         });
         services.AddSingleton<IContainerRuntime, DockerContainerRuntime>();
+
+        services.AddOptions<UpdaterOptions>()
+            .BindConfiguration(UpdaterOptions.Section)
+            .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "Updater:Directory must be a full path, such as /updates.")
+            .ValidateOnStart();
+        services.AddSingleton<IUpdater, FileUpdater>();
 
         return services;
     }

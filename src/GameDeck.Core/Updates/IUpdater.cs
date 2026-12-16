@@ -1,0 +1,17 @@
+namespace GameDeck.Core.Updates;
+
+/// <summary>
+/// The updater next to the panel (see ADR 0007), which installs releases. The panel can
+/// only ask it for a release and read how the update went.
+/// </summary>
+public interface IUpdater
+{
+    /// <summary>Whether the panel runs next to an updater. Without one, the panel cannot update itself.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Asks for an update to the release. A request made before the updater took it is replaced.</summary>
+    Task RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default);
+
+    /// <summary>The latest update's status; null before the first update.</summary>
+    Task<UpdaterStatus?> ReadStatusAsync(CancellationToken cancellationToken = default);
+}

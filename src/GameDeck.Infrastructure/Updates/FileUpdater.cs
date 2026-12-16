@@ -1,0 +1,87 @@
+using System.Globalization;
+using GameDeck.Core.Updates;
+using Microsoft.Extensions.Options;
+
+namespace GameDeck.Infrastructure.Updates;
+
+/// <summary>
+/// The updater, through the folder it shares with the panel (see deploy/updater.sh). It
+/// reads a request from <c>requests/request</c> and writes how the latest update stands to
+/// <c>status</c>. The panel may write only in <c>requests</c>. Every file is written beside
+/// and then moved into place, so the other side never reads half of one.
+/// </summary>
+public sealed class FileUpdater(IOptions<UpdaterOptions> options) : IUpdater
+{
+    private readonly string? _directory = options.Value.Directory;
+
+    public bool IsAvailable => _directory is not null;
+
+    private string Directory => _directory ?? throw new InvalidOperationException("The panel runs without the updater.");
+
+    private string Requests => Path.Combine(Directory, "requests");
+
+    public Task RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        return WriteAsync(Path.Combine(Requests, "request"), version + "\n", cancellationToken);
+    }
+
+    public async Task<UpdaterStatus?> ReadStatusAsync(CancellationToken cancellationToken = default)
+    {
+        if (await ReadAsync(Path.Combine(Directory, "status"), cancellationToken) is not { } text)
+        {
+            return null;
+        }
+
+        var fields = text.Split('\n')
+            .Select(line => line.Split('=', 2))
+            .Where(pair => pair.Length == 2)
+            .GroupBy(pair => pair[0], StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Last()[1], StringComparer.Ordinal);
+
+        return new UpdaterStatus(
+            State(Field("state")),
+            Field("version"),
+            Field("message"),
+            Time(Field("at")));
+
+        string Field(string name) =>
+            fields.TryGetValue(name, out var value) ? value : throw new InvalidDataException($"The updater's status has no {name}.");
+    }
+
+    private static UpdateState State(string text) => text switch
+    {
+        "verifying" => UpdateState.Verifying,
+        "backing-up" => UpdateState.BackingUp,
+        "installing" => UpdateState.Installing,
+        "rolling-back" => UpdateState.RollingBack,
+        "done" => UpdateState.Done,
+        "rolled-back" => UpdateState.RolledBack,
+        "refused" => UpdateState.Refused,
+        "failed" => UpdateState.Failed,
+        _ => throw new InvalidDataException($"The updater reported an unknown state, '{text}'."),
+    };
+
+    private static DateTimeOffset Time(string text) =>
+        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time)
+            ? time
+            : throw new InvalidDataException($"'{text}' is not a time.");
+
+    private static async Task<string?> ReadAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await File.ReadAllTextAsync(path, cancellationToken);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task WriteAsync(string path, string text, CancellationToken cancellationToken)
+    {
+        await File.WriteAllTextAsync(path + ".new", text, cancellationToken);
+        File.Move(path + ".new", path, overwrite: true);
+    }
+}
