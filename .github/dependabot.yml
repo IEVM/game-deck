@@ -38,3 +38,15 @@ updates:
     commit-message:
       prefix: build
       include: scope
+
+  # The socket proxy's image is pinned by digest in deploy/compose.yaml.
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    groups:
+      compose:
+        patterns: ["*"]
+    commit-message:
+      prefix: build
+      include: scope
