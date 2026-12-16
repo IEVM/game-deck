@@ -1,6 +1,7 @@
 using Docker.DotNet;
 using Docker.DotNet.Models;
 using GameDeck.Core.Containers;
+using GameDeck.Infrastructure.Containers;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,17 +21,19 @@ internal sealed class DockerTestContainers : IAsyncDisposable
     private static bool _pulled;
 
     private readonly ServiceProvider _services;
+    private readonly ServiceProvider _panel;
     private readonly List<string> _createdIds = [];
 
-    public DockerTestContainers()
+    /// <param name="endpoint">
+    /// Where the runtime under test reaches Docker, such as a socket proxy; Docker's own
+    /// socket if null. The containers are always made through Docker's own socket.
+    /// </param>
+    public DockerTestContainers(Uri? endpoint = null)
     {
-        _services = new ServiceCollection()
-            .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build())
-            .AddSingleton(TimeProvider.System)
-            .AddInfrastructure()
-            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+        _services = Panel(endpoint: null);
+        _panel = endpoint is null ? _services : Panel(endpoint);
 
-        Runtime = _services.GetRequiredService<IContainerRuntime>();
+        Runtime = _panel.GetRequiredService<IContainerRuntime>();
         Docker = _services.GetRequiredService<IDockerClient>();
     }
 
@@ -125,6 +128,20 @@ internal sealed class DockerTestContainers : IAsyncDisposable
         }
 
         await _services.DisposeAsync();
+        if (_panel != _services)
+        {
+            await _panel.DisposeAsync();
+        }
+    }
+
+    private static ServiceProvider Panel(Uri? endpoint)
+    {
+        var settings = new Dictionary<string, string?> { [$"{DockerOptions.Section}:{nameof(DockerOptions.Endpoint)}"] = endpoint?.ToString() };
+        return new ServiceCollection()
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build())
+            .AddSingleton(TimeProvider.System)
+            .AddInfrastructure()
+            .BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 
     private async Task PullImageOnceAsync(CancellationToken cancellationToken)
