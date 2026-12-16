@@ -7,7 +7,7 @@ Each step starts with a discussion of its approach; nothing is implemented befor
 ## Goals
 
 - **Shared control with permissions.** Several people log in with their own accounts. The owner decides per person and per server what they may do, for example restart one server but not touch its world. Every action records who did it.
-- **Reachable from anywhere on the tailnet.** Served through Caddy at the host's Tailscale name (`https://<machine>.<tailnet>.ts.net`) with a certificate from Tailscale. Never exposed to the public internet.
+- **Reachable from anywhere on the tailnet.** Served by `tailscale serve` at the host's Tailscale name (`https://<machine>.<tailnet>.ts.net`) with a certificate from Tailscale. Never exposed to the public internet.
 - **Click and run.** New game servers are created from templates in a game catalog. No compose file has to exist first. Existing containers can be adopted as they are.
 - **Hands-off updates.** The panel updates itself to the latest `main` build that passed CI, on a button press or on a schedule, and rolls back if the new version does not come up healthy. Game servers are updated by per-game recipes (Enshrouded: delete the Steam app manifest, then restart) that can be scheduled.
 - **Everything the old panel did.** RAM planner with exclusive groups and quick combinations, live and history charts, logs, world upload and restore.
@@ -33,6 +33,7 @@ Each step starts with a discussion of its approach; nothing is implemented befor
 | Security tooling | See [Security](#security) | Decided |
 | License | AGPL-3.0 | Decided |
 | Homelab host | Debian or Ubuntu with Docker Engine and the Compose plugin; the install script targets these | Decided |
+| Delivery | A release for every green `main`, as a chiseled image with a signed attestation; Docker only through a socket proxy with an allow-list; HTTPS by `tailscale serve`; see [ADR 0006](adr/0006-releases-and-running-on-the-host.md) and the [deployment guide](deployment.md) | Decided |
 
 ## Architecture
 
@@ -167,7 +168,7 @@ CI fails when any of these fail, and when `dotnet format` would change a file.
 
 ### Security
 
-The panel holds the Docker socket, which is root on the host. Security is designed in, and checked automatically. OWASP ASVS level 2 is the checklist for authentication, sessions and access control.
+The panel controls Docker, which is root on the host. Security is designed in, and checked automatically. OWASP ASVS level 2 is the checklist for authentication, sessions and access control.
 
 In the application:
 
@@ -177,6 +178,7 @@ In the application:
 - Two-factor authentication (TOTP) for the owner account; account lockout per account, not per address.
 - Every action goes to an activity log with its actor (a user, or the scheduler).
 - Antiforgery, strict security headers and a content security policy; the container runs as a non-root user with a read-only filesystem and no added capabilities.
+- The panel never holds Docker's socket: a socket proxy does, and passes on only the requests the panel's features need, only from the panel ([ADR 0006](adr/0006-releases-and-running-on-the-host.md)).
 - Catalog manifests cannot ask for privileged containers, host networking, the Docker socket or host paths outside the panel's game data folder; the panel refuses such manifests.
 
 In CI (the repository is public, so GitHub's security features are free):
@@ -307,8 +309,8 @@ Every push to `main` that passes CI is a release: a GitHub release named by the 
 
 1. the release image: a multi-stage Dockerfile on digests that Dependabot keeps current, a `/health` endpoint that checks the database, and a CI job that builds the image and runs it read-only as its own user until it reports healthy;
 2. publishing: the image pushed to GitHub's container registry from `main`, with a signed build attestation, a Trivy scan, and the GitHub release;
-3. running it: `compose.yaml` with the socket proxy and Caddy with the Tailscale certificate, and a deployment guide for doing it by hand: Docker Compose, Caddy, sharing the machine with another Tailscale user, and preparing the second SSD (format, mount) for backups. The homelab is deployed by hand once, following the guide;
-4. the install script, published with each release: `curl -fsSL <release URL>/install.sh | sh`, or download, read and run it. It checks for Docker and Compose, asks for an install folder, writes `compose.yaml` and the Caddy configuration, generates secrets, and starts the panel, which then asks for the owner account in the browser. It installs the release it was published with, a checksum is published next to it, and running it again repairs an installation without touching its data. CI runs ShellCheck on it and a full install on a clean runner;
+3. running it: `compose.yaml` with the panel and the socket proxy, `tailscale serve` for HTTPS with the Tailscale certificate in place of Caddy ([ADR 6](adr/0006-releases-and-running-on-the-host.md)), and a [deployment guide](deployment.md) for doing it by hand: Docker Compose, `tailscale serve`, sharing the machine with another Tailscale user, and preparing the second SSD (format, mount) for backups. The homelab is deployed by hand once, following the guide, next to the old panel until this one does what is still used of it;
+4. the install script, published with each release: `curl -fsSL <release URL>/install.sh | sh`, or download, read and run it. It checks for Docker and Compose, asks for an install folder, writes `compose.yaml` and its settings, sets up `tailscale serve`, and starts the panel, which then asks for the owner account in the browser. It installs the release it was published with, a checksum is published next to it, and running it again repairs an installation without touching its data. CI runs ShellCheck on it and a full install on a clean runner;
 5. self-update: the attestation of the new image is checked, the container swapped, its health checked, and the old one put back if it fails; a button and a schedule. Probably two or three pull requests;
 6. a ZAP scan in CI.
 
