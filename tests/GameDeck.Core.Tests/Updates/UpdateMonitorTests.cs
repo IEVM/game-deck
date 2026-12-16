@@ -66,6 +66,18 @@ public sealed class UpdateMonitorTests : IAsyncLifetime
         entry.Details.ShouldBeNull();
     }
 
+    [Fact]
+    public async Task Tells_whoever_listens_once_the_outcome_is_recorded()
+    {
+        var told = new TaskCompletionSource<DateTimeOffset?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Monitor.Changed += (_, _) => told.TrySetResult(Updater.Recorded);
+        Updater.Status = Status(UpdateState.Done, "Updated from 2026.12.16.2 to 2026.12.17.1.");
+
+        Start();
+
+        (await told.Task.WaitAsync(Eventually.Patience, Cancellation)).ShouldBe(_reportedAt);
+    }
+
     [Theory]
     [InlineData(UpdateState.RolledBack, ActivityAction.UpdateRolledBack, null)]
     [InlineData(UpdateState.Refused, ActivityAction.UpdateRefused, "Release 2026.12.17.1 is not signed by GameDeck's release workflow; nothing was changed.")]

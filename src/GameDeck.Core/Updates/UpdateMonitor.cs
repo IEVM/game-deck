@@ -23,7 +23,7 @@ public sealed partial class UpdateMonitor(IUpdater updater, IActivityLog activit
     private volatile UpdaterStatus? _status;
     private bool _failing;
 
-    /// <summary>Raised after the status changed.</summary>
+    /// <summary>Raised after the status changed; for an update that has ended, once the activity log has it.</summary>
     public event EventHandler? Changed;
 
     /// <summary>The latest update's status; null before the first update, or without an updater.</summary>
@@ -72,14 +72,21 @@ public sealed partial class UpdateMonitor(IUpdater updater, IActivityLog activit
     private async Task ReadAsync(CancellationToken cancellationToken)
     {
         var status = await updater.ReadStatusAsync(cancellationToken);
+        if (status is { IsFinished: true })
+        {
+            await RecordAsync(status, cancellationToken);
+        }
+
         if (status != _status)
         {
             _status = status;
             Changed?.Invoke(this, EventArgs.Empty);
         }
+    }
 
-        if (status is not { IsFinished: true }
-            || (await updater.ReadRecordedAsync(cancellationToken) is { } recorded && recorded >= status.At))
+    private async Task RecordAsync(UpdaterStatus status, CancellationToken cancellationToken)
+    {
+        if (await updater.ReadRecordedAsync(cancellationToken) is { } recorded && recorded >= status.At)
         {
             return;
         }
