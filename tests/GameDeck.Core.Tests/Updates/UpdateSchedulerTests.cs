@@ -1,0 +1,383 @@
+using GameDeck.Core.Activity;
+using GameDeck.Core.Updates;
+using GameDeck.Simulation.Updates;
+using GameDeck.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
+
+namespace GameDeck.Core.Tests.Updates;
+
+/// <summary>
+/// On a panel that runs release 2026.12.16.2, on a host whose clock is an hour ahead of UTC,
+/// from 2026-12-14 13:00 on that clock.
+/// </summary>
+public sealed class UpdateSchedulerTests : IAsyncLifetime
+{
+    private static readonly ReleaseVersion _installed = Version("2026.12.16.2");
+    private static readonly Release _newer = Released("2026.12.17.1");
+    private static readonly TimeZoneInfo _hostZone =
+        TimeZoneInfo.CreateCustomTimeZone("GameDeck/Test", TimeSpan.FromHours(1), "Test time", "Test time");
+
+    // 04:00 on the host's clock, the next day.
+    private static readonly DateTimeOffset _installHour = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);
+
+    private TestServices _services = null!;
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    private UpdateScheduler Scheduler => _services.Provider.GetRequiredService<UpdateScheduler>();
+
+    private SimulatedReleaseFeed Releases => _services.Provider.GetRequiredService<SimulatedReleaseFeed>();
+
+    private SimulatedUpdater Updater => _services.Provider.GetRequiredService<SimulatedUpdater>();
+
+    public async ValueTask InitializeAsync()
+    {
+        _services = await StartAsync();
+        _services.Time.SetLocalTimeZone(_hostZone);
+        Releases.Latest = _newer;
+    }
+
+    public async ValueTask DisposeAsync() => await _services.DisposeAsync();
+
+    private FakeLogCollector Logs => _services.Provider.GetFakeLogCollector();
+
+    [Fact]
+    public async Task Does_nothing_until_the_owner_sets_a_schedule()
+    {
+        _services.Time.SetUtcNow(_installHour);
+
+        await Scheduler.TickAsync(Cancellation);
+
+        Releases.Asked.ShouldBe(0);
+        Scheduler.Latest.ShouldBeNull();
+        Updater.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Checks_for_the_newest_release_every_hour()
+    {
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
+
+        await Scheduler.TickAsync(Cancellation);
+        Scheduler.Latest.ShouldBe(new ReleaseCheck(_installed, _newer));
+
+        _services.Time.Advance(UpdateScheduler.CheckInterval - TimeSpan.FromSeconds(1));
+        await Scheduler.TickAsync(Cancellation);
+        Releases.Asked.ShouldBe(1);
+
+        _services.Time.Advance(TimeSpan.FromSeconds(1));
+        await Scheduler.TickAsync(Cancellation);
+        Releases.Asked.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Tells_whoever_listens_only_when_the_newest_release_changes()
+    {
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
+        var told = 0;
+        Scheduler.Changed += (_, _) => told++;
+
+        await Scheduler.TickAsync(Cancellation);
+        await CheckedAgainAsync();
+        told.ShouldBe(1);
+
+        var newest = Released("2026.12.18.1");
+        Releases.Latest = newest;
+        await CheckedAgainAsync();
+
+        told.ShouldBe(2);
+        Scheduler.Latest.ShouldBe(new ReleaseCheck(_installed, newest));
+    }
+
+    [Fact]
+    public async Task Keeps_the_newest_release_it_knew_while_GitHub_cannot_be_asked_and_asks_again_an_hour_later()
+    {
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
+        await Scheduler.TickAsync(Cancellation);
+
+        Releases.Latest = null;
+        await CheckedAgainAsync();
+        Scheduler.Latest.ShouldBe(new ReleaseCheck(_installed, _newer));
+
+        await Scheduler.TickAsync(Cancellation);
+        Releases.Asked.ShouldBe(2);
+        Logs.GetSnapshot().ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
+
+        await CheckedAgainAsync();
+        Releases.Asked.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Forgets_the_newest_release_when_checks_are_turned_off_and_checks_at_once_when_turned_on()
+    {
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
+        await Scheduler.TickAsync(Cancellation);
+        var told = 0;
+        Scheduler.Changed += (_, _) => told++;
+
+        await ScheduleAsync(UpdateSchedule.Off);
+        await Scheduler.TickAsync(Cancellation);
+        Scheduler.Latest.ShouldBeNull();
+        told.ShouldBe(1);
+
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
+        await Scheduler.TickAsync(Cancellation);
+        Releases.Asked.ShouldBe(2);
+        Scheduler.Latest.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Installs_a_newer_release_in_the_owners_hour_on_the_hosts_clock()
+    {
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+
+        // 13:00 and 03:59 on the host's clock; 04:00 is 03:00 UTC.
+        await Scheduler.TickAsync(Cancellation);
+        _services.Time.SetUtcNow(_installHour - TimeSpan.FromMinutes(1));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBeEmpty();
+
+        _services.Time.SetUtcNow(_installHour);
+        await Scheduler.TickAsync(Cancellation);
+
+        Updater.Requests.ShouldBe([_newer.Version]);
+        var entry = (await ActivityAsync()).ShouldHaveSingleItem();
+        entry.Action.ShouldBe(ActivityAction.UpdateRequested);
+        entry.OccurredAt.ShouldBe(_installHour);
+        entry.ActorId.ShouldBeNull();
+        entry.ActorName.ShouldBe(UpdateScheduler.ActorName);
+        entry.SubjectName.ShouldBe("2026.12.17.1");
+    }
+
+    [Fact]
+    public async Task Asks_once_a_day()
+    {
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour);
+        await Scheduler.TickAsync(Cancellation);
+
+        // As if the update never started: the hour is not over, but today is done.
+        _services.Time.Advance(TimeSpan.FromMinutes(59));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.Count.ShouldBe(1);
+
+        _services.Time.SetUtcNow(_installHour.AddDays(1));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Does_not_install_a_release_that_is_not_newer()
+    {
+        Releases.Latest = Released("2026.12.16.2");
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour);
+
+        await Scheduler.TickAsync(Cancellation);
+
+        Scheduler.Latest.ShouldNotBeNull();
+        Updater.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Installs_a_release_that_comes_out_during_the_hour()
+    {
+        Releases.Latest = Released("2026.12.16.2");
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour - TimeSpan.FromMinutes(30));
+        await Scheduler.TickAsync(Cancellation);
+        _services.Time.SetUtcNow(_installHour);
+        await Scheduler.TickAsync(Cancellation);
+
+        Releases.Latest = _newer;
+        _services.Time.SetUtcNow(_installHour + TimeSpan.FromMinutes(30));
+        await Scheduler.TickAsync(Cancellation);
+
+        Updater.Requests.ShouldBe([_newer.Version]);
+    }
+
+    [Fact]
+    public async Task Only_checks_when_installing_is_off()
+    {
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour);
+
+        await Scheduler.TickAsync(Cancellation);
+
+        Scheduler.Latest.ShouldNotBeNull();
+        Updater.Requests.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(UpdateState.RolledBack)]
+    [InlineData(UpdateState.Refused)]
+    [InlineData(UpdateState.Failed)]
+    public async Task Does_not_ask_again_for_a_release_whose_last_update_did_not_install_it(UpdateState state)
+    {
+        Updater.Status = new UpdaterStatus(state, "2026.12.17.1", "It did not work.", DateTimeOffset.UnixEpoch);
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour);
+
+        await Scheduler.TickAsync(Cancellation);
+        _services.Time.Advance(UpdateScheduler.Tick);
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBeEmpty();
+        Logs.GetSnapshot().ShouldHaveSingleItem().Message.ShouldBe(
+            $"The schedule does not ask for release 2026.12.17.1 again, as its last update ended {state}");
+
+        // A newer release than the one that did not work is asked for the next day.
+        Releases.Latest = Released("2026.12.18.1");
+        _services.Time.SetUtcNow(_installHour.AddDays(1));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBe([Version("2026.12.18.1")]);
+    }
+
+    [Fact]
+    public async Task Asks_again_for_a_release_that_installed_before()
+    {
+        // As when the owner went back to the older release by hand.
+        Updater.Status = new UpdaterStatus(UpdateState.Done, "2026.12.17.1", "Updated.", DateTimeOffset.UnixEpoch);
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour);
+
+        await Scheduler.TickAsync(Cancellation);
+
+        Updater.Requests.ShouldBe([_newer.Version]);
+    }
+
+    [Fact]
+    public async Task Asks_again_while_in_the_hour_when_another_update_was_running()
+    {
+        Updater.Status = new UpdaterStatus(UpdateState.Installing, "2026.12.17.1", "Installing.", DateTimeOffset.UnixEpoch);
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour);
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBeEmpty();
+
+        Updater.Status = Updater.Status with { State = UpdateState.Done, Version = "2026.12.16.9" };
+        _services.Time.Advance(UpdateScheduler.Tick);
+        await Scheduler.TickAsync(Cancellation);
+
+        Updater.Requests.ShouldBe([_newer.Version]);
+    }
+
+    [Fact]
+    public async Task Runs_every_tick_until_stopped()
+    {
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
+        using var running = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var run = Scheduler.RunAsync(running.Token);
+        await Eventually.TrueAsync(() => Scheduler.Latest is not null);
+
+        // Turned off, the next tick forgets the release, well before the next check.
+        var turnedOff = _services.Time.GetUtcNow();
+        await ScheduleAsync(UpdateSchedule.Off);
+        await Eventually.TrueAsync(() =>
+        {
+            _services.Time.Advance(UpdateScheduler.Tick);
+            return Scheduler.Latest is null;
+        });
+        (_services.Time.GetUtcNow() - turnedOff).ShouldBeLessThan(UpdateScheduler.CheckInterval);
+
+        await running.CancelAsync();
+        await run;
+    }
+
+    [Fact]
+    public async Task Keeps_running_when_a_tick_fails_and_says_so_once_each_time()
+    {
+        var store = new BreakableScheduleStore { IsBroken = true };
+        await using var services = await StartAsync(collection => collection.AddSingleton<IUpdateScheduleStore>(store));
+        services.Provider.GetRequiredService<SimulatedReleaseFeed>().Latest = _newer;
+        var scheduler = services.Provider.GetRequiredService<UpdateScheduler>();
+        var logs = services.Provider.GetFakeLogCollector();
+        using var running = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var run = scheduler.RunAsync(running.Token);
+
+        await Eventually.TrueAsync(() =>
+        {
+            services.Time.Advance(UpdateScheduler.Tick);
+            return store.Read >= 3;
+        });
+        logs.GetSnapshot().ShouldHaveSingleItem().Exception.ShouldBeOfType<InvalidOperationException>();
+
+        store.IsBroken = false;
+        await store.SetAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4), Cancellation);
+        await Eventually.TrueAsync(() =>
+        {
+            services.Time.Advance(UpdateScheduler.Tick);
+            return scheduler.Latest is not null;
+        });
+
+        store.IsBroken = true;
+        var read = store.Read;
+        await Eventually.TrueAsync(() =>
+        {
+            services.Time.Advance(UpdateScheduler.Tick);
+            return store.Read >= read + 3;
+        });
+
+        await running.CancelAsync();
+        await run;
+        logs.Count.ShouldBe(2);
+    }
+
+    private static Task<TestServices> StartAsync(Action<IServiceCollection>? configure = null) =>
+        TestServices.StartAsync(services =>
+        {
+            services.AddSingleton(new InstalledRelease(_installed));
+            services.AddFakeLogging(logs => logs.FilteredCategories.Add(typeof(UpdateScheduler).FullName!));
+            configure?.Invoke(services);
+        });
+
+    private Task ScheduleAsync(UpdateSchedule schedule) =>
+        _services.Provider.GetRequiredService<IUpdateScheduleStore>().SetAsync(schedule, Cancellation);
+
+    private async Task CheckedAgainAsync()
+    {
+        _services.Time.Advance(UpdateScheduler.CheckInterval);
+        await Scheduler.TickAsync(Cancellation);
+    }
+
+    private Task<IReadOnlyList<ActivityEntry>> ActivityAsync() =>
+        _services.Provider.GetRequiredService<IActivityLog>().ListRecentAsync(50, Cancellation);
+
+    private static Release Released(string version) =>
+        new(Version(version), new Uri($"https://github.com/IEVM/game-deck/releases/tag/{version}"), DateTimeOffset.UnixEpoch);
+
+    private static ReleaseVersion Version(string text) =>
+        ReleaseVersion.TryParse(text, out var version) ? version : throw new FormatException(text);
+
+    /// <summary>A schedule in memory that fails to be read while broken, as a database might.</summary>
+    private sealed class BreakableScheduleStore : IUpdateScheduleStore
+    {
+        private volatile UpdateSchedule? _schedule;
+        private volatile bool _broken;
+        private int _read;
+
+        public bool IsBroken
+        {
+            get => _broken;
+            set => _broken = value;
+        }
+
+        /// <summary>How often it was read, broken or not.</summary>
+        public int Read => Volatile.Read(ref _read);
+
+        public Task<UpdateSchedule?> FindAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _read);
+            return _broken
+                ? Task.FromException<UpdateSchedule?>(new InvalidOperationException("The database is gone."))
+                : Task.FromResult(_schedule);
+        }
+
+        public Task SetAsync(UpdateSchedule schedule, CancellationToken cancellationToken = default)
+        {
+            _schedule = schedule;
+            return Task.CompletedTask;
+        }
+    }
+}

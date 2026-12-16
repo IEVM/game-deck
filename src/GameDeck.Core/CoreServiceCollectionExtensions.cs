@@ -46,6 +46,8 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<PanelUpdates>();
         services.AddSingleton<UpdateMonitor>();
         services.AddHostedService<UpdateMonitorService>();
+        services.AddSingleton<UpdateScheduler>();
+        services.AddHostedService<UpdateSchedulerService>();
 
         return services;
     }

@@ -64,33 +64,17 @@ public sealed partial class PanelUpdates(
             return ServerErrors.OwnerOnly;
         }
 
-        if (!updater.IsAvailable)
-        {
-            return UpdateErrors.NoUpdater;
-        }
-
         if (!ReleaseVersion.TryParse(version, out var requested))
         {
             return UpdateErrors.NotARelease;
         }
 
-        if (installed.Version is { } current && requested <= current)
-        {
-            return UpdateErrors.NotNewer(requested, current);
-        }
-
-        if (await updater.ReadStatusAsync(cancellationToken) is { IsFinished: false })
-        {
-            return UpdateErrors.Busy;
-        }
-
-        // Recorded first, so the backup the updater makes has it, and it stays after a rollback.
-        await activity.RecordAsync(
-            new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateRequested, owner.UserId, owner.UserName, requested.ToString()),
-            cancellationToken);
-        await updater.RequestAsync(requested, cancellationToken);
-        return Result.Success();
+        return await RequestAsync(requested, owner.UserId, owner.UserName, cancellationToken);
     }
+
+    /// <summary>Asks the updater for a release newer than the one that runs, as the owner's schedule.</summary>
+    internal Task<Result> RequestOnScheduleAsync(ReleaseVersion version, CancellationToken cancellationToken) =>
+        RequestAsync(version, null, UpdateScheduler.ActorName, cancellationToken);
 
     /// <summary>When the panel checks for and installs new releases on its own. For the owner only.</summary>
     public async Task<Result<UpdateSchedule>> ScheduleAsync(Actor actor, CancellationToken cancellationToken = default)
@@ -147,6 +131,31 @@ public sealed partial class PanelUpdates(
         }
 
         return Result.Success(await activity.ListRecentAsync(count, Actions, cancellationToken));
+    }
+
+    private async Task<Result> RequestAsync(ReleaseVersion requested, UserId? actorId, string? actorName, CancellationToken cancellationToken)
+    {
+        if (!updater.IsAvailable)
+        {
+            return UpdateErrors.NoUpdater;
+        }
+
+        if (installed.Version is { } current && requested <= current)
+        {
+            return UpdateErrors.NotNewer(requested, current);
+        }
+
+        if (await updater.ReadStatusAsync(cancellationToken) is { IsFinished: false })
+        {
+            return UpdateErrors.Busy;
+        }
+
+        // Recorded first, so the backup the updater makes has it, and it stays after a rollback.
+        await activity.RecordAsync(
+            new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateRequested, actorId, actorName, requested.ToString()),
+            cancellationToken);
+        await updater.RequestAsync(requested, cancellationToken);
+        return Result.Success();
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not ask for the newest release")]

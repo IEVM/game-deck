@@ -1,0 +1,170 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace GameDeck.Core.Updates;
+
+/// <summary>
+/// Carries out the owner's update schedule while the panel runs. While checking is on, it
+/// asks for the newest release every hour; pages read it from <see cref="Latest"/> and hear
+/// about it through <see cref="Changed"/>. While installing is on too, it asks the updater
+/// once a day, in the owner's hour on the host's clock, for that release if it is newer than
+/// the one that runs. It does not ask again for a release whose last update did not end
+/// installed: the owner can, by hand.
+/// </summary>
+public sealed partial class UpdateScheduler(
+    IServiceScopeFactory scopes,
+    IUpdateScheduleStore schedules,
+    IReleaseFeed releases,
+    IUpdater updater,
+    InstalledRelease installed,
+    TimeProvider time,
+    ILogger<UpdateScheduler> logger)
+{
+    /// <summary>How often the schedule is looked at.</summary>
+    public static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
+
+    /// <summary>How often the newest release is asked for while checking is on.</summary>
+    public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(1);
+
+    /// <summary>The name the activity log gives the schedule.</summary>
+    public const string ActorName = "Schedule";
+
+    private volatile ReleaseCheck? _latest;
+    private DateTimeOffset? _checkedAt;
+    private DateOnly? _askedOn;
+    private bool _failing;
+
+    /// <summary>Raised after <see cref="Latest"/> changed.</summary>
+    public event EventHandler? Changed;
+
+    /// <summary>The newest release when it was last checked; null while checking is off or before the first check.</summary>
+    public ReleaseCheck? Latest => _latest;
+
+    /// <summary>Looks at the schedule every <see cref="Tick"/> until cancelled, starting at once.</summary>
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            try
+            {
+                await TickAsync(cancellationToken);
+                _failing = false;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                // Logged once until a tick works again, not every minute.
+                if (!_failing)
+                {
+                    LogTickFailed(logger, exception);
+                    _failing = true;
+                }
+            }
+
+            try
+            {
+                await Task.Delay(Tick, time, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>What <see cref="RunAsync"/> does every <see cref="Tick"/>: checks if it is time, then installs if it is time.</summary>
+    public async Task TickAsync(CancellationToken cancellationToken = default)
+    {
+        var schedule = await schedules.FindAsync(cancellationToken) ?? UpdateSchedule.Off;
+        if (!schedule.Checks)
+        {
+            // Turned on again, it checks at once.
+            _checkedAt = null;
+            Publish(null);
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        if (_checkedAt is not { } checkedAt || now - checkedAt >= CheckInterval)
+        {
+            // An hour until the next try, also when this one fails.
+            _checkedAt = now;
+            await CheckAsync(cancellationToken);
+        }
+
+        if (schedule.Installs && _latest is { IsNewer: true } check)
+        {
+            await InstallAsync(schedule, check.Latest.Version, cancellationToken);
+        }
+    }
+
+    private async Task CheckAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            Publish(new ReleaseCheck(installed.Version, await releases.GetLatestAsync(cancellationToken)));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            // The newest release it knew stays.
+            LogFeedUnreachable(logger, exception);
+        }
+    }
+
+    private async Task InstallAsync(UpdateSchedule schedule, ReleaseVersion version, CancellationToken cancellationToken)
+    {
+        var local = time.GetLocalNow();
+        var today = DateOnly.FromDateTime(local.DateTime);
+        if (local.Hour != schedule.InstallHour || _askedOn == today)
+        {
+            return;
+        }
+
+        if (await updater.ReadStatusAsync(cancellationToken) is { State: UpdateState.RolledBack or UpdateState.Refused or UpdateState.Failed } last
+            && last.Version == version.ToString())
+        {
+            _askedOn = today;
+            LogNotAgain(logger, version, last.State);
+            return;
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        var asked = await scope.ServiceProvider.GetRequiredService<PanelUpdates>().RequestOnScheduleAsync(version, cancellationToken);
+
+        // While another update runs, it asks again at the next tick, if still in the hour.
+        if (asked.Error == UpdateErrors.Busy)
+        {
+            return;
+        }
+
+        _askedOn = today;
+        if (asked.Error is { } error)
+        {
+            LogNotAsked(logger, version, error.Message);
+        }
+    }
+
+    private void Publish(ReleaseCheck? latest)
+    {
+        if (latest != _latest)
+        {
+            _latest = latest;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The update schedule could not do its work; it tries again in a minute")]
+    private static partial void LogTickFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The schedule could not ask GitHub for the newest release; it asks again in an hour")]
+    private static partial void LogFeedUnreachable(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The schedule does not ask for release {Version} again, as its last update ended {State}")]
+    private static partial void LogNotAgain(ILogger logger, ReleaseVersion version, UpdateState state);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The schedule could not ask for release {Version}: {Reason}")]
+    private static partial void LogNotAsked(ILogger logger, ReleaseVersion version, string reason);
+}

@@ -6,6 +6,7 @@ namespace GameDeck.Simulation.Updates;
 public sealed class SimulatedReleaseFeed : IReleaseFeed
 {
     private volatile Release? _latest;
+    private int _asked;
 
     /// <summary>The release it gives as the newest; null to fail.</summary>
     public Release? Latest
@@ -14,8 +15,14 @@ public sealed class SimulatedReleaseFeed : IReleaseFeed
         set => _latest = value;
     }
 
-    public Task<Release> GetLatestAsync(CancellationToken cancellationToken = default) =>
-        _latest is { } latest
+    /// <summary>How often it was asked for the newest release.</summary>
+    public int Asked => Volatile.Read(ref _asked);
+
+    public Task<Release> GetLatestAsync(CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _asked);
+        return _latest is { } latest
             ? Task.FromResult(latest)
             : Task.FromException<Release>(new HttpRequestException("The simulated release feed has no release."));
+    }
 }
