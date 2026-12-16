@@ -29,6 +29,14 @@
     <NuGetAuditLevel>low</NuGetAuditLevel>
   </PropertyGroup>
 
+  <PropertyGroup Label="Version">
+    <!-- The release, such as 2026.12.16.1, which the release job passes in; any other build
+         is a development build. The panel shows it and compares it with newer releases. -->
+    <GameDeckVersion Condition="'$(GameDeckVersion)' == ''">development</GameDeckVersion>
+    <InformationalVersion>$(GameDeckVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
   <PropertyGroup Label="Reproducible builds" Condition="'$(CI)' == 'true'">
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>

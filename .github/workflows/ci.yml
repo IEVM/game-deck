@@ -9,10 +9,11 @@ on:
 permissions:
   contents: read
 
-# A new push to the same branch or pull request cancels the run it replaces.
+# A new push to a pull request cancels the run it replaces. Runs on main are never
+# cancelled, as each may end in a release; the release job takes its turn below.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-test:
@@ -50,10 +51,15 @@ jobs:
   image:
     name: Release image
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # the scan's findings, in the Security tab
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       # The image builds with Microsoft's SDK image, not the flake's, and restores in locked mode.
       - name: Build
@@ -61,6 +67,16 @@ jobs:
 
       - name: Run
         run: .github/scripts/test-image.sh gamedeck:ci
+
+      - name: Scan
+        run: nix develop --command .github/scripts/scan-image.sh gamedeck:ci trivy.sarif
+
+      # Also when the scan failed, so its findings show.
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: ${{ !cancelled() && hashFiles('trivy.sarif') != '' }}
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
 
   lint:
     name: Lint
@@ -82,7 +98,114 @@ jobs:
         run: nix develop --command actionlint
 
       - name: Shell scripts
-        run: nix develop --command shellcheck .github/scripts/*.sh
+        run: |
+          nix develop --command shellcheck .github/scripts/*.sh
+          .github/scripts/test-next-version.sh
+
+  # Every push to main that passes the checks above is a release, such as 2026.12.16.1:
+  # the image on GitHub's container registry, tagged with the version and latest, with a
+  # signed attestation of how it was built, and a GitHub release with the changes.
+  release:
+    name: Release
+    needs: [build-test, image, lint, secrets]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # One release at a time. A run waiting here is replaced by a newer one, whose release
+    # has its changes too.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write # the tag and the GitHub release
+      packages: write # the image
+      id-token: write # signing the attestation
+      attestations: write # storing it
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      # The steps after this one run only with a version. Without one, main has moved on,
+      # and the newer commit's release, which has this commit's changes too, must stay
+      # the latest.
+      - name: Version
+        run: |
+          main=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$main" != "$GITHUB_SHA" ]; then
+            echo "::notice::Not released: main has moved on to $main, whose release has these changes too."
+            exit 0
+          fi
+
+          version=$(git ls-remote --tags --refs origin | sed 's|.*refs/tags/||' \
+            | .github/scripts/next-version.sh "$(date --utc +%Y.%m.%d)")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      # Built again, with the version stamped in, so the image is tested and scanned again.
+      - name: Build
+        if: env.VERSION
+        run: >-
+          docker build --tag "$IMAGE:$VERSION"
+          --build-arg GAMEDECK_VERSION="$VERSION"
+          --label org.opencontainers.image.version="$VERSION"
+          --label org.opencontainers.image.revision="$GITHUB_SHA"
+          .
+
+      - name: Run
+        if: env.VERSION
+        run: .github/scripts/test-image.sh "$IMAGE:$VERSION"
+
+      - name: Scan
+        if: env.VERSION
+        run: nix develop --command .github/scripts/scan-image.sh "$IMAGE:$VERSION"
+
+      - name: Push
+        if: env.VERSION
+        id: push
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          docker push --quiet "$IMAGE:$VERSION"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq --raw-output .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: env.VERSION
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          # Storage records are for organizations' repositories.
+          create-storage-record: false
+
+      # Only once the image is attested, as self-updates take the latest.
+      - name: Tag as latest
+        if: env.VERSION
+        run: |
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push --quiet "$IMAGE:latest"
+
+      - name: GitHub release
+        if: env.VERSION
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --notes "$(cat <<EOF
+          \`\`\`sh
+          docker pull $IMAGE:$VERSION
+          \`\`\`
+
+          The image's digest is \`$DIGEST\`. To check that this repository's workflow built it:
+
+          \`\`\`sh
+          gh attestation verify oci://$IMAGE:$VERSION --repo $GH_REPO
+          \`\`\`
+          EOF
+          )"
 
   commits:
     name: Commit messages

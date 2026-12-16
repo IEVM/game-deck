@@ -4,6 +4,14 @@ A self-hosted control panel for game servers that run as Docker containers on a 
 
 **Status:** being rewritten in .NET. Not usable yet. What is planned, and in which order, is in the [implementation plan](docs/implementation-plan.md).
 
+## Releases
+
+Every change merged into `main` that passes CI is released: a [GitHub release](https://github.com/IEVM/game-deck/releases) named by its date and the number of the release that day, such as `2026.12.16.1`, and the image `ghcr.io/ievm/game-deck`, tagged with that version and `latest`. Each image comes with a signed attestation that this repository's workflow built it, from which commit:
+
+```sh
+gh attestation verify oci://ghcr.io/ievm/game-deck:2026.12.16.1 --repo IEVM/game-deck
+```
+
 ## Development
 
 ### Prerequisites
@@ -51,7 +59,7 @@ The reasons behind this layout are in the [implementation plan](docs/implementat
 
 - Work happens on a branch and reaches `main` only through a pull request that the owner has approved.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `test:`, `refactor:`, `build:`, `ci:`, `docs:`, `chore:`), with a subject of at most 72 characters. Each commit builds and passes the tests.
-- CI must pass: build and tests, lint (.NET and Nix formatting, ShellCheck, actionlint), commit messages, a secret scan and CodeQL.
+- CI must pass: build and tests, lint (.NET and Nix formatting, ShellCheck, actionlint), the release image (built, run locked down and scanned with Trivy), commit messages, a secret scan and CodeQL.
 - Pull requests are merged with rebase, so their commits stay in the history as written.
 
 ## Security

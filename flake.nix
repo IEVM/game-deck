@@ -21,6 +21,7 @@
             pkgs.actionlint
             pkgs.gitleaks
             pkgs.shellcheck
+            pkgs.trivy
             pkgs.nixfmt
           ];
 
