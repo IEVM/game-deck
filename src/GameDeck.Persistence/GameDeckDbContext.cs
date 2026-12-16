@@ -6,6 +6,7 @@ using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
 using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Servers;
+using GameDeck.Persistence.Updates;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,8 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
     internal DbSet<ServerPermissionGrant> ServerPermissions => Set<ServerPermissionGrant>();
 
     internal DbSet<StoredCapacityLimits> CapacityLimits => Set<StoredCapacityLimits>();
+
+    internal DbSet<StoredUpdateSchedule> UpdateSchedule => Set<StoredUpdateSchedule>();
 
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
 
@@ -53,6 +56,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new ServerConfiguration());
         builder.ApplyConfiguration(new ServerPermissionGrantConfiguration());
         builder.ApplyConfiguration(new StoredCapacityLimitsConfiguration());
+        builder.ApplyConfiguration(new StoredUpdateScheduleConfiguration());
         builder.ApplyConfiguration(new ActivityEntryConfiguration());
     }
 }

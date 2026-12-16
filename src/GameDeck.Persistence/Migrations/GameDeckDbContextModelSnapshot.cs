@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215202543_AddExclusiveGroups";
+    public override string LastMigrationId => "20261216125725_AddUpdateSchedule";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -214,6 +214,30 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ServerId");
 
                 b.ToTable("ServerPermissions");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Updates.StoredUpdateSchedule", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Checks")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("InstallHour")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Installs")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.ToTable("UpdateSchedule", t =>
+                    {
+                        t.HasCheckConstraint("CK_UpdateSchedule_InstallHour", "InstallHour BETWEEN 0 AND 23");
+
+                        t.HasCheckConstraint("CK_UpdateSchedule_OneRow", "Id = 1");
+                    });
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>

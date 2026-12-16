@@ -2,10 +2,12 @@ using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Servers;
+using GameDeck.Core.Updates;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
 using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Servers;
+using GameDeck.Persistence.Updates;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +46,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddSingleton<IServerStore, ServerStore>();
         services.AddSingleton<IServerPermissionStore, ServerPermissionStore>();
         services.AddSingleton<ICapacityLimitsStore, CapacityLimitsStore>();
+        services.AddSingleton<IUpdateScheduleStore, UpdateScheduleStore>();
         services.AddSingleton<IActivityLog, ActivityLog>();
 
         return services;
