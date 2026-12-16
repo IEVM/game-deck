@@ -1,9 +1,11 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Ui.Accounts;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 
@@ -24,6 +26,12 @@ public static class UiServiceCollectionExtensions
         services.AddMudServices();
         AddSignIn(services);
 
+        // Tell browsers to use HTTPS for a year once they have seen the panel over it.
+        services.AddHsts(hsts => hsts.MaxAge = TimeSpan.FromDays(365));
+
+        // Responses do not name the web server.
+        services.Configure<KestrelServerOptions>(kestrel => kestrel.AddServerHeader = false);
+
         var options = services.AddOptions<UiOptions>();
         if (configure is not null)
         {
@@ -41,8 +49,8 @@ public static class UiServiceCollectionExtensions
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddIdentityCookies();
 
-        // Cookies are only sent over HTTPS (Caddy provides it; browsers treat localhost as
-        // secure), and the __Host- prefix keeps them from being set by another subdomain.
+        // Cookies are only sent over HTTPS (tailscale serve provides it; browsers treat
+        // localhost as secure), and the __Host- prefix keeps them from being set by another subdomain.
         services.ConfigureApplicationCookie(cookie =>
         {
             cookie.Cookie.Name = "__Host-GameDeck";
@@ -61,8 +69,8 @@ public static class UiServiceCollectionExtensions
             cookie.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         });
         // Antiforgery refuses to work over plain HTTP when its cookie is HTTPS-only, and
-        // the hosts run on http://localhost while developing. Behind Caddy requests are
-        // HTTPS, so the cookie is secure there. It only pairs with the token in each form.
+        // the hosts run on http://localhost while developing. Behind tailscale serve requests
+        // are HTTPS, so the cookie is secure there. It only pairs with the token in each form.
         services.AddAntiforgery(antiforgery =>
         {
             antiforgery.Cookie.Name = "GameDeck.Antiforgery";
