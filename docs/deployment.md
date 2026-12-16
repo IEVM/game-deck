@@ -139,7 +139,14 @@ findmnt /mnt/backups
 
 ## Updating
 
-The updater installs a newer release when asked. In the panel, open **Updates** (under Owner), press **Check for updates**, and then **Update to …**. The page shows how the update goes, and the last few updates; the panel itself is gone for about a minute while the new release starts, so reload the page then. The panel asks GitHub for the newest release only when you press the button.
+The updater installs a newer release when asked. In the panel, open **Updates** (under Owner), press **Check for updates**, and then **Update to …**. The page shows how the update goes, and the last few updates; the panel itself is gone for about a minute while the new release starts, so reload the page then. The panel asks GitHub for the newest release only when you press the button, or every hour if the schedule checks.
+
+To have it done for you, use **Schedule** on the same page, and press **Save**. Both parts are off until you turn them on:
+
+- **Check for new releases every hour**: the panel asks GitHub every hour, and marks **Updates** in the menu with a dot when a newer release is out.
+- **Install them at**: once a day, in the hour you pick, the panel asks the updater for the newest release if it is newer than the one that runs. It does not ask again on its own for a release whose last update was rolled back, refused or failed, so a broken release does not stop the panel every night; you can still install it with the button. The activity log lists these updates as by "Schedule".
+
+The hour is on the host's clock: the panel reads it from the host's `/etc/localtime` when it starts, and the card names the time zone it found. After changing the host's time zone, recreate the panel so that it sees the new one: `docker compose up -d --force-recreate panel`.
 
 The same from the installation folder on the host, with the version from the [releases page](https://github.com/IEVM/game-deck/releases):
 
@@ -166,6 +173,7 @@ An installation from before the updater gets it from a newer release's `install.
 - `docker compose logs panel` shows the panel's log. "Lost the connection to the container runtime" means it cannot reach Docker through the proxy.
 - `docker compose logs docker-proxy | grep "blocked request"` lists what the proxy refused. The panel never asks for anything else, so an entry here is a bug: please report it.
 - `docker compose exec updater cat /updates/status /updates/install.log` shows how the last update went, and what the release's `install.sh` printed.
+- `docker compose logs panel | grep "host's clock"` shows the time zone the panel found. If it is not the one `timedatectl` shows on the host, the host's time zone changed after the panel started: `docker compose up -d --force-recreate panel`.
 - `tailscale serve status` shows what Tailscale serves.
 
 ## Removing

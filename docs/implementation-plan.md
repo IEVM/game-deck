@@ -314,7 +314,7 @@ Every push to `main` that passes CI is a release: a GitHub release named by the 
 5. self-update ([ADR 7](adr/0007-self-update.md)), in three pull requests:
    1. the updater: a sidecar without network that takes a request for a version from a shared volume, checks that the release is newer and that this repository's workflow signed it, backs up the panel's data and the installation's files, runs the release's `install.sh`, and puts both back if the new release does not become healthy. CI runs it on a local registry with a good, a broken and an unsigned release;
    2. the panel's side: an Updates page for the owner with the running and the newest release, an "Update" button, the updater's live status and the last updates, and updates in the activity log. In three pull requests before the page (the folder the panel asks in, checking and asking, following the updater), and the page itself, which the playground tries out with an updater that goes through every outcome in turn;
-   3. the schedule: a check for new releases and an optional nightly install, both off until the owner turns them on;
+   3. the schedule: a check for new releases every hour and an optional install once a day, in the owner's hour on the host's clock, both off until the owner turns them on; a release whose update did not work is not installed again on its own. In three pull requests: the setting, the job, and the page with a dot in the menu for a newer release;
 6. a ZAP scan in CI.
 
 Done when: merging to `main` ends with the homelab running the new version without anyone logging in to the host.
