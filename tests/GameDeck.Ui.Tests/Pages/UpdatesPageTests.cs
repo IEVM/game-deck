@@ -20,6 +20,8 @@ public sealed class UpdatesPageTests : PageTests
 
     private SimulatedReleaseFeed Releases => Panel.Provider.GetRequiredService<SimulatedReleaseFeed>();
 
+    private UpdateScheduler Scheduler => Panel.Provider.GetRequiredService<UpdateScheduler>();
+
     protected override void ConfigurePanel(IServiceCollection services) =>
         services.AddSingleton(new InstalledRelease(_installed));
 
@@ -33,6 +35,68 @@ public sealed class UpdatesPageTests : PageTests
         page.Find("[data-status]").TextContent.ShouldContain("No update yet.");
         page.FindAll("[data-update]").ShouldBeEmpty();
         page.FindAll("[data-no-updater]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Shows_that_nothing_happens_on_its_own_at_first()
+    {
+        var page = Render<Updates>();
+
+        page.WaitForElement("[data-schedule] input[data-checks]").HasAttribute("checked").ShouldBeFalse();
+        page.Find("input[data-installs]").HasAttribute("disabled").ShouldBeTrue();
+        page.Find("[data-save-schedule]").HasAttribute("disabled").ShouldBeTrue();
+        page.Find("[data-clock]").TextContent.ShouldContain($"On the host's clock: {TimeZoneInfo.Utc.DisplayName}.");
+        page.FindAll("[data-checked]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_owner_has_it_install_new_releases_at_an_hour()
+    {
+        var page = Render<Updates>();
+
+        page.WaitForElement("input[data-checks]").Change(true);
+        page.Find("input[data-installs]").Change(true);
+        var hour = page.FindComponent<MudSelect<int>>();
+        await page.InvokeAsync(() => hour.Instance.ValueChanged.InvokeAsync(5));
+        page.Find("[data-save-schedule]").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-saved]").TextContent.ShouldBe("Saved."));
+        page.Find("[data-save-schedule]").HasAttribute("disabled").ShouldBeTrue();
+        page.Find("[data-checked]").TextContent.Trim().ShouldBe("Checks within a minute.");
+        (await ScheduleAsync()).ShouldBe(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 5));
+        page.WaitForAssertion(() => page.Find("[data-history]").TextContent.ShouldContain("No updates yet."));
+    }
+
+    [Fact]
+    public async Task Turning_checks_off_turns_installing_off()
+    {
+        await Panel.Provider.GetRequiredService<IUpdateScheduleStore>()
+            .SetAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4), Cancellation);
+        var page = Render<Updates>();
+
+        page.WaitForElement("input[data-checks]").Change(false);
+
+        page.Find("input[data-installs]").HasAttribute("checked").ShouldBeFalse();
+        page.Find("input[data-installs]").HasAttribute("disabled").ShouldBeTrue();
+        page.Find("[data-save-schedule]").HasAttribute("disabled").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Shows_the_newest_release_the_schedule_found_and_when()
+    {
+        Releases.Latest = new Release(_newer, _notes, DateTimeOffset.UnixEpoch);
+        Panel.Time.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("GameDeck/Test", TimeSpan.FromHours(1), "(UTC+01:00) Test Time", "Test Standard Time"));
+        await Panel.Provider.GetRequiredService<IUpdateScheduleStore>()
+            .SetAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4), Cancellation);
+        var page = Render<Updates>();
+        page.WaitForElement("[data-checked]").TextContent.Trim().ShouldBe("Checks within a minute.");
+
+        await Scheduler.TickAsync(Cancellation);
+
+        page.WaitForAssertion(() => page.Find("[data-latest]").TextContent.ShouldStartWith("2026.12.17.1"));
+        page.Find("[data-update]").TextContent.Trim().ShouldBe("Update to 2026.12.17.1");
+        page.Find("[data-checked]").TextContent.Trim().ShouldBe("Last checked at 13:00.");
+        page.Find("[data-clock]").TextContent.ShouldContain("On the host's clock: (UTC+01:00) Test Time.");
     }
 
     [Fact]
@@ -128,7 +192,14 @@ public sealed class UpdatesPageTests : PageTests
         page.WaitForAssertion(() => page.Find("[data-latest]").TextContent.ShouldStartWith("2026.12.17.1"));
         page.Find("[data-no-updater]").TextContent.ShouldBe(UpdateErrors.NoUpdater.Message);
         page.FindAll("[data-update]").ShouldBeEmpty();
+
+        // It can still check on its own, but not install.
+        page.Find("input[data-checks]").Change(true);
+        page.Find("input[data-installs]").HasAttribute("disabled").ShouldBeTrue();
     }
+
+    private async Task<UpdateSchedule?> ScheduleAsync() =>
+        await Panel.Provider.GetRequiredService<IUpdateScheduleStore>().FindAsync(Cancellation);
 
     private static ReleaseVersion Version(string text) =>
         ReleaseVersion.TryParse(text, out var version) ? version : throw new FormatException(text);

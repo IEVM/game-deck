@@ -29,20 +29,27 @@ public sealed partial class UpdateScheduler(
     /// <summary>The name the activity log gives the schedule.</summary>
     public const string ActorName = "Schedule";
 
-    private volatile ReleaseCheck? _latest;
+    private volatile LastCheck? _last;
     private DateTimeOffset? _checkedAt;
     private DateOnly? _askedOn;
     private bool _failing;
 
-    /// <summary>Raised after <see cref="Latest"/> changed.</summary>
+    /// <summary>Raised after each check that worked, and when checking is turned off.</summary>
     public event EventHandler? Changed;
 
     /// <summary>The newest release when it was last checked; null while checking is off or before the first check.</summary>
-    public ReleaseCheck? Latest => _latest;
+    public ReleaseCheck? Latest => _last?.Release;
+
+    /// <summary>When it last checked for the newest release and could; null with <see cref="Latest"/>.</summary>
+    public DateTimeOffset? CheckedAt => _last?.At;
 
     /// <summary>Looks at the schedule every <see cref="Tick"/> until cancelled, starting at once.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        // Without the host's clock in the container, it is UTC; the log makes that plain. The
+        // display name, as the id of a zone found by its rules may be an alias, such as UCT.
+        LogClock(logger, time.LocalTimeZone.DisplayName);
+
         while (true)
         {
             try
@@ -92,20 +99,20 @@ public sealed partial class UpdateScheduler(
         {
             // An hour until the next try, also when this one fails.
             _checkedAt = now;
-            await CheckAsync(cancellationToken);
+            await CheckAsync(now, cancellationToken);
         }
 
-        if (schedule.Installs && _latest is { IsNewer: true } check)
+        if (schedule.Installs && Latest is { IsNewer: true } check)
         {
             await InstallAsync(schedule, check.Latest.Version, cancellationToken);
         }
     }
 
-    private async Task CheckAsync(CancellationToken cancellationToken)
+    private async Task CheckAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
         try
         {
-            Publish(new ReleaseCheck(installed.Version, await releases.GetLatestAsync(cancellationToken)));
+            Publish(new LastCheck(new ReleaseCheck(installed.Version, await releases.GetLatestAsync(cancellationToken)), now));
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
@@ -147,14 +154,17 @@ public sealed partial class UpdateScheduler(
         }
     }
 
-    private void Publish(ReleaseCheck? latest)
+    private void Publish(LastCheck? last)
     {
-        if (latest != _latest)
+        if (last != _last)
         {
-            _latest = latest;
+            _last = last;
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The update schedule follows the host's clock: {TimeZone}")]
+    private static partial void LogClock(ILogger logger, string timeZone);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The update schedule could not do its work; it tries again in a minute")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
@@ -167,4 +177,6 @@ public sealed partial class UpdateScheduler(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The schedule could not ask for release {Version}: {Reason}")]
     private static partial void LogNotAsked(ILogger logger, ReleaseVersion version, string reason);
+
+    private sealed record LastCheck(ReleaseCheck Release, DateTimeOffset At);
 }

@@ -17,7 +17,7 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
     private static readonly ReleaseVersion _installed = Version("2026.12.16.2");
     private static readonly Release _newer = Released("2026.12.17.1");
     private static readonly TimeZoneInfo _hostZone =
-        TimeZoneInfo.CreateCustomTimeZone("GameDeck/Test", TimeSpan.FromHours(1), "Test time", "Test time");
+        TimeZoneInfo.CreateCustomTimeZone("GameDeck/Test", TimeSpan.FromHours(1), "(UTC+01:00) Test Time", "Test Standard Time");
 
     // 04:00 on the host's clock, the next day.
     private static readonly DateTimeOffset _installHour = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);
@@ -60,8 +60,10 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
     {
         await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
 
+        var first = _services.Time.GetUtcNow();
         await Scheduler.TickAsync(Cancellation);
         Scheduler.Latest.ShouldBe(new ReleaseCheck(_installed, _newer));
+        Scheduler.CheckedAt.ShouldBe(first);
 
         _services.Time.Advance(UpdateScheduler.CheckInterval - TimeSpan.FromSeconds(1));
         await Scheduler.TickAsync(Cancellation);
@@ -70,25 +72,29 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
         _services.Time.Advance(TimeSpan.FromSeconds(1));
         await Scheduler.TickAsync(Cancellation);
         Releases.Asked.ShouldBe(2);
+        Scheduler.CheckedAt.ShouldBe(first + UpdateScheduler.CheckInterval);
     }
 
     [Fact]
-    public async Task Tells_whoever_listens_only_when_the_newest_release_changes()
+    public async Task Tells_whoever_listens_after_each_check_that_worked()
     {
         await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
         var told = 0;
         Scheduler.Changed += (_, _) => told++;
 
         await Scheduler.TickAsync(Cancellation);
-        await CheckedAgainAsync();
+        await Scheduler.TickAsync(Cancellation);
         told.ShouldBe(1);
 
         var newest = Released("2026.12.18.1");
         Releases.Latest = newest;
         await CheckedAgainAsync();
-
         told.ShouldBe(2);
         Scheduler.Latest.ShouldBe(new ReleaseCheck(_installed, newest));
+
+        Releases.Latest = null;
+        await CheckedAgainAsync();
+        told.ShouldBe(2);
     }
 
     [Fact]
@@ -97,9 +103,11 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
         await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
         await Scheduler.TickAsync(Cancellation);
 
+        var checkedAt = Scheduler.CheckedAt;
         Releases.Latest = null;
         await CheckedAgainAsync();
         Scheduler.Latest.ShouldBe(new ReleaseCheck(_installed, _newer));
+        Scheduler.CheckedAt.ShouldBe(checkedAt);
 
         await Scheduler.TickAsync(Cancellation);
         Releases.Asked.ShouldBe(2);
@@ -120,6 +128,7 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
         await ScheduleAsync(UpdateSchedule.Off);
         await Scheduler.TickAsync(Cancellation);
         Scheduler.Latest.ShouldBeNull();
+        Scheduler.CheckedAt.ShouldBeNull();
         told.ShouldBe(1);
 
         await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
@@ -270,6 +279,7 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
         using var running = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         var run = Scheduler.RunAsync(running.Token);
         await Eventually.TrueAsync(() => Scheduler.Latest is not null);
+        Logs.GetSnapshot()[0].Message.ShouldBe("The update schedule follows the host's clock: (UTC+01:00) Test Time");
 
         // Turned off, the next tick forgets the release, well before the next check.
         var turnedOff = _services.Time.GetUtcNow();
@@ -301,7 +311,7 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
             services.Time.Advance(UpdateScheduler.Tick);
             return store.Read >= 3;
         });
-        logs.GetSnapshot().ShouldHaveSingleItem().Exception.ShouldBeOfType<InvalidOperationException>();
+        Warnings(logs).ShouldHaveSingleItem().Exception.ShouldBeOfType<InvalidOperationException>();
 
         store.IsBroken = false;
         await store.SetAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4), Cancellation);
@@ -321,7 +331,7 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
 
         await running.CancelAsync();
         await run;
-        logs.Count.ShouldBe(2);
+        Warnings(logs).Count.ShouldBe(2);
     }
 
     private static Task<TestServices> StartAsync(Action<IServiceCollection>? configure = null) =>
@@ -331,6 +341,9 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
             services.AddFakeLogging(logs => logs.FilteredCategories.Add(typeof(UpdateScheduler).FullName!));
             configure?.Invoke(services);
         });
+
+    private static IReadOnlyList<FakeLogRecord> Warnings(FakeLogCollector logs) =>
+        [.. logs.GetSnapshot().Where(record => record.Level == LogLevel.Warning)];
 
     private Task ScheduleAsync(UpdateSchedule schedule) =>
         _services.Provider.GetRequiredService<IUpdateScheduleStore>().SetAsync(schedule, Cancellation);

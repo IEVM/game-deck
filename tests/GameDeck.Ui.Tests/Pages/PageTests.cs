@@ -42,6 +42,9 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         // own scope (OwningComponentBase) is opened in bUnit's services, so it opens one in
         // the panel's to get its scoped services from.
         Services.AddFallbackServiceProvider(Panel.Provider);
+
+        // bUnit has a clock of its own; pages tell the time on the panel's.
+        Services.AddSingleton<TimeProvider>(Panel.Time);
         Services.AddScoped(_ => new PanelScope(Panel.CreateScope()));
         UsesScoped<ServerManagement>();
         UsesScoped<ServerControl>();
