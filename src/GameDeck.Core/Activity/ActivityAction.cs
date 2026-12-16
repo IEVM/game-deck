@@ -29,4 +29,8 @@ public enum ActivityAction
     ServerMemoryPlanned,
     ServerGroupChanged,
     UpdateRequested,
+    UpdateInstalled,
+    UpdateRolledBack,
+    UpdateRefused,
+    UpdateFailed,
 }
