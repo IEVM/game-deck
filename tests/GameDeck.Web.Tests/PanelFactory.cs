@@ -20,8 +20,8 @@ namespace GameDeck.Web.Tests;
 
 /// <summary>
 /// The production host on a fresh database in its own temporary folder, with a clock the
-/// test controls and its log kept for assertions. Its containers and its updater are
-/// simulated, so the tests need no Docker; the adapters have their own tests.
+/// test controls and its log kept for assertions. Its containers, updater and releases are
+/// simulated, so the tests need neither Docker nor GitHub; the adapters have their own tests.
 /// </summary>
 public sealed class PanelFactory : WebApplicationFactory<Program>
 {
@@ -129,6 +129,7 @@ public sealed class PanelFactory : WebApplicationFactory<Program>
             services.Replace(ServiceDescriptor.Singleton<TimeProvider>(Clock));
             services.RemoveAll<IContainerRuntime>();
             services.RemoveAll<IUpdater>();
+            services.RemoveAll<IReleaseFeed>();
             services.AddSimulation();
         });
     }
