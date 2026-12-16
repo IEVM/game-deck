@@ -139,7 +139,9 @@ findmnt /mnt/backups
 
 ## Updating
 
-The updater installs a newer release when asked. Until the panel has a button for it, ask from the installation folder, with the version from the [releases page](https://github.com/IEVM/game-deck/releases):
+The updater installs a newer release when asked. In the panel, open **Updates** (under Owner), press **Check for updates**, and then **Update to …**. The page shows how the update goes, and the last few updates; the panel itself is gone for about a minute while the new release starts, so reload the page then. The panel asks GitHub for the newest release only when you press the button.
+
+The same from the installation folder on the host, with the version from the [releases page](https://github.com/IEVM/game-deck/releases):
 
 ```sh
 cd /opt/gamedeck
