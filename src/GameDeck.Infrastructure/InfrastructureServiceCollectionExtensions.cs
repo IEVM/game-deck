@@ -10,7 +10,7 @@ namespace GameDeck.Infrastructure;
 
 public static class InfrastructureServiceCollectionExtensions
 {
-    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker and the updater.</summary>
+    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the updater and GitHub.</summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -37,6 +37,15 @@ public static class InfrastructureServiceCollectionExtensions
             .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "Updater:Directory must be a full path, such as /updates.")
             .ValidateOnStart();
         services.AddSingleton<IUpdater, FileUpdater>();
+
+        // One client for as long as the panel runs, which opens new connections now and
+        // then, so it follows changes to GitHub's addresses.
+        services.AddKeyedSingleton(GitHubReleaseFeed.ClientKey, (_, _) => new HttpClient(
+            new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(15) })
+        {
+            Timeout = TimeSpan.FromSeconds(15),
+        });
+        services.AddSingleton<IReleaseFeed, GitHubReleaseFeed>();
 
         return services;
     }
