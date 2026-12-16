@@ -160,6 +160,7 @@ jobs:
         run: >-
           docker build --tag "$IMAGE:$VERSION"
           --build-arg GAMEDECK_VERSION="$VERSION"
+          --build-arg GAMEDECK_IMAGE="$IMAGE"
           --label org.opencontainers.image.version="$VERSION"
           --label org.opencontainers.image.revision="$GITHUB_SHA"
           .
@@ -172,11 +173,14 @@ jobs:
         if: env.VERSION
         run: nix develop --command .github/scripts/scan-image.sh "$IMAGE:$VERSION"
 
-      # Installs the image built above, which it finds locally.
+      # The image's own install script, so the script attested below is the one the
+      # attested image carries. It installs the image built above, which it finds locally.
       - name: Install script
         if: env.VERSION
         run: |
-          .github/scripts/build-install.sh "$VERSION" "$IMAGE:$VERSION" > install.sh
+          container=$(docker create "$IMAGE:$VERSION")
+          docker cp "$container:/app/install.sh" install.sh
+          docker rm "$container"
           .github/scripts/test-install.sh install.sh
           sha256sum install.sh > install.sh.sha256
 

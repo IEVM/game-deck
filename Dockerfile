@@ -26,6 +26,13 @@ RUN dotnet publish src/GameDeck.Web/GameDeck.Web.csproj --configuration Release 
         -p:GameDeckVersion="$GAMEDECK_VERSION" \
     && mkdir /data
 
+# The release's install script, carried in the image: verifying the image's attestation
+# verifies the script too, so self-updates take it from the image they verified.
+ARG GAMEDECK_IMAGE=ghcr.io/ievm/game-deck
+COPY deploy/ deploy/
+COPY .github/scripts/build-install.sh .github/scripts/
+RUN .github/scripts/build-install.sh "$GAMEDECK_VERSION" "$GAMEDECK_IMAGE:$GAMEDECK_VERSION" > /app/install.sh
+
 # Chiseled: no shell and no package manager, and it runs as a user without rights. The
 # "extra" variant brings time zones and culture data, for schedules in local time.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra@sha256:62902a8f21a98ade71a906ba685357939da9c385528ca7b36a3708f04e676e7f
