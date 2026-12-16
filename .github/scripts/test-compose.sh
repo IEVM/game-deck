@@ -81,6 +81,10 @@ fi
 grep --quiet 'enter this setup code' <<<"$panel_log" \
   || fail "The panel did not log a setup code for its owner."
 
+# The update schedule runs, on the host's clock that compose.yaml mounts.
+grep "follows the host's clock" <<<"$panel_log" \
+  || fail "The panel's update schedule did not start."
+
 # Any other container on the proxy's network is turned away.
 network="${project}_docker"
 answer=$(docker run --rm --label gamedeck.test --network "$network" busybox:1.37 \
