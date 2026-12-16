@@ -29,4 +29,23 @@ public sealed class ActivityLogTests
         recent[0].SubjectName.ShouldBe("zoe");
         recent[1].ActorId.ShouldBeNull();
     }
+
+    [Fact]
+    public async Task Lists_only_the_actions_asked_for()
+    {
+        await using var services = await TestServices.StartAsync();
+        var log = services.Provider.GetRequiredService<IActivityLog>();
+        var now = services.Time.GetUtcNow();
+
+        await log.RecordAsync(new ActivityEntry(now, ActivityAction.UpdateRequested, null, "lukas", "2026.12.17.1"), Cancellation);
+        await log.RecordAsync(new ActivityEntry(now, ActivityAction.SignedIn, null, "anna"), Cancellation);
+        await log.RecordAsync(new ActivityEntry(now, ActivityAction.UpdateInstalled, null, "Updater", "2026.12.17.1"), Cancellation);
+        await log.RecordAsync(new ActivityEntry(now, ActivityAction.ServerStarted, null, "anna", "Valheim"), Cancellation);
+
+        var updates = await log.ListRecentAsync(5, [ActivityAction.UpdateRequested, ActivityAction.UpdateInstalled], Cancellation);
+
+        updates.Select(entry => entry.Action).ShouldBe([ActivityAction.UpdateInstalled, ActivityAction.UpdateRequested]);
+        (await log.ListRecentAsync(1, [ActivityAction.UpdateRequested], Cancellation)).ShouldHaveSingleItem().SubjectName.ShouldBe("2026.12.17.1");
+        (await log.ListRecentAsync(5, [], Cancellation)).ShouldBeEmpty();
+    }
 }
