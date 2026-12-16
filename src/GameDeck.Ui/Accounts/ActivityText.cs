@@ -41,6 +41,7 @@ public static class ActivityText
             ActivityAction.UpdateRolledBack => $"Went back to the previous release, as release {entry.SubjectName} did not start",
             ActivityAction.UpdateRefused => $"Refused to install release {entry.SubjectName}",
             ActivityAction.UpdateFailed => $"Could not install release {entry.SubjectName}",
+            ActivityAction.UpdateScheduleChanged => "Changed when the panel updates itself",
             _ => entry.Action.ToString(),
         };
 
