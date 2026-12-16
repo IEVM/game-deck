@@ -15,6 +15,10 @@ public static class UpdateErrors
         "updates.busy",
         "An update is running. Wait until it has finished.");
 
+    public static Error InvalidSchedule { get; } = new(
+        "updates.invalid-schedule",
+        "Installing on schedule needs checking on schedule, at an hour from 0 to 23.");
+
     public static Error FeedUnreachable { get; } = new(
         "updates.feed-unreachable",
         "The panel could not ask GitHub for the newest release. Try again in a moment.");

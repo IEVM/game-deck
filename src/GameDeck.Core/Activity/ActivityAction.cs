@@ -33,4 +33,5 @@ public enum ActivityAction
     UpdateRolledBack,
     UpdateRefused,
     UpdateFailed,
+    UpdateScheduleChanged,
 }

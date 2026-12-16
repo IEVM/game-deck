@@ -15,6 +15,7 @@ public sealed partial class PanelUpdates(
     UserManager<User> users,
     IUpdater updater,
     IReleaseFeed releases,
+    IUpdateScheduleStore schedules,
     InstalledRelease installed,
     IActivityLog activity,
     TimeProvider time,
@@ -88,6 +89,52 @@ public sealed partial class PanelUpdates(
             new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateRequested, owner.UserId, owner.UserName, requested.ToString()),
             cancellationToken);
         await updater.RequestAsync(requested, cancellationToken);
+        return Result.Success();
+    }
+
+    /// <summary>When the panel checks for and installs new releases on its own. For the owner only.</summary>
+    public async Task<Result<UpdateSchedule>> ScheduleAsync(Actor actor, CancellationToken cancellationToken = default)
+    {
+        if (await users.FindActiveAsync(actor) is not { IsOwner: true })
+        {
+            return ServerErrors.OwnerOnly;
+        }
+
+        return await schedules.FindAsync(cancellationToken) ?? UpdateSchedule.Off;
+    }
+
+    /// <summary>
+    /// Changes when the panel checks for and installs new releases on its own. Installing
+    /// needs an updater. For the owner only.
+    /// </summary>
+    public async Task<Result> SetScheduleAsync(Actor actor, UpdateSchedule schedule, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(schedule);
+
+        if (await users.FindActiveAsync(actor) is not { IsOwner: true } owner)
+        {
+            return ServerErrors.OwnerOnly;
+        }
+
+        if (!schedule.IsValid)
+        {
+            return UpdateErrors.InvalidSchedule;
+        }
+
+        if (schedule.Installs && !updater.IsAvailable)
+        {
+            return UpdateErrors.NoUpdater;
+        }
+
+        if ((await schedules.FindAsync(cancellationToken) ?? UpdateSchedule.Off) == schedule)
+        {
+            return Result.Success();
+        }
+
+        await schedules.SetAsync(schedule, cancellationToken);
+        await activity.RecordAsync(
+            new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateScheduleChanged, owner.UserId, owner.UserName, null, schedule.ToString()),
+            cancellationToken);
         return Result.Success();
     }
 

@@ -139,6 +139,70 @@ public sealed class PanelUpdatesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_schedule_is_off_until_the_owner_turns_it_on()
+    {
+        (await WithAsync(updates => updates.ScheduleAsync(_owner, Cancellation))).Value.ShouldBe(UpdateSchedule.Off);
+
+        var schedule = new UpdateSchedule(Checks: true, Installs: true, InstallHour: 3);
+        (await WithAsync(updates => updates.SetScheduleAsync(_owner, schedule, Cancellation))).Succeeded.ShouldBeTrue();
+
+        (await WithAsync(updates => updates.ScheduleAsync(_owner, Cancellation))).Value.ShouldBe(schedule);
+        var entry = (await ActivityAsync())[0];
+        entry.Action.ShouldBe(ActivityAction.UpdateScheduleChanged);
+        entry.ActorId.ShouldBe(_owner.UserId);
+        entry.Details.ShouldBe("checks every hour, installs at 03:00");
+    }
+
+    [Fact]
+    public async Task Setting_the_same_schedule_again_records_nothing()
+    {
+        (await WithAsync(updates => updates.SetScheduleAsync(_owner, UpdateSchedule.Off, Cancellation))).Succeeded.ShouldBeTrue();
+
+        (await ActivityAsync()).ShouldNotContain(entry => entry.Action == ActivityAction.UpdateScheduleChanged);
+    }
+
+    [Theory]
+    [InlineData(false, true, 4)]
+    [InlineData(true, false, 24)]
+    [InlineData(true, true, -1)]
+    public async Task Refuses_a_schedule_that_cannot_be(bool checks, bool installs, int hour)
+    {
+        var set = await WithAsync(updates => updates.SetScheduleAsync(_owner, new UpdateSchedule(checks, installs, hour), Cancellation));
+
+        set.Error.ShouldBe(UpdateErrors.InvalidSchedule);
+        (await WithAsync(updates => updates.ScheduleAsync(_owner, Cancellation))).Value.ShouldBe(UpdateSchedule.Off);
+    }
+
+    [Fact]
+    public async Task Installing_on_schedule_needs_an_updater_and_checking_does_not()
+    {
+        Updater.IsAvailable = false;
+
+        (await WithAsync(updates => updates.SetScheduleAsync(_owner, new UpdateSchedule(true, true, 4), Cancellation)))
+            .Error.ShouldBe(UpdateErrors.NoUpdater);
+        (await WithAsync(updates => updates.SetScheduleAsync(_owner, new UpdateSchedule(true, false, 4), Cancellation)))
+            .Succeeded.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_friend_can_neither_see_nor_change_the_schedule()
+    {
+        var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
+
+        (await WithAsync(updates => updates.ScheduleAsync(friend, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
+        (await WithAsync(updates => updates.SetScheduleAsync(friend, new UpdateSchedule(true, false, 4), Cancellation)))
+            .Error.ShouldBe(ServerErrors.OwnerOnly);
+    }
+
+    [Theory]
+    [InlineData(false, false, 4, "off")]
+    [InlineData(true, false, 4, "checks every hour")]
+    [InlineData(true, true, 0, "checks every hour, installs at 00:00")]
+    [InlineData(true, true, 23, "checks every hour, installs at 23:00")]
+    public void A_schedule_says_itself_in_words(bool checks, bool installs, int hour, string words) =>
+        new UpdateSchedule(checks, installs, hour).ToString().ShouldBe(words);
+
+    [Fact]
     public async Task The_owner_sees_the_latest_updates_and_nothing_else()
     {
         var log = _services.Provider.GetRequiredService<IActivityLog>();
