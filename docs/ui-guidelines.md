@@ -57,6 +57,15 @@ The look is the first GameDeck's: dark navy surfaces, a teal accent, flat cards 
 - Interactive pages use MudBlazor's inputs (`MudTextField` and so on).
 - The account pages (sign-in, setup, password, two-factor) are plain forms, where MudBlazor's inputs do not work. They use `AccountField` for text boxes and MudBlazor only for what needs no interaction: buttons, alerts and text. They live in `Components/Account/` and share `AccountLayout`.
 
+## Scripts, styles and other sites
+
+Every response carries a content security policy (`Security/SecurityHeaders.cs`):
+
+- Scripts come only from the panel's own files. An inline script runs only with this response's nonce, `nonce="@HttpContext.CspNonce()"`; event handler attributes such as `onclick` never run. Behaviour belongs in components.
+- Styles may be inline: MudBlazor needs it, and so do widths drawn from data, such as the capacity bar.
+- Nothing is loaded from another site: no fonts, images or scripts from a CDN. Links to other sites are fine; they open without a referrer.
+- The panel cannot be shown in a frame.
+
 ## Layout and phones
 
 - Usable on a phone, designed for a desktop. Below 960 px the navigation drawer closes and a top bar with a menu button appears.
