@@ -5,6 +5,7 @@ using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Servers;
+using GameDeck.Core.Updates;
 using GameDeck.Testing;
 using GameDeck.Ui.Accounts;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +32,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         // bUnit waits a second by default, too short when every test project runs at once.
         DefaultWaitTimeout = Eventually.Patience;
 
-        Panel = await TestServices.StartAsync();
+        Panel = await TestServices.StartAsync(ConfigurePanel);
         Owner = await Panel.CreateOwnerAsync();
 
         Services.AddMudServices();
@@ -48,12 +49,21 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<ServerAccess>();
         UsesScoped<ServerCapacity>();
         UsesScoped<AccountManagement>();
+        UsesScoped<PanelUpdates>();
 
         _authorization = AddAuthorization();
         await SignInAsync(Owner);
     }
 
-    /// <summary>Signs in as this account, with the claims the sign-in cookie would carry, for the pages rendered next.</summary>
+    /// <summary>Changes the panel's services before it starts, such as the release it runs.</summary>
+    protected virtual void ConfigurePanel(IServiceCollection services)
+    {
+    }
+
+    /// <summary>
+    /// Signs in as this account, with the claims the sign-in cookie would carry and the
+    /// policies they meet, as if its setup were done, for the pages rendered next.
+    /// </summary>
     protected async Task SignInAsync(Actor actor)
     {
         var user = await Panel.FindUserAsync(actor);
@@ -61,6 +71,9 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         _authorization.SetClaims(
             new Claim(ClaimTypes.NameIdentifier, user.UserId.Value.ToString()),
             new Claim(AccountClaims.Role, user.Role.ToString()));
+        _authorization.SetPolicies(user.IsOwner
+            ? [AccountPolicies.SignedIn, AccountPolicies.Ready, AccountPolicies.Owner]
+            : [AccountPolicies.SignedIn, AccountPolicies.Ready]);
     }
 
     /// <summary>Signs out, for the pages rendered next.</summary>

@@ -1,0 +1,220 @@
+@page "/updates"
+@attribute [Authorize(Policy = AccountPolicies.Owner)]
+@using System.Globalization
+@using GameDeck.Core.Activity
+@using GameDeck.Core.Updates
+@inherits OwningComponentBase<PanelUpdates>
+@inject UpdateMonitor Monitor
+@inject IDialogService Dialogs
+
+<PageTitle>Updates · GameDeck</PageTitle>
+
+<PageHeading Eyebrow="Owner" Title="Updates">
+    GameDeck installs only newer releases that its release workflow built and signed. It backs up its data first, and goes back if the new release does not start.
+</PageHeading>
+
+@if (!Service.HasUpdater)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-6" data-no-updater>@UpdateErrors.NoUpdater.Message</MudAlert>
+}
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-6" ShowCloseIcon="true" CloseIconClicked="() => _error = null" data-error>@_error</MudAlert>
+}
+
+<MudGrid Spacing="4" Class="mb-6">
+    <MudItem xs="12" md="6">
+        <MudPaper Outlined="true" Class="gd-card pa-5 mud-height-full" data-release>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Release</MudText>
+            <dl class="gd-facts mt-3">
+                <dt class="gd-label">Running</dt>
+                <dd data-installed>@Running</dd>
+                @if (_check is { } check)
+                {
+                    <dt class="gd-label">Newest</dt>
+                    <dd data-latest>
+                        @check.Latest.Version
+                        <span class="gd-muted">· @check.Latest.PublishedAt.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture) ·</span>
+                        <MudLink Href="@check.Latest.Page.ToString()" Target="_blank" rel="noopener noreferrer">Release notes</MudLink>
+                    </dd>
+                }
+            </dl>
+
+            @if (_check is { IsNewer: false })
+            {
+                <MudText Class="gd-muted mt-2" data-up-to-date>This is the newest release.</MudText>
+            }
+
+            <div class="d-flex flex-wrap gap-2 mt-4">
+                @if (_check is { IsNewer: true } newer && Service.HasUpdater)
+                {
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy || IsRunning" OnClick="() => UpdateAsync(newer.Latest.Version)" data-update>
+                        Update to @newer.Latest.Version
+                    </MudButton>
+                }
+                <MudButton Variant="@(_check is { IsNewer: true } ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" Disabled="_busy" OnClick="CheckAsync" data-check>
+                    Check for updates
+                </MudButton>
+            </div>
+            @if (IsRunning && _check is { IsNewer: true })
+            {
+                <MudText Typo="Typo.caption" Class="gd-muted mt-2">An update is running. Wait until it has finished.</MudText>
+            }
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="6">
+        <MudPaper Outlined="true" Class="gd-card pa-5 mud-height-full" data-status>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Latest update</MudText>
+            @if (Monitor.Status is not { } status)
+            {
+                <MudText Class="gd-muted mt-3">No update yet.</MudText>
+            }
+            else
+            {
+                <div class="d-flex align-center gap-2 mt-3">
+                    <MudChip T="string" Color="ColourOf(status.State)" Variant="Variant.Outlined" Size="Size.Small" data-state>@Describe(status.State)</MudChip>
+                    <MudText Typo="Typo.body2" Class="gd-muted">@status.Version · @status.At.ToLocalTime().ToString("d MMM HH:mm:ss", CultureInfo.InvariantCulture)</MudText>
+                </div>
+                <MudText Class="mt-2" data-message>@status.Message</MudText>
+                @if (!status.IsFinished)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+                    <MudText Typo="Typo.caption" Class="gd-muted mt-2">
+                        The panel stops while it installs the new release. Reload this page once it is back.
+                    </MudText>
+                }
+            }
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<div class="d-flex align-center justify-space-between mb-2">
+    <MudText Typo="Typo.h6" HtmlTag="h2">Recent updates</MudText>
+    <MudLink Href="activity">All activity</MudLink>
+</div>
+@if (_history is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_history.Count == 0)
+{
+    <MudPaper Outlined="true" Class="gd-empty" data-history>
+        <MudText>No updates yet.</MudText>
+    </MudPaper>
+}
+else
+{
+    <MudTable Items="_history" Outlined="true" Elevation="0" Class="gd-card" Breakpoint="Breakpoint.Sm" Dense="true" data-history>
+        <HeaderContent>
+            <MudTh>When</MudTh>
+            <MudTh>Who</MudTh>
+            <MudTh>What</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="When" Class="gd-nowrap">@context.OccurredAt.ToLocalTime().ToString("d MMM HH:mm:ss", CultureInfo.InvariantCulture)</MudTd>
+            <MudTd DataLabel="Who">@(context.ActorName ?? "Someone")</MudTd>
+            <MudTd DataLabel="What">@ActivityText.Describe(context)</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private const int ShownUpdates = 5;
+
+    private Actor _actor = Actor.Anonymous;
+    private ReleaseCheck? _check;
+    private IReadOnlyList<ActivityEntry>? _history;
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    private bool IsRunning => Monitor.Status is { IsFinished: false };
+
+    private string Running => Service.Installed?.ToString() ?? PanelVersion.Current;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Monitor.Changed += OnChanged;
+        _actor = (await AuthenticationState).User.ToActor();
+        await LoadHistoryAsync();
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        var history = await Service.HistoryAsync(_actor, ShownUpdates);
+        _history = history.Succeeded ? history.Value : [];
+        _error = history.Error?.Message ?? _error;
+    }
+
+    private async Task CheckAsync()
+    {
+        _busy = true;
+        _error = null;
+        var check = await Service.CheckAsync(_actor);
+        _check = check.Succeeded ? check.Value : _check;
+        _error = check.Error?.Message;
+        _busy = false;
+    }
+
+    private async Task UpdateAsync(ReleaseVersion version)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Update to release {version}?",
+            $"The panel stops for about a minute while it backs up its data and starts release {version}. Game servers keep running. If the new release does not start, the panel goes back to {Running}, with its data as it was.",
+            yesText: "Update",
+            cancelText: "Cancel");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        var asked = await Service.RequestAsync(_actor, version.ToString());
+        _error = asked.Error?.Message;
+        await LoadHistoryAsync();
+        _busy = false;
+    }
+
+    // Raised on the monitor's thread; rendering belongs on the page's. An update that has
+    // ended is in the activity log by then.
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        await LoadHistoryAsync();
+        StateHasChanged();
+    });
+
+    private static string Describe(UpdateState state) => state switch
+    {
+        UpdateState.Verifying => "Checking",
+        UpdateState.BackingUp => "Backing up",
+        UpdateState.Installing => "Installing",
+        UpdateState.RollingBack => "Going back",
+        UpdateState.Done => "Installed",
+        UpdateState.RolledBack => "Rolled back",
+        UpdateState.Refused => "Refused",
+        _ => "Failed",
+    };
+
+    private static Color ColourOf(UpdateState state) => state switch
+    {
+        UpdateState.Done => Color.Success,
+        UpdateState.RolledBack or UpdateState.RollingBack => Color.Warning,
+        UpdateState.Refused or UpdateState.Failed => Color.Error,
+        _ => Color.Info,
+    };
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Monitor.Changed -= OnChanged;
+        }
+
+        base.Dispose(disposing);
+    }
+}
