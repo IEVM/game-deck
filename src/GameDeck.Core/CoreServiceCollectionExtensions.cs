@@ -3,6 +3,7 @@ using GameDeck.Core.Activity;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
+using GameDeck.Core.Updates;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -14,7 +15,7 @@ public static class CoreServiceCollectionExtensions
     /// <summary>
     /// Adds the services of GameDeck.Core: use cases and domain services, and Identity's
     /// account rules. Identity's storage comes from the persistence layer, and the
-    /// container runtime from Infrastructure or Simulation.
+    /// container runtime, the updater and the release feed from Infrastructure or Simulation.
     /// </summary>
     public static IServiceCollection AddCore(this IServiceCollection services)
     {
@@ -40,6 +41,9 @@ public static class CoreServiceCollectionExtensions
 
         services.AddSingleton<ContainerMonitor>();
         services.AddHostedService<ContainerMonitorService>();
+
+        services.TryAddSingleton(InstalledRelease.Current);
+        services.AddScoped<PanelUpdates>();
 
         return services;
     }
