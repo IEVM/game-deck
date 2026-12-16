@@ -1,0 +1,80 @@
+using GameDeck.Core.Accounts;
+using GameDeck.Core.Activity;
+using GameDeck.Core.Servers;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
+
+namespace GameDeck.Core.Updates;
+
+/// <summary>
+/// Updates the panel: the owner checks for the newest release and asks the updater for
+/// one. The updater checks the release again, installs it and goes back if it fails, and
+/// says how it went in its status.
+/// </summary>
+public sealed partial class PanelUpdates(
+    UserManager<User> users,
+    IUpdater updater,
+    IReleaseFeed releases,
+    InstalledRelease installed,
+    IActivityLog activity,
+    TimeProvider time,
+    ILogger<PanelUpdates> logger)
+{
+    /// <summary>The newest release, next to the one that runs. For the owner only.</summary>
+    public async Task<Result<ReleaseCheck>> CheckAsync(Actor actor, CancellationToken cancellationToken = default)
+    {
+        if (await users.FindActiveAsync(actor) is not { IsOwner: true })
+        {
+            return ServerErrors.OwnerOnly;
+        }
+
+        try
+        {
+            return new ReleaseCheck(installed.Version, await releases.GetLatestAsync(cancellationToken));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogFeedUnreachable(logger, exception);
+            return UpdateErrors.FeedUnreachable;
+        }
+    }
+
+    /// <summary>Asks the updater for a release newer than the one that runs. For the owner only.</summary>
+    public async Task<Result> RequestAsync(Actor actor, string version, CancellationToken cancellationToken = default)
+    {
+        if (await users.FindActiveAsync(actor) is not { IsOwner: true } owner)
+        {
+            return ServerErrors.OwnerOnly;
+        }
+
+        if (!updater.IsAvailable)
+        {
+            return UpdateErrors.NoUpdater;
+        }
+
+        if (!ReleaseVersion.TryParse(version, out var requested))
+        {
+            return UpdateErrors.NotARelease;
+        }
+
+        if (installed.Version is { } current && requested <= current)
+        {
+            return UpdateErrors.NotNewer(requested, current);
+        }
+
+        if (await updater.ReadStatusAsync(cancellationToken) is { IsFinished: false })
+        {
+            return UpdateErrors.Busy;
+        }
+
+        // Recorded first, so the backup the updater makes has it, and it stays after a rollback.
+        await activity.RecordAsync(
+            new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateRequested, owner.UserId, owner.UserName, requested.ToString()),
+            cancellationToken);
+        await updater.RequestAsync(requested, cancellationToken);
+        return Result.Success();
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not ask for the newest release")]
+    private static partial void LogFeedUnreachable(ILogger logger, Exception exception);
+}

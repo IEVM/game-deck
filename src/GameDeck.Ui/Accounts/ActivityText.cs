@@ -36,6 +36,7 @@ public static class ActivityText
             ActivityAction.CapacityLimitsChanged => "Changed the RAM kept back from servers",
             ActivityAction.ServerMemoryPlanned => $"Changed the RAM planned for {entry.SubjectName}",
             ActivityAction.ServerGroupChanged => $"Changed the exclusive group of {entry.SubjectName}",
+            ActivityAction.UpdateRequested => $"Asked for an update to release {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };
 

@@ -14,7 +14,7 @@ Every green `main` is a release ([ADR 6](0006-releases-and-running-on-the-host.m
 - **An update runs the release's own `install.sh`**, which every image carries at `/app/install.sh` and which the release job publishes. So an update does exactly what installing or repairing that release does, including new Compose files and a new updater, and there is one way to install, tested once.
 - **In a container of its own.** Installing a release can replace the updater's container, so the updater starts the update in a separate, short-lived container from its own image, which outlives that. It runs as root without network, read-only, with only the capabilities needed to write the folder of whoever installed GameDeck and to restore the panel's data with its owner.
 - **Back up, then roll back.** Before installing, the panel is stopped and its data and the installation's files are backed up in the `updates` volume; the last three backups are kept. If the new release does not become healthy, the data and the files are put back and the previous release starts again. The data has to go back too: a new release may migrate the database when it starts, and the old release cannot read a newer database.
-- **The panel decides when** (later parts of step 2): an owner presses a button, or a schedule that is off until the owner turns it on checks for releases and installs them.
+- **The panel decides when.** The owner checks for the newest release, which asks GitHub's public API without a token, and asks for it; later, a schedule that is off until the owner turns it on does the same. The panel asks GitHub only then. It records the request in the activity log before writing it, so the backup the updater makes has the entry, and a rollback keeps it.
 
 ## Consequences
 
