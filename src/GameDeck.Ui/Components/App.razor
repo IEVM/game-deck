@@ -1,3 +1,4 @@
+@using GameDeck.Ui.Security
 @using Microsoft.AspNetCore.Http
 <!DOCTYPE html>
 <html lang="en">
@@ -10,7 +11,8 @@
     <ResourcePreloader />
     <link rel="stylesheet" href="@Assets["_content/MudBlazor/MudBlazor.min.css"]" />
     <link rel="stylesheet" href="@Assets["_content/GameDeck.Ui/app.css"]" />
-    <ImportMap />
+    @* The only inline script; the nonce lets it past the content security policy. *@
+    <ImportMap nonce="@HttpContext.CspNonce()" />
     <HeadOutlet @rendermode="PageRenderMode" />
 </head>
 

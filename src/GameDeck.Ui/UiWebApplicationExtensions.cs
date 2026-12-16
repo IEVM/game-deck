@@ -1,5 +1,6 @@
 using GameDeck.Ui.Accounts;
 using GameDeck.Ui.Components;
+using GameDeck.Ui.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -16,6 +17,11 @@ public static class UiWebApplicationExtensions
     public static WebApplication UseUi(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
+        app.UseSecurityHeaders();
+
+        // Only on HTTPS, as tailscale serve passes requests on, and never for localhost.
+        app.UseHsts();
 
         if (!app.Environment.IsDevelopment())
         {
