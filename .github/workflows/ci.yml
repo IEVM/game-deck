@@ -76,6 +76,9 @@ jobs:
           .github/scripts/build-install.sh ci gamedeck:ci > install.sh
           .github/scripts/test-install.sh install.sh
 
+      - name: Update with the updater
+        run: .github/scripts/test-update.sh gamedeck:ci
+
       - name: Scan
         run: nix develop --command .github/scripts/scan-image.sh gamedeck:ci trivy.sarif
 
