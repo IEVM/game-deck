@@ -4,6 +4,7 @@ This guide installs GameDeck on the machine that runs the game servers, with the
 
 - **The panel**, listening only on `127.0.0.1` of that machine.
 - **A socket proxy**, the only container with access to Docker. It passes on to Docker only what the panel needs, and only for the panel ([ADR 6](adr/0006-releases-and-running-on-the-host.md)).
+- **An updater**, which installs a newer release when asked, only one that this repository's release workflow signed, and goes back to the previous one if it fails ([ADR 7](adr/0007-self-update.md)). It has Docker's socket and no network.
 - **`tailscale serve`**, which serves the panel at `https://<machine>.<tailnet>.ts.net` with a certificate from Tailscale. Only devices on your tailnet, and people you share the machine with, can open it.
 
 
@@ -16,7 +17,7 @@ This guide installs GameDeck on the machine that runs the game servers, with the
 
 ## Install with the script
 
-Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`) and the port (`5080`); Enter takes the default. It uses `sudo` only to create the folder and for `tailscale serve`.
+Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files, the updater and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`) and the port (`5080`); Enter takes the default. It uses `sudo` only to create the folder and for `tailscale serve`.
 
 Download it from the newest release, read it if you like, and run it:
 
@@ -48,20 +49,21 @@ These are the steps the script takes.
    echo "$VERSION"
    ```
 
-2. Make a folder for GameDeck and fetch that release's Compose files into it:
+2. Make a folder for GameDeck and fetch that release's Compose files and updater into it:
 
    ```sh
    sudo mkdir -p /opt/gamedeck && sudo chown "$USER": /opt/gamedeck && cd /opt/gamedeck
-   for file in compose.yaml socket-proxy.env; do
+   for file in compose.yaml socket-proxy.env updater.sh; do
      curl -fsSLO "https://raw.githubusercontent.com/IEVM/game-deck/$VERSION/deploy/$file"
    done
    ```
 
-3. Write the settings. The proxy needs the `docker` group's ID to open Docker's socket; the image is pinned to the release, so it changes only when you update:
+3. Write the settings. The proxy needs the group of Docker's socket to open it, the updater needs the folder's full path, and the image is pinned to the release, so it changes only when you update:
 
    ```sh
    cat > .env <<EOF
-   DOCKER_GID=$(getent group docker | cut -d: -f3)
+   DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+   GAMEDECK_DIR=$(pwd)
    GAMEDECK_IMAGE=ghcr.io/ievm/game-deck:$VERSION
    EOF
    ```
@@ -74,7 +76,7 @@ These are the steps the script takes.
    gh attestation verify "oci://ghcr.io/ievm/game-deck:$VERSION" --repo IEVM/game-deck
    ```
 
-5. Start it, and wait until both containers are healthy:
+5. Start it, and wait until all three containers are healthy:
 
    ```sh
    docker compose up --detach --wait
@@ -137,30 +139,37 @@ findmnt /mnt/backups
 
 ## Updating
 
-Until the panel updates itself, run the new release's `install.sh` in the same folder; it keeps your settings and data. By hand:
+The updater installs a newer release when asked. Until the panel has a button for it, ask from the installation folder, with the version from the [releases page](https://github.com/IEVM/game-deck/releases):
 
-1. Pick the new release and verify it, as in steps 1 and 4 of the installation.
-2. Fetch its `compose.yaml` and `socket-proxy.env` again, as in step 2, as a release can change them.
-3. Set `GAMEDECK_IMAGE` in `.env` to the new version, then:
+```sh
+cd /opt/gamedeck
+docker compose exec updater sh "$PWD/updater.sh" request 2026.12.17.1
+docker compose exec updater cat /updates/status
+```
 
-   ```sh
-   docker compose pull
-   docker compose up --detach --wait
-   ```
+The status says where the update stands, and how it ended:
 
-A new version may change the database when it starts. Going back to an older version is then not safe, so keep the previous release's version at hand only for a release that fails to start.
+- `done`: the new release runs.
+- `rolled-back`: the new release did not become healthy, so the previous one runs again, with its data as before the update. `/updates/install.log` in the updater says why.
+- `refused`: the version is not a release, not newer than the installed one, or not signed by this repository's release workflow. Nothing was changed.
+- `failed`: the release could not be downloaded, or going back failed too; the message says which.
+
+Before installing, the updater stops the panel and backs up its data and the installation's files to the `updates` volume, in `/updates/backups`; it keeps the last three. The panel is down for that and while the new release starts, usually under a minute.
+
+An installation from before the updater gets it from a newer release's `install.sh`, run once in the same folder; it keeps your settings and data. A new release may change the database when it starts, so going back to an older release by hand is not safe once it has run; the updater restores the data when it goes back.
 
 ## When something is wrong
 
-- `docker compose ps` shows whether both containers are running and healthy.
+- `docker compose ps` shows whether the containers are running and healthy.
 - `docker compose logs panel` shows the panel's log. "Lost the connection to the container runtime" means it cannot reach Docker through the proxy.
 - `docker compose logs docker-proxy | grep "blocked request"` lists what the proxy refused. The panel never asks for anything else, so an entry here is a bug: please report it.
+- `docker compose exec updater cat /updates/status /updates/install.log` shows how the last update went, and what the release's `install.sh` printed.
 - `tailscale serve status` shows what Tailscale serves.
 
 ## Removing
 
 ```sh
 sudo tailscale serve --https=443 off
-docker compose down             # keeps the panel's data, in the volume gamedeck_data
-docker compose down --volumes   # also deletes it: accounts, settings, the activity log
+docker compose down             # keeps the panel's data: accounts, settings, the activity log
+docker compose down --volumes   # also deletes it, and the updater's backups of it
 ```
