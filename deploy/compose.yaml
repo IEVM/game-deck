@@ -30,6 +30,8 @@ services:
     volumes:
       - data:/data
       - updates:/updates
+      # The host's clock, so updates install in the owner's hour, not in UTC's.
+      - /etc/localtime:/etc/localtime:ro
     networks:
       - default
       - docker
