@@ -44,6 +44,8 @@ public static class CoreServiceCollectionExtensions
 
         services.TryAddSingleton(InstalledRelease.Current);
         services.AddScoped<PanelUpdates>();
+        services.AddSingleton<UpdateMonitor>();
+        services.AddHostedService<UpdateMonitorService>();
 
         return services;
     }

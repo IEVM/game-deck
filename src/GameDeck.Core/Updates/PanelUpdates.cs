@@ -8,8 +8,8 @@ namespace GameDeck.Core.Updates;
 
 /// <summary>
 /// Updates the panel: the owner checks for the newest release and asks the updater for
-/// one. The updater checks the release again, installs it and goes back if it fails, and
-/// says how it went in its status.
+/// one. The updater checks the release again, installs it and goes back if it fails;
+/// <see cref="UpdateMonitor"/> follows it.
 /// </summary>
 public sealed partial class PanelUpdates(
     UserManager<User> users,
