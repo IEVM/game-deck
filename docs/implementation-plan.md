@@ -33,7 +33,7 @@ Each step starts with a discussion of its approach; nothing is implemented befor
 | Security tooling | See [Security](#security) | Decided |
 | License | AGPL-3.0 | Decided |
 | Homelab host | Debian or Ubuntu with Docker Engine and the Compose plugin; the install script targets these | Decided |
-| Delivery | A release for every green `main`, as a chiseled image with a signed attestation; Docker only through a socket proxy with an allow-list; HTTPS by `tailscale serve`; see [ADR 0006](adr/0006-releases-and-running-on-the-host.md) and the [deployment guide](deployment.md) | Decided |
+| Delivery | A release for every green `main`, as a chiseled image with a signed attestation; Docker only through a socket proxy with an allow-list; HTTPS by `tailscale serve`; see [ADR 0006](adr/0006-releases-and-running-on-the-host.md) and the [deployment guide](deployment.md). Self-update by an updater sidecar that runs the new release's install script, with a backup and rollback; see [ADR 0007](adr/0007-self-update.md) | Decided |
 
 ## Architecture
 
@@ -192,7 +192,7 @@ In CI (the repository is public, so GitHub's security features are free):
 | Trivy on the built image | Vulnerable packages in the container image |
 | GitHub Actions pinned by commit hash, minimal token permissions | A compromised third-party action |
 
-For self-updates, every image CI publishes carries a signed build attestation. The panel only installs an image whose signature proves it was built by this repository's workflow from `main`.
+For self-updates, every image CI publishes carries a signed build attestation. The updater only installs an image whose signature proves it was built by this repository's workflow from `main` ([ADR 0007](adr/0007-self-update.md)).
 
 ## Game catalog
 
@@ -311,7 +311,10 @@ Every push to `main` that passes CI is a release: a GitHub release named by the 
 2. publishing: the image pushed to GitHub's container registry from `main`, with a signed build attestation, a Trivy scan, and the GitHub release;
 3. running it: `compose.yaml` with the panel and the socket proxy, `tailscale serve` for HTTPS with the Tailscale certificate in place of Caddy ([ADR 6](adr/0006-releases-and-running-on-the-host.md)), and a [deployment guide](deployment.md) for doing it by hand: Docker Compose, `tailscale serve`, sharing the machine with another Tailscale user, and preparing the second SSD (format, mount) for backups. The homelab is deployed by hand once, following the guide, next to the old panel until this one does what is still used of it;
 4. the install script, published with each release: `curl -fsSL <release URL>/install.sh | sh`, or download, read and run it. It checks for Docker and Compose, asks for an install folder, writes `compose.yaml` and its settings, sets up `tailscale serve`, and starts the panel, which then asks for the owner account in the browser. It installs the release it was published with, whose Compose files it carries, a checksum and an attestation are published next to it, and running it again repairs an installation without touching its data. CI runs ShellCheck on it and a full install on a clean runner, with stand-ins for Tailscale and sudo;
-5. self-update: the attestation of the new image is checked, the container swapped, its health checked, and the old one put back if it fails; a button and a schedule. Probably two or three pull requests;
+5. self-update ([ADR 7](adr/0007-self-update.md)), in three pull requests:
+   1. the updater: a sidecar without network that takes a request for a version from a shared volume, checks that the release is newer and that this repository's workflow signed it, backs up the panel's data and the installation's files, runs the release's `install.sh`, and puts both back if the new release does not become healthy. CI runs it on a local registry with a good, a broken and an unsigned release;
+   2. the panel's side: an updates card for the owner with the installed and the newest release, an "Update" button, the updater's status, and updates in the activity log;
+   3. the schedule: a check for new releases and an optional nightly install, both off until the owner turns them on;
 6. a ZAP scan in CI.
 
 Done when: merging to `main` ends with the homelab running the new version without anyone logging in to the host.
