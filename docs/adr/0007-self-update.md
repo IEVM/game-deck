@@ -9,7 +9,7 @@ Every green `main` is a release ([ADR 6](0006-releases-and-running-on-the-host.m
 
 ## Decision
 
-- **An updater sidecar**, `deploy/updater.sh` in the `docker:cli` image, defined in `compose.yaml` next to the panel. It holds Docker's socket and the installation folder, and has no network at all. The panel never gets the socket: it asks for an update by writing the version to a file in the `updates` volume, and reads the outcome from `/updates/status` in the same volume. A request is a version and nothing else.
+- **An updater sidecar**, `deploy/updater.sh` in the `docker:cli` image, defined in `compose.yaml` next to the panel. It holds Docker's socket and the installation folder, and has no network at all. The panel never gets the socket: it asks for an update by writing the version to a file in `requests/` of the `updates` volume, the one folder there it may write to, which the updater gives to the user the panel runs as. It reads where the update stands from `/updates/status`. A request is a version and nothing else.
 - **Only signed, newer releases.** The updater takes a version only in the release format, newer than the installed one. It pulls the image and checks with cosign that its SLSA provenance was signed by this repository's `ci.yml` on `refs/heads/main`, for the digest it pulled. Anything else is refused before anything changes.
 - **An update runs the release's own `install.sh`**, which every image carries at `/app/install.sh` and which the release job publishes. So an update does exactly what installing or repairing that release does, including new Compose files and a new updater, and there is one way to install, tested once.
 - **In a container of its own.** Installing a release can replace the updater's container, so the updater starts the update in a separate, short-lived container from its own image, which outlives that. It runs as root without network, read-only, with only the capabilities needed to write the folder of whoever installed GameDeck and to restore the panel's data with its owner.
@@ -18,7 +18,7 @@ Every green `main` is a release ([ADR 6](0006-releases-and-running-on-the-host.m
 
 ## Consequences
 
-- Whoever can write to the `updates` volume can ask for an update, but only to a newer release this repository built from `main`. The worst a request can do is install a newer release before the owner chose to.
+- Whoever can write to `requests/` in the `updates` volume, the panel included, can ask for an update, but only to a newer release this repository built from `main`. The worst a request can do is install a newer release before the owner chose to.
 - The identity is fixed in `updater.sh`: a fork, a renamed repository or a changed workflow file needs a new updater, installed by running the new release's `install.sh` by hand.
 - The panel is down while it is backed up and while the new release starts, usually under a minute. Rolling back throws away only what the failed release changed.
 - Backups take space in the `updates` volume, three copies of the panel's data, which is small (accounts, settings and the activity log). They are not the game servers' backups.

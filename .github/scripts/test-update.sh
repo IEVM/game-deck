@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updates an installation through the updater, as the panel will ask it to, with test
+# Updates an installation through the updater, asked as the panel asks it, with test
 # releases of the panel's image in a registry of its own: one that works, one that never
 # becomes healthy, one that is not signed, and one that is older. Checks that the first is
 # installed, that the second is rolled back to the release and data from before, and that
@@ -100,13 +100,41 @@ port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0));
 sh "$work/install-$first.sh" --yes --no-tailscale --dir "$dir" --port "$port" >/dev/null 2>&1 \
   || fail "Installing $first failed."
 
-# Asks the updater for an update and waits until it has finished, one way or another,
-# running the command given once, while the release is being installed.
+# Runs a command in the updates volume as the user the panel runs as.
+panel_user=$(docker image inspect --format '{{.Config.User}}' "$base")
+as_panel() {
+  docker run --rm --label gamedeck.test --user "$panel_user" --volume "${project}_updates:/updates" busybox:1.37 "$@"
+}
+
+# The panel asks for a release in requests/, which the updater gives it once it has started.
+for _ in $(seq 1 30); do
+  as_panel test -w /updates/requests 2>/dev/null && break
+  sleep 1
+done
+as_panel test -w /updates/requests || fail "The panel cannot write to /updates/requests."
+if as_panel touch /updates/request 2>/dev/null; then
+  fail "The panel can write to the updates volume outside requests/."
+fi
+
+# As the panel asks: the version written beside, then moved into place.
+ask_as_panel() { # <version>
+  # shellcheck disable=SC2016 # expanded by the container's shell
+  as_panel sh -c 'printf "%s\n" "$1" >/updates/requests/request.new && mv /updates/requests/request.new /updates/requests/request' sh "$1"
+}
+
+# As the owner can ask on the host.
+ask_on_host() { # <version>
+  updater sh "$dir/updater.sh" request "$1" >/dev/null
+}
+
+# Asks the updater for an update, as the panel unless $ask says otherwise, and waits until
+# it has finished, one way or another, running the command given once, while the release
+# is being installed.
 update() { # <version> [<command>...]
   local version="$1"
   shift
   updater rm -f /updates/status
-  updater sh "$dir/updater.sh" request "$version" >/dev/null
+  "${ask:-ask_as_panel}" "$version"
   for _ in $(seq 1 240); do
     state=$(updater sed -n 's/^state=//p' /updates/status 2>/dev/null || true)
     case "$state" in
@@ -128,6 +156,10 @@ backups() { updater find /updates/backups -mindepth 1 -maxdepth 1 -type d 2>/dev
 
 update "$good"
 expect "done" "$good"
+as_panel test -r /updates/status || fail "The panel cannot read the updater's status."
+if as_panel touch /updates/status 2>/dev/null; then
+  fail "The panel can write the updater's status."
+fi
 grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail ".env does not name $good."
 [ "$(backups)" -eq 1 ] || fail "The update did not back up the data first."
 
@@ -144,7 +176,7 @@ update "$unsigned"
 expect refused "$good"
 [ "$(backups)" -eq 2 ] || fail "A refused update made a backup."
 
-update "$first"
+ask=ask_on_host update "$first"
 expect refused "$good"
 
 # Not releases. The first looks newer than the installed one, so only the check of the

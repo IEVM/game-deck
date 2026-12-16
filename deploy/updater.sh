@@ -1,7 +1,8 @@
 #!/bin/sh
 # GameDeck's updater. It runs in the updater container (see compose.yaml), which has
 # Docker's socket and the installation folder, and no network: requests reach it only as
-# a file in the updates volume.
+# a file in the updates volume, in requests/, the one folder there that the panel may
+# write to.
 #
 # usage: updater.sh watch               waits for requests and starts an update for each
 #        updater.sh request <version>   asks for an update to that release
@@ -19,6 +20,7 @@ dir=${GAMEDECK_DIR:?}
 project=${GAMEDECK_PROJECT:?}
 cosign=${GAMEDECK_COSIGN_IMAGE:?}
 updates=/updates
+requests=$updates/requests
 identity='https://github.com/IEVM/game-deck/.github/workflows/ci.yml@refs/heads/main'
 issuer='https://token.actions.githubusercontent.com'
 backups_kept=3
@@ -60,13 +62,25 @@ abandon() { # <message>
   exit 1
 }
 
+# Gives the folder for requests to the user the panel runs as, which has no rights of its
+# own. Its group is root's, so the updater, root but without the capabilities that get
+# past file permissions, can still take requests out.
+prepare() {
+  mkdir -p "$requests"
+  [ "$(stat -c %u "$requests")" = 0 ] || return 0
+  panel=$(docker image inspect --format '{{.Config.User}}' "$(setting GAMEDECK_IMAGE)" 2>/dev/null) || return 0
+  panel=${panel%%:*}
+  case "$panel" in '' | *[!0-9]*) return 0 ;; esac
+  chmod 770 "$requests" && chown "$panel:0" "$requests"
+}
+
 watch() {
-  mkdir -p "$updates"
   while :; do
+    prepare || true
     # One update at a time: a request waits while one runs.
-    if [ -f "$updates/request" ] && ! docker container inspect "$project-update" >/dev/null 2>&1; then
-      requested=$(head -n 1 "$updates/request" | tr -d '[:space:]')
-      rm -f "$updates/request"
+    if [ -f "$requests/request" ] && ! docker container inspect "$project-update" >/dev/null 2>&1; then
+      requested=$(head -n 1 "$requests/request" | tr -d '[:space:]')
+      rm -f "$requests/request"
       start "$requested" || true
     fi
     sleep 5
@@ -74,8 +88,9 @@ watch() {
 }
 
 request() {
-  printf '%s\n' "$1" >"$updates/request.new"
-  mv "$updates/request.new" "$updates/request"
+  mkdir -p "$requests"
+  printf '%s\n' "$1" >"$requests/request.new"
+  mv "$requests/request.new" "$requests/request"
   printf 'Asked for an update to %s.\n' "$1"
 }
 

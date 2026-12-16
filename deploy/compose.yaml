@@ -72,7 +72,8 @@ services:
 
   # Installs a newer release when asked to, through a file in the updates volume (see
   # updater.sh). It has Docker's socket, which is root on the host, so it has no network
-  # at all and takes only releases signed by GameDeck's release workflow.
+  # at all and takes only releases signed by GameDeck's release workflow. It may change a
+  # file's owner, to give the panel the folder it asks in.
   updater:
     image: docker:29-cli@sha256:58be15472bcf1c174d3aac1364b098f164c27a27649ab8768cacc0193acae3af
     restart: unless-stopped
@@ -92,6 +93,8 @@ services:
       - /tmp
     cap_drop:
       - ALL
+    cap_add:
+      - CHOWN
     security_opt:
       - no-new-privileges:true
     mem_limit: 64m
