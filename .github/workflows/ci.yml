@@ -172,6 +172,14 @@ jobs:
         if: env.VERSION
         run: nix develop --command .github/scripts/scan-image.sh "$IMAGE:$VERSION"
 
+      # Installs the image built above, which it finds locally.
+      - name: Install script
+        if: env.VERSION
+        run: |
+          .github/scripts/build-install.sh "$VERSION" "$IMAGE:$VERSION" > install.sh
+          .github/scripts/test-install.sh install.sh
+          sha256sum install.sh > install.sh.sha256
+
       - name: Push
         if: env.VERSION
         id: push
@@ -190,6 +198,11 @@ jobs:
           # Storage records are for organizations' repositories.
           create-storage-record: false
 
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: env.VERSION
+        with:
+          subject-path: install.sh
+
       # Only once the image is attested, as self-updates take the latest.
       - name: Tag as latest
         if: env.VERSION
@@ -202,15 +215,25 @@ jobs:
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
-          gh release create "$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --notes "$(cat <<EOF
+          gh release create "$VERSION" install.sh install.sh.sha256 --target "$GITHUB_SHA" --title "$VERSION" --generate-notes --notes "$(cat <<EOF
+          To install this release, or repair an installation with it (see the [deployment guide](https://github.com/$GH_REPO/blob/$VERSION/docs/deployment.md)):
+
+          \`\`\`sh
+          curl -fsSLO https://github.com/$GH_REPO/releases/download/$VERSION/install.sh
+          sh install.sh
+          \`\`\`
+
+          The image:
+
           \`\`\`sh
           docker pull $IMAGE:$VERSION
           \`\`\`
 
-          The image's digest is \`$DIGEST\`. To check that this repository's workflow built it:
+          The image's digest is \`$DIGEST\`. To check that this repository's workflow built the image and the script:
 
           \`\`\`sh
           gh attestation verify oci://$IMAGE:$VERSION --repo $GH_REPO
+          gh attestation verify install.sh --repo $GH_REPO
           \`\`\`
           EOF
           )"
