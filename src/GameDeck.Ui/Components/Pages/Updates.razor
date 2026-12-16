@@ -5,6 +5,8 @@
 @using GameDeck.Core.Updates
 @inherits OwningComponentBase<PanelUpdates>
 @inject UpdateMonitor Monitor
+@inject UpdateScheduler Scheduler
+@inject TimeProvider Time
 @inject IDialogService Dialogs
 
 <PageTitle>Updates · GameDeck</PageTitle>
@@ -24,13 +26,13 @@
 }
 
 <MudGrid Spacing="4" Class="mb-6">
-    <MudItem xs="12" md="6">
+    <MudItem xs="12" md="6" lg="4">
         <MudPaper Outlined="true" Class="gd-card pa-5 mud-height-full" data-release>
             <MudText Typo="Typo.h6" HtmlTag="h2">Release</MudText>
             <dl class="gd-facts mt-3">
                 <dt class="gd-label">Running</dt>
                 <dd data-installed>@Running</dd>
-                @if (_check is { } check)
+                @if (Shown is { } check)
                 {
                     <dt class="gd-label">Newest</dt>
                     <dd data-latest>
@@ -41,30 +43,30 @@
                 }
             </dl>
 
-            @if (_check is { IsNewer: false })
+            @if (Shown is { IsNewer: false })
             {
                 <MudText Class="gd-muted mt-2" data-up-to-date>This is the newest release.</MudText>
             }
 
             <div class="d-flex flex-wrap gap-2 mt-4">
-                @if (_check is { IsNewer: true } newer && Service.HasUpdater)
+                @if (Shown is { IsNewer: true } newer && Service.HasUpdater)
                 {
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy || IsRunning" OnClick="() => UpdateAsync(newer.Latest.Version)" data-update>
                         Update to @newer.Latest.Version
                     </MudButton>
                 }
-                <MudButton Variant="@(_check is { IsNewer: true } ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" Disabled="_busy" OnClick="CheckAsync" data-check>
+                <MudButton Variant="@(Shown is { IsNewer: true } ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" Disabled="_busy" OnClick="CheckAsync" data-check>
                     Check for updates
                 </MudButton>
             </div>
-            @if (IsRunning && _check is { IsNewer: true })
+            @if (IsRunning && Shown is { IsNewer: true })
             {
                 <MudText Typo="Typo.caption" Class="gd-muted mt-2">An update is running. Wait until it has finished.</MudText>
             }
         </MudPaper>
     </MudItem>
 
-    <MudItem xs="12" md="6">
+    <MudItem xs="12" md="6" lg="4">
         <MudPaper Outlined="true" Class="gd-card pa-5 mud-height-full" data-status>
             <MudText Typo="Typo.h6" HtmlTag="h2">Latest update</MudText>
             @if (Monitor.Status is not { } status)
@@ -85,6 +87,55 @@
                         The panel stops while it installs the new release. Reload this page once it is back.
                     </MudText>
                 }
+            }
+        </MudPaper>
+    </MudItem>
+
+    <MudItem xs="12" md="6" lg="4">
+        <MudPaper Outlined="true" Class="gd-card pa-5 mud-height-full" data-schedule>
+            <MudText Typo="Typo.h6" HtmlTag="h2">Schedule</MudText>
+            @if (_schedule is not { } schedule)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+            }
+            else
+            {
+                <div class="mt-2">
+                    <MudSwitch T="bool" Value="schedule.Checks" ValueChanged="SetChecks" Color="Color.Primary" Disabled="_busy" data-checks>
+                        Check for new releases every hour
+                    </MudSwitch>
+                </div>
+                <div class="d-flex align-center flex-wrap gap-2">
+                    <MudSwitch T="bool" Value="schedule.Installs" ValueChanged="SetInstalls" Color="Color.Primary"
+                               Disabled="_busy || !schedule.Checks || !Service.HasUpdater" data-installs>
+                        Install them at
+                    </MudSwitch>
+                    <MudSelect T="int" Value="schedule.InstallHour" ValueChanged="SetInstallHour" Disabled="_busy || !schedule.Installs"
+                               Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="gd-hour" aria-label="Hour to install at" data-install-hour>
+                        @foreach (var hour in Enumerable.Range(0, 24))
+                        {
+                            <MudSelectItem T="int" Value="hour">@Hour(hour)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </div>
+                <MudText Typo="Typo.caption" Class="gd-muted d-block mt-1" data-clock>
+                    On the host's clock: @Time.LocalTimeZone.DisplayName. Once a day, only a newer release, and never one whose last update did not work.
+                </MudText>
+                @if (_saved is { Checks: true })
+                {
+                    <MudText Typo="Typo.body2" Class="gd-muted mt-3" data-checked>
+                        @(Scheduler.CheckedAt is { } at ? $"Last checked at {Local(at):HH:mm}." : "Checks within a minute.")
+                    </MudText>
+                }
+                <div class="d-flex align-center gap-3 mt-4">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy || schedule == _saved" OnClick="SaveScheduleAsync" data-save-schedule>
+                        Save
+                    </MudButton>
+                    @if (_justSaved)
+                    {
+                        <MudText Typo="Typo.body2" Class="gd-muted" data-saved>Saved.</MudText>
+                    }
+                </div>
             }
         </MudPaper>
     </MudItem>
@@ -125,6 +176,9 @@ else
 
     private Actor _actor = Actor.Anonymous;
     private ReleaseCheck? _check;
+    private UpdateSchedule? _schedule;
+    private UpdateSchedule? _saved;
+    private bool _justSaved;
     private IReadOnlyList<ActivityEntry>? _history;
     private string? _error;
     private bool _busy;
@@ -136,10 +190,17 @@ else
 
     private string Running => Service.Installed?.ToString() ?? PanelVersion.Current;
 
+    // The owner's own check until the schedule checks again.
+    private ReleaseCheck? Shown => _check ?? Scheduler.Latest;
+
     protected override async Task OnInitializedAsync()
     {
         Monitor.Changed += OnChanged;
+        Scheduler.Changed += OnChecked;
         _actor = (await AuthenticationState).User.ToActor();
+        var schedule = await Service.ScheduleAsync(_actor);
+        _schedule = _saved = schedule.Succeeded ? schedule.Value : null;
+        _error = schedule.Error?.Message;
         await LoadHistoryAsync();
     }
 
@@ -180,6 +241,46 @@ else
         _busy = false;
     }
 
+    private void SetChecks(bool checks) =>
+        Edit(_schedule! with { Checks = checks, Installs = checks && _schedule.Installs });
+
+    private void SetInstalls(bool installs) => Edit(_schedule! with { Installs = installs });
+
+    private void SetInstallHour(int hour) => Edit(_schedule! with { InstallHour = hour });
+
+    private void Edit(UpdateSchedule schedule)
+    {
+        _schedule = schedule;
+        _justSaved = false;
+    }
+
+    private async Task SaveScheduleAsync()
+    {
+        _busy = true;
+        _error = null;
+        var schedule = _schedule!;
+        var saved = await Service.SetScheduleAsync(_actor, schedule);
+        if (saved.Succeeded)
+        {
+            _saved = schedule;
+            _justSaved = true;
+        }
+
+        _error = saved.Error?.Message;
+        _busy = false;
+    }
+
+    private DateTimeOffset Local(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, Time.LocalTimeZone);
+
+    private static string Hour(int hour) => $"{hour:00}:00";
+
+    // Raised on the scheduler's thread. Its check is as new as the owner's, or newer.
+    private void OnChecked(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        _check = Scheduler.Latest is null ? _check : null;
+        StateHasChanged();
+    });
+
     // Raised on the monitor's thread; rendering belongs on the page's. An update that has
     // ended is in the activity log by then.
     private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
@@ -213,6 +314,7 @@ else
         if (disposing)
         {
             Monitor.Changed -= OnChanged;
+            Scheduler.Changed -= OnChecked;
         }
 
         base.Dispose(disposing);

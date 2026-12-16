@@ -113,6 +113,13 @@
     color: var(--mud-palette-text-disabled);
 }
 
+/* Updates */
+
+.gd-hour {
+    flex: 0 0 auto;
+    width: 120px;
+}
+
 /* Page heading */
 
 .gd-heading {
