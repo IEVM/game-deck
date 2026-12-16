@@ -1,4 +1,7 @@
+@using GameDeck.Core.Updates
+@implements IDisposable
 @inject IOptions<UiOptions> Options
+@inject UpdateScheduler Scheduler
 
 <MudNavMenu Color="Color.Primary">
     <MudText Typo="Typo.overline" Class="gd-nav-title">Workspace</MudText>
@@ -8,7 +11,13 @@
         <MudText Typo="Typo.overline" Class="gd-nav-title">Owner</MudText>
         <MudNavLink Href="users" Icon="@Icons.Material.Outlined.Group">Users</MudNavLink>
         <MudNavLink Href="activity" Icon="@Icons.Material.Outlined.History">Activity</MudNavLink>
-        <MudNavLink Href="updates" Icon="@Icons.Material.Outlined.SystemUpdateAlt">Updates</MudNavLink>
+        <MudNavLink Href="updates" Icon="@Icons.Material.Outlined.SystemUpdateAlt">
+            Updates
+            @if (Scheduler.Latest is { IsNewer: true })
+            {
+                <span class="gd-nav-dot" role="img" aria-label="A newer release is out" title="A newer release is out" data-newer-release></span>
+            }
+        </MudNavLink>
     </AuthorizeView>
 
     @if (Options.Value.AdditionalNavigation.Count > 0)
@@ -34,3 +43,12 @@
         <MudText Typo="Typo.caption" Class="gd-nav-version">GameDeck @PanelVersion.Current</MudText>
     </AuthorizeView>
 </MudNavMenu>
+
+@code {
+    protected override void OnInitialized() => Scheduler.Changed += OnChecked;
+
+    // Raised on the scheduler's thread; rendering belongs on the menu's.
+    private void OnChecked(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Scheduler.Changed -= OnChecked;
+}

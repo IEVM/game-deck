@@ -107,6 +107,16 @@
     color: var(--mud-palette-text-secondary);
 }
 
+.gd-nav-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 8px;
+    border-radius: 50%;
+    background: var(--mud-palette-primary);
+    vertical-align: middle;
+}
+
 .gd-nav-version {
     display: block;
     padding: 16px 24px 8px;
