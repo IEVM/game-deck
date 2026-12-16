@@ -71,6 +71,11 @@ jobs:
       - name: Run with Compose
         run: .github/scripts/test-compose.sh gamedeck:ci
 
+      - name: Install with install.sh
+        run: |
+          .github/scripts/build-install.sh ci gamedeck:ci > install.sh
+          .github/scripts/test-install.sh install.sh
+
       - name: Scan
         run: nix develop --command .github/scripts/scan-image.sh gamedeck:ci trivy.sarif
 
@@ -102,7 +107,7 @@ jobs:
 
       - name: Shell scripts
         run: |
-          nix develop --command shellcheck .github/scripts/*.sh
+          nix develop --command shellcheck .github/scripts/*.sh deploy/install.sh
           .github/scripts/test-next-version.sh
 
   # Every push to main that passes the checks above is a release, such as 2026.12.16.1:

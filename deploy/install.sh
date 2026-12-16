@@ -1,0 +1,181 @@
+#!/bin/sh
+# Installs GameDeck @VERSION@ on this machine, as docs/deployment.md does by hand: the
+# panel and its socket proxy with Docker Compose, served on the tailnet by tailscale serve.
+# Running it again repairs an installation, or moves it to this release; the panel's data
+# and any settings you added to .env are kept.
+#
+# usage: sh install.sh [--dir <folder>] [--port <port>] [--no-tailscale] [--yes]
+#   --dir <folder>   where GameDeck's files go; /opt/gamedeck if not given
+#   --port <port>    the port on 127.0.0.1 the panel listens on; 5080 if not given
+#   --no-tailscale   leave tailscale serve alone
+#   --yes            ask nothing, take the defaults and the options given
+#
+# On a terminal it asks for the folder, the port and whether to set up tailscale serve.
+#
+# deploy/install.sh in the repository is a template: the release job fills it in with
+# .github/scripts/build-install.sh.
+set -eu
+
+version='@VERSION@'
+image='@IMAGE@'
+
+dir=/opt/gamedeck
+port=
+tailscale=yes
+interactive=yes
+
+say() { printf '%s\n' "$*"; }
+fail() {
+  printf 'GameDeck could not be installed: %s\n' "$*" >&2
+  exit 1
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dir) [ $# -ge 2 ] || fail "--dir needs a folder."; dir="$2"; shift 2 ;;
+    --port) [ $# -ge 2 ] || fail "--port needs a port."; port="$2"; shift 2 ;;
+    --no-tailscale) tailscale=no; shift ;;
+    --yes) interactive=no; shift ;;
+    --help | -h) sed -n '2,13s/^# \{0,1\}//p' "$0" 2>/dev/null || say "See https://github.com/IEVM/game-deck/blob/main/docs/deployment.md"; exit 0 ;;
+    *) fail "unknown option $1; see --help." ;;
+  esac
+done
+
+case "$version" in
+  @*) fail "this is the template; download install.sh from a release." ;;
+esac
+
+# Questions go to the terminal even when the script itself comes through a pipe.
+if [ "$interactive" = yes ] && ! { : </dev/tty; } 2>/dev/null; then
+  interactive=no
+fi
+
+ask() { # <question> <default>
+  if [ "$interactive" = yes ]; then
+    printf '%s [%s]: ' "$1" "$2" >/dev/tty
+    read -r answer </dev/tty || answer=
+    printf '%s\n' "${answer:-$2}"
+  else
+    printf '%s\n' "$2"
+  fi
+}
+
+# Root needs no sudo; anyone else needs it for /opt and for Tailscale.
+as_root() {
+  if [ "$(id -u)" -eq 0 ]; then
+    "$@"
+  else
+    command -v sudo >/dev/null || fail "run this as root, or install sudo."
+    sudo "$@"
+  fi
+}
+
+say "Installing GameDeck $version."
+
+# Docker, with the Compose plugin, which this user may use.
+command -v docker >/dev/null || fail "Docker is not installed; see https://docs.docker.com/engine/install/."
+docker info >/dev/null 2>&1 \
+  || fail "Docker is not running, or $(id -un) may not use it. Add $(id -un) to the docker group (sudo usermod -aG docker $(id -un)), sign in again, and run this again."
+compose=$(docker compose version --short 2>/dev/null) || fail "Docker's Compose plugin is not installed."
+case "$compose" in
+  2.2[0-9]* | 2.[3-9][0-9]* | [3-9]*) ;;
+  *) fail "Docker Compose $compose is too old; 2.20 or newer is needed." ;;
+esac
+docker_gid=$(getent group docker | cut -d: -f3)
+[ -n "$docker_gid" ] || fail "there is no docker group, which Docker's socket belongs to."
+
+dir=$(ask "Folder for GameDeck" "$dir")
+case "$dir" in
+  /*) ;;
+  *) fail "the folder must be a full path, such as /opt/gamedeck." ;;
+esac
+
+# Running it again keeps the port an earlier run chose.
+if [ -z "$port" ]; then
+  port=$(sed -n 's/^GAMEDECK_PORT=//p' "$dir/.env" 2>/dev/null | tail -n 1)
+  port=$(ask "Port on 127.0.0.1 for the panel" "${port:-5080}")
+fi
+case "$port" in
+  '' | *[!0-9]*) fail "the port must be a number." ;;
+esac
+[ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "the port must be between 1 and 65535."
+
+if [ ! -d "$dir" ]; then
+  mkdir -p "$dir" 2>/dev/null || as_root mkdir -p "$dir"
+fi
+if [ ! -w "$dir" ]; then
+  as_root chown "$(id -u):$(id -g)" "$dir"
+fi
+cd "$dir"
+
+# The release's Compose files, written whole, so running this again repairs them.
+cat >compose.yaml <<'GAMEDECK_COMPOSE_YAML'
+@COMPOSE_YAML@
+GAMEDECK_COMPOSE_YAML
+cat >socket-proxy.env <<'GAMEDECK_SOCKET_PROXY_ENV'
+@SOCKET_PROXY_ENV@
+GAMEDECK_SOCKET_PROXY_ENV
+
+# The settings this script makes; any other line in .env is kept.
+set_setting() { # <name> <value>
+  touch .env
+  grep -v "^$1=" .env >.env.new || true
+  printf '%s=%s\n' "$1" "$2" >>.env.new
+  mv .env.new .env
+}
+set_setting DOCKER_GID "$docker_gid"
+set_setting GAMEDECK_IMAGE "$image"
+set_setting GAMEDECK_PORT "$port"
+
+say "Starting GameDeck in $dir."
+docker compose up --detach --wait --wait-timeout 180 --pull missing --remove-orphans --quiet-pull \
+  || fail "GameDeck did not start; see: cd $dir && docker compose logs"
+
+# HTTPS on the tailnet, unless tailscale serve already does something else.
+address=
+serve_later="sudo tailscale serve --bg $port"
+if [ "$tailscale" = yes ]; then
+  if ! command -v tailscale >/dev/null; then
+    say "Tailscale is not installed; once it is, run: $serve_later"
+  elif ! status=$(tailscale status --json 2>/dev/null) \
+    || ! printf '%s' "$status" | tr -d ' \n' | grep -q '"BackendState":"Running"'; then
+    say "Tailscale is not signed in; run 'sudo tailscale up', then: $serve_later"
+  else
+    address=$(printf '%s' "$status" | tr -d ' \n' | sed -n 's/.*"CertDomains":\["\([^"]*\)".*/\1/p')
+    serving=$(tailscale serve status --json 2>/dev/null | tr -d ' \n' || true)
+    if [ -z "$address" ]; then
+      say "HTTPS certificates are off for your tailnet. Turn them on in the Tailscale admin console under DNS, then run: $serve_later"
+    elif printf '%s' "$serving" | grep -q "127.0.0.1:$port\""; then
+      say "tailscale serve already serves GameDeck."
+    elif [ -n "$serving" ] && [ "$serving" != "{}" ]; then
+      say "tailscale serve already serves something else, which this script leaves alone. To serve GameDeck at https://$address instead, run: $serve_later"
+      address=
+    else
+      case "$(ask "Serve GameDeck at https://$address with tailscale serve? (y/n)" y)" in
+        [yY]*)
+          # Not quiet: if Serve is off for the tailnet, it shows a link to turn it on and
+          # waits for that.
+          as_root "$(command -v tailscale)" serve --bg "$port" \
+            || fail "tailscale serve failed; run it yourself: $serve_later"
+          ;;
+        *)
+          say "To serve it later, run: $serve_later"
+          address=
+          ;;
+      esac
+    fi
+  fi
+fi
+
+url=${address:+https://$address}
+url=${url:-http://127.0.0.1:$port}
+code=$(docker compose logs --no-color panel 2>/dev/null | sed -n 's/.*enter this setup code: *//p' | tail -n 1)
+
+say ""
+say "GameDeck $version is running."
+if [ -n "$code" ]; then
+  # The code stays in the log after the owner exists, until the panel restarts.
+  say "If GameDeck has no owner yet, open $url/account/setup and enter the setup code $code."
+else
+  say "Open $url to sign in."
+fi
