@@ -20,6 +20,22 @@ public sealed partial class PanelUpdates(
     TimeProvider time,
     ILogger<PanelUpdates> logger)
 {
+    /// <summary>What the activity log records about updates.</summary>
+    public static IReadOnlyList<ActivityAction> Actions { get; } =
+    [
+        ActivityAction.UpdateRequested,
+        ActivityAction.UpdateInstalled,
+        ActivityAction.UpdateRolledBack,
+        ActivityAction.UpdateRefused,
+        ActivityAction.UpdateFailed,
+    ];
+
+    /// <summary>Whether the panel runs next to an updater, without which it cannot update itself.</summary>
+    public bool HasUpdater => updater.IsAvailable;
+
+    /// <summary>The release that runs; null for a build that is not a release.</summary>
+    public ReleaseVersion? Installed => installed.Version;
+
     /// <summary>The newest release, next to the one that runs. For the owner only.</summary>
     public async Task<Result<ReleaseCheck>> CheckAsync(Actor actor, CancellationToken cancellationToken = default)
     {
@@ -73,6 +89,17 @@ public sealed partial class PanelUpdates(
             cancellationToken);
         await updater.RequestAsync(requested, cancellationToken);
         return Result.Success();
+    }
+
+    /// <summary>The newest entries about updates in the activity log. For the owner only.</summary>
+    public async Task<Result<IReadOnlyList<ActivityEntry>>> HistoryAsync(Actor actor, int count, CancellationToken cancellationToken = default)
+    {
+        if (await users.FindActiveAsync(actor) is not { IsOwner: true })
+        {
+            return ServerErrors.OwnerOnly;
+        }
+
+        return Result.Success(await activity.ListRecentAsync(count, Actions, cancellationToken));
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not ask for the newest release")]

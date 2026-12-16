@@ -138,6 +138,35 @@ public sealed class PanelUpdatesTests : IAsyncLifetime
         await RefusedAsync("2026.12.17.1", UpdateErrors.NoUpdater);
     }
 
+    [Fact]
+    public async Task The_owner_sees_the_latest_updates_and_nothing_else()
+    {
+        var log = _services.Provider.GetRequiredService<IActivityLog>();
+        var now = _services.Time.GetUtcNow();
+        await log.RecordAsync(new ActivityEntry(now, ActivityAction.UpdateRefused, null, UpdateMonitor.ActorName, "2026.12.16.1"), Cancellation);
+        await WithAsync(updates => updates.RequestAsync(_owner, "2026.12.17.1", Cancellation));
+        await log.RecordAsync(new ActivityEntry(now, ActivityAction.ServerStarted, null, "anna", "Valheim"), Cancellation);
+        await log.RecordAsync(new ActivityEntry(now, ActivityAction.UpdateInstalled, null, UpdateMonitor.ActorName, "2026.12.17.1"), Cancellation);
+        var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
+
+        var history = (await WithAsync(updates => updates.HistoryAsync(_owner, 2, Cancellation))).Value;
+
+        history.Select(entry => entry.Action).ShouldBe([ActivityAction.UpdateInstalled, ActivityAction.UpdateRequested]);
+        (await WithAsync(updates => updates.HistoryAsync(friend, 2, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
+    }
+
+    [Fact]
+    public async Task Says_which_release_runs_and_whether_there_is_an_updater()
+    {
+        await using var scope = _services.CreateScope();
+        var updates = scope.ServiceProvider.GetRequiredService<PanelUpdates>();
+
+        updates.Installed.ShouldBe(_installed);
+        updates.HasUpdater.ShouldBeTrue();
+        Updater.IsAvailable = false;
+        updates.HasUpdater.ShouldBeFalse();
+    }
+
     private async Task RefusedAsync(string version, Error error)
     {
         var asked = await WithAsync(updates => updates.RequestAsync(_owner, version, Cancellation));
