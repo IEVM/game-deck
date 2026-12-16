@@ -157,6 +157,12 @@ backups() { updater find /updates/backups -mindepth 1 -maxdepth 1 -type d 2>/dev
 update "$good"
 expect "done" "$good"
 as_panel test -r /updates/status || fail "The panel cannot read the updater's status."
+# The panel itself, as its own user, notes in requests/ that it has recorded the outcome.
+for _ in $(seq 1 30); do
+  as_panel test -f /updates/requests/recorded && break
+  sleep 1
+done
+as_panel test -f /updates/requests/recorded || fail "The panel did not record how the update ended."
 if as_panel touch /updates/status 2>/dev/null; then
   fail "The panel can write the updater's status."
 fi
