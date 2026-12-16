@@ -23,10 +23,13 @@ services:
       # that they came in over HTTPS, so the panel's redirects stay on HTTPS. Only
       # tailscale serve can reach the port: it listens on 127.0.0.1.
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      # Where the panel asks the updater for a release and reads how it went.
+      Updater__Directory: /updates
     ports:
       - 127.0.0.1:${GAMEDECK_PORT:-5080}:8080
     volumes:
       - data:/data
+      - updates:/updates
     networks:
       - default
       - docker
