@@ -14,4 +14,13 @@ public interface IUpdater
 
     /// <summary>The latest update's status; null before the first update.</summary>
     Task<UpdaterStatus?> ReadStatusAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// When the newest outcome that the panel has recorded in the activity log was reported;
+    /// null before the first. It is kept with the updater, not in the database, as going back
+    /// to an earlier release puts the database back as it was.
+    /// </summary>
+    Task<DateTimeOffset?> ReadRecordedAsync(CancellationToken cancellationToken = default);
+
+    Task SetRecordedAsync(DateTimeOffset reportedAt, CancellationToken cancellationToken = default);
 }

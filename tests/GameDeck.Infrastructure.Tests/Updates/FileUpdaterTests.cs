@@ -83,6 +83,18 @@ public sealed class FileUpdaterTests : IDisposable
         await Should.ThrowAsync<InvalidDataException>(() => _updater.ReadStatusAsync(Cancellation));
     }
 
+    [Fact]
+    public async Task Remembers_which_outcome_was_recorded_last()
+    {
+        var reportedAt = new DateTimeOffset(2026, 12, 16, 10, 55, 51, TimeSpan.Zero);
+
+        (await _updater.ReadRecordedAsync(Cancellation)).ShouldBeNull();
+        await _updater.SetRecordedAsync(reportedAt, Cancellation);
+
+        (await _updater.ReadRecordedAsync(Cancellation)).ShouldBe(reportedAt);
+        File.Exists(Path.Combine(_folder.FullName, "requests", "request")).ShouldBeFalse();
+    }
+
     private Task WriteStatusAsync(string text) =>
         File.WriteAllTextAsync(Path.Combine(_folder.FullName, "status"), text, Cancellation);
 }
