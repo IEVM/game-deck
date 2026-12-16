@@ -1,12 +1,11 @@
 # Deploying GameDeck
 
-This guide installs GameDeck by hand on the machine that runs the game servers. You end up with:
+This guide installs GameDeck on the machine that runs the game servers, with the install script or by hand. You end up with:
 
 - **The panel**, listening only on `127.0.0.1` of that machine.
 - **A socket proxy**, the only container with access to Docker. It passes on to Docker only what the panel needs, and only for the panel ([ADR 6](adr/0006-releases-and-running-on-the-host.md)).
 - **`tailscale serve`**, which serves the panel at `https://<machine>.<tailnet>.ts.net` with a certificate from Tailscale. Only devices on your tailnet, and people you share the machine with, can open it.
 
-An install script will do the same in one command; until then, this is the way.
 
 ## What you need
 
@@ -15,7 +14,32 @@ An install script will do the same in one command; until then, this is the way.
 - [Tailscale](https://tailscale.com/download/linux) 1.52 or newer on the machine, signed in to your tailnet (`sudo tailscale up`).
 - In the Tailscale admin console, under **DNS**: **MagicDNS** and **HTTPS Certificates** enabled.
 
-## Install
+## Install with the script
+
+Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`) and the port (`5080`); Enter takes the default. It uses `sudo` only to create the folder and for `tailscale serve`.
+
+Download it from the newest release, read it if you like, and run it:
+
+```sh
+curl -fsSLO https://github.com/IEVM/game-deck/releases/latest/download/install.sh
+sh install.sh
+```
+
+Or pipe it straight into `sh`, which still asks its questions on the terminal:
+
+```sh
+curl -fsSL https://github.com/IEVM/game-deck/releases/latest/download/install.sh | sh
+```
+
+To check the download first, the release has its checksum, `install.sh.sha256`, and with the [GitHub CLI](https://cli.github.com/) you can check that this repository's workflow built it: `gh attestation verify install.sh --repo IEVM/game-deck`.
+
+Options, for running it without questions: `--dir <folder>`, `--port <port>`, `--no-tailscale` to leave Tailscale alone, and `--yes` to take the defaults. If `tailscale serve` already serves something else on the machine, the script leaves it alone and prints the command to serve GameDeck instead.
+
+Running it again repairs an installation: it rewrites the Compose files and starts GameDeck again, and keeps the port, any lines you added to `.env`, and the panel's data.
+
+## Install by hand
+
+These are the steps the script takes.
 
 1. Pick the release to install, normally the newest from the [releases page](https://github.com/IEVM/game-deck/releases):
 
@@ -113,7 +137,7 @@ findmnt /mnt/backups
 
 ## Updating
 
-Until the panel updates itself:
+Until the panel updates itself, run the new release's `install.sh` in the same folder; it keeps your settings and data. By hand:
 
 1. Pick the new release and verify it, as in steps 1 and 4 of the installation.
 2. Fetch its `compose.yaml` and `socket-proxy.env` again, as in step 2, as a release can change them.

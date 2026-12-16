@@ -12,7 +12,12 @@ Every change merged into `main` that passes CI is released: a [GitHub release](h
 gh attestation verify oci://ghcr.io/ievm/game-deck:2026.12.16.1 --repo IEVM/game-deck
 ```
 
-To install it on your own machine, follow the [deployment guide](docs/deployment.md).
+To install it on your own machine, run the newest release's install script, which the [deployment guide](docs/deployment.md) explains:
+
+```sh
+curl -fsSLO https://github.com/IEVM/game-deck/releases/latest/download/install.sh
+sh install.sh
+```
 
 ## Development
 
