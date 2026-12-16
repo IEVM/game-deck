@@ -1,11 +1,13 @@
-# GameDeck on the host: the panel, and the socket proxy through which it reaches Docker.
+# GameDeck on the host: the panel, the socket proxy through which it reaches Docker, and
+# the updater that installs new releases.
 # docs/deployment.md explains how to run it. Settings come from .env next to this file:
 #
-#   DOCKER_GID       the docker group's ID, which the proxy needs to read Docker's socket:
-#                    getent group docker | cut -d: -f3
+#   DOCKER_GID       the group of Docker's socket, which the proxy needs to read it:
+#                    stat -c %g /var/run/docker.sock
 #   GAMEDECK_PORT    the port on 127.0.0.1 where the panel listens, 5080 if unset;
 #                    tailscale serve passes requests to it
 #   GAMEDECK_IMAGE   the panel's image, the latest release if unset
+#   GAMEDECK_DIR     this folder, as a full path, which the updater works in
 name: gamedeck
 
 services:
@@ -68,6 +70,32 @@ services:
       - no-new-privileges:true
     mem_limit: 64m
 
+  # Installs a newer release when asked to, through a file in the updates volume (see
+  # updater.sh). It has Docker's socket, which is root on the host, so it has no network
+  # at all and takes only releases signed by GameDeck's release workflow.
+  updater:
+    image: docker:29-cli@sha256:58be15472bcf1c174d3aac1364b098f164c27a27649ab8768cacc0193acae3af
+    restart: unless-stopped
+    entrypoint: ["sh", "${GAMEDECK_DIR:?Set GAMEDECK_DIR in .env, see the top of this file}/updater.sh", "watch"]
+    environment:
+      GAMEDECK_DIR: ${GAMEDECK_DIR}
+      GAMEDECK_PROJECT: ${COMPOSE_PROJECT_NAME}
+      GAMEDECK_COSIGN_IMAGE: ${GAMEDECK_COSIGN_IMAGE:-ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769}
+      DOCKER_CONFIG: /tmp/docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${GAMEDECK_DIR}:${GAMEDECK_DIR}
+      - updates:/updates
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+
 networks:
   # Between the panel and the proxy only, with no way out.
   docker:
@@ -75,3 +103,5 @@ networks:
 
 volumes:
   data:
+  # Requests to the updater, where it stands, and backups from before each update.
+  updates:

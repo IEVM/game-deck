@@ -107,7 +107,7 @@ jobs:
 
       - name: Shell scripts
         run: |
-          nix develop --command shellcheck .github/scripts/*.sh deploy/install.sh
+          nix develop --command shellcheck .github/scripts/*.sh deploy/*.sh
           .github/scripts/test-next-version.sh
 
   # Every push to main that passes the checks above is a release, such as 2026.12.16.1:
