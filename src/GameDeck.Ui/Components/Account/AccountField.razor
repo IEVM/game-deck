@@ -3,8 +3,10 @@
    MudBlazor's inputs do not post their values, so this uses Blazor's InputText. *@
 <div class="gd-field">
     <label class="gd-field-label" for="@Id">@Label</label>
+    @* A password is never sent back, also when the form comes back with an error. The form
+       binds what was posted to its model, so validation still sees it. *@
     <InputText id="@Id" class="gd-input" type="@Type" autocomplete="@AutoComplete"
-               Value="@Value" ValueChanged="@ValueChanged" ValueExpression="@ValueExpression"
+               Value="@(Type == "password" ? null : Value)" ValueChanged="@ValueChanged" ValueExpression="@ValueExpression"
                @attributes="AdditionalAttributes" />
     <ValidationMessage For="@ValueExpression" class="gd-field-error" />
 </div>

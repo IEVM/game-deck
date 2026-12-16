@@ -79,7 +79,22 @@ public sealed class SignInTests : IAsyncLifetime
         }, Cancellation);
 
         refused.Text.ShouldContain("That setup code is not right");
+        refused.Document.QuerySelectorAll("input[type=password]").Length.ShouldBe(2);
+        refused.Document.QuerySelectorAll("input[type=password]").ShouldAllBe(input => string.IsNullOrEmpty(input.GetAttribute("value")));
         (await browser.OpenAsync("/", Cancellation)).Path.ShouldBe("/account/setup");
+    }
+
+    [Fact]
+    public async Task A_refused_sign_in_keeps_the_user_name_but_never_sends_the_password_back()
+    {
+        await _panel.CreateOwnerAsync();
+        var browser = _panel.CreateBrowser();
+
+        var refused = await SignInAsync(browser, PanelFactory.OwnerName, "not the password");
+
+        refused.Text.ShouldContain("Wrong user name or password");
+        refused.Document.QuerySelector("#user-name")!.GetAttribute("value").ShouldBe(PanelFactory.OwnerName);
+        refused.Document.QuerySelector("#password")!.GetAttribute("value").ShouldBeNullOrEmpty();
     }
 
     [Fact]
