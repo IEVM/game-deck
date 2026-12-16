@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Runs deploy/compose.yaml as a host runs it, with the panel's image given, and checks
+# that the panel comes up healthy and reaches Docker through the proxy, that its redirects
+# stay on HTTPS behind tailscale serve, and that nothing but the panel may use the proxy.
+#
+# usage: test-compose.sh <image>
+set -euo pipefail
+
+image="$1"
+project="gamedeck-test-compose-$$"
+work=$(mktemp -d)
+
+compose=(docker compose --project-name "$project" --file deploy/compose.yaml --file "$work/test.yaml")
+
+cleanup() {
+  "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+fail() {
+  echo "::error::$1"
+  "${compose[@]}" logs --no-color --tail 50 2>&1 || true
+  exit 1
+}
+
+# Marks every container as a test container, so nothing else is ever touched, and checks
+# the panel's health every two seconds instead of every thirty.
+cat >"$work/test.yaml" <<'EOF'
+services:
+  panel:
+    labels:
+      gamedeck.test: "true"
+    healthcheck:
+      interval: 2s
+      start_period: 60s
+  docker-proxy:
+    labels:
+      gamedeck.test: "true"
+EOF
+
+export GAMEDECK_IMAGE="$image"
+export GAMEDECK_PORT=0
+DOCKER_GID=$(stat --format %g /var/run/docker.sock)
+export DOCKER_GID
+
+"${compose[@]}" up --detach --quiet-pull --wait --wait-timeout 120 \
+  || fail "The panel and the proxy did not both become healthy."
+
+port=$("${compose[@]}" port panel 8080 | sed 's/.*://')
+health=$(curl --fail --silent --show-error "http://127.0.0.1:$port/health")
+[ "$health" = Healthy ] || fail "The health endpoint answered: $health"
+
+# tailscale serve passes requests on over HTTP, with the address they came to.
+location=$(curl --silent --output /dev/null --write-out '%{redirect_url}' \
+  --header 'Host: deck.example.ts.net' --header 'X-Forwarded-Proto: https' \
+  "http://127.0.0.1:$port/")
+case "$location" in
+  https://deck.example.ts.net/account/sign-in*) ;;
+  *) fail "Behind tailscale serve, the panel redirected to: $location" ;;
+esac
+
+# The panel watches and lists the containers as soon as it starts, and logs at once when
+# that fails; the proxy logs every request it blocks. Read whole, as grep may stop early.
+sleep 5
+proxy_log=$("${compose[@]}" logs --no-color docker-proxy)
+panel_log=$("${compose[@]}" logs --no-color panel)
+if grep 'msg="blocked request"' <<<"$proxy_log"; then
+  fail "The proxy blocked requests of the panel."
+fi
+if grep --quiet 'Lost the connection to the container runtime' <<<"$panel_log"; then
+  fail "The panel could not reach Docker through the proxy."
+fi
+
+# A new installation asks for its owner with a code in the log.
+grep --quiet 'enter this setup code' <<<"$panel_log" \
+  || fail "The panel did not log a setup code for its owner."
+
+# Any other container on the proxy's network is turned away.
+network="${project}_docker"
+answer=$(docker run --rm --label gamedeck.test --network "$network" busybox:1.37 \
+  wget --server-response --output-document - http://docker-proxy:2375/info 2>&1 || true)
+case "$answer" in
+  *"HTTP/1.1 403"*) ;;
+  *) fail "Another container on the proxy's network got: $answer" ;;
+esac
+
+echo "The panel runs behind the socket proxy, healthy, with HTTPS redirects."

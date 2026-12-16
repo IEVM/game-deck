@@ -1,0 +1,77 @@
+# GameDeck on the host: the panel, and the socket proxy through which it reaches Docker.
+# docs/deployment.md explains how to run it. Settings come from .env next to this file:
+#
+#   DOCKER_GID       the docker group's ID, which the proxy needs to read Docker's socket:
+#                    getent group docker | cut -d: -f3
+#   GAMEDECK_PORT    the port on 127.0.0.1 where the panel listens, 5080 if unset;
+#                    tailscale serve passes requests to it
+#   GAMEDECK_IMAGE   the panel's image, the latest release if unset
+name: gamedeck
+
+services:
+  panel:
+    image: ${GAMEDECK_IMAGE:-ghcr.io/ievm/game-deck:latest}
+    restart: unless-stopped
+    depends_on:
+      docker-proxy:
+        condition: service_healthy
+    environment:
+      Docker__Endpoint: tcp://docker-proxy:2375
+      # tailscale serve passes requests on over plain HTTP and says in X-Forwarded-Proto
+      # that they came in over HTTPS, so the panel's redirects stay on HTTPS. Only
+      # tailscale serve can reach the port: it listens on 127.0.0.1.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+    ports:
+      - 127.0.0.1:${GAMEDECK_PORT:-5080}:8080
+    volumes:
+      - data:/data
+    networks:
+      - default
+      - docker
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+
+  # The only container with Docker's socket. It passes on what socket-proxy.env allows,
+  # only from the panel, and refuses everything else.
+  docker-proxy:
+    image: ghcr.io/wollomatic/socket-proxy:1.14.0@sha256:b9e5b7e320287ea329229c9cbe9c2f78492befe408c4510c6c76cd897696fa88
+    restart: unless-stopped
+    user: "65534:${DOCKER_GID:?Set DOCKER_GID in .env, see the top of this file}"
+    env_file: socket-proxy.env
+    environment:
+      SP_LISTENIP: 0.0.0.0
+      SP_ALLOWFROM: panel
+      SP_ALLOWHEALTHCHECK: "true"
+      # Docker restarting breaks the socket's connection: the proxy then stops, and
+      # Docker starts it again.
+      SP_WATCHDOGINTERVAL: "30"
+      SP_STOPONWATCHDOG: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker
+    healthcheck:
+      test: ["CMD", "./healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+
+networks:
+  # Between the panel and the proxy only, with no way out.
+  docker:
+    internal: true
+
+volumes:
+  data:
