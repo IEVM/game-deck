@@ -13,6 +13,9 @@ public sealed class SimulatedUpdater : IUpdater
     private UpdaterStatus? _status;
     private DateTimeOffset? _recorded;
 
+    /// <summary>Raised after each request, for whatever plays the updater, such as the playground.</summary>
+    public event EventHandler<ReleaseVersion>? Requested;
+
     public bool IsAvailable { get; set; } = true;
 
     /// <summary>What the updater reports, as the real one writes it.</summary>
@@ -42,6 +45,7 @@ public sealed class SimulatedUpdater : IUpdater
             _requests.Add(version);
         }
 
+        Requested?.Invoke(this, version);
         return Task.CompletedTask;
     }
 

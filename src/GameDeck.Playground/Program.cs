@@ -3,6 +3,7 @@ using GameDeck.Persistence;
 using GameDeck.Playground.Accounts;
 using GameDeck.Playground.Components;
 using GameDeck.Playground.Servers;
+using GameDeck.Playground.Updates;
 using GameDeck.Simulation;
 using GameDeck.Ui;
 using MudBlazor;
@@ -34,6 +35,7 @@ builder.Services
         options.AdditionalPageAssemblies.Add(typeof(Program).Assembly);
         options.AdditionalNavigation.Add(new NavigationLink("Style guide", "styleguide", Icons.Material.Outlined.Palette));
     });
+builder.Services.AddHostedService<RehearsedUpdates>();
 
 var app = builder.Build();
 await app.Services.MigrateDatabaseAsync();
