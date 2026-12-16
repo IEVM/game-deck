@@ -11,6 +11,7 @@ public sealed class SimulatedUpdater : IUpdater
     private readonly Lock _lock = new();
     private readonly List<ReleaseVersion> _requests = [];
     private UpdaterStatus? _status;
+    private DateTimeOffset? _recorded;
 
     public bool IsAvailable { get; set; } = true;
 
@@ -27,6 +28,12 @@ public sealed class SimulatedUpdater : IUpdater
         get { lock (_lock) { return [.. _requests]; } }
     }
 
+    /// <summary>When the newest outcome the panel recorded was reported; null before the first.</summary>
+    public DateTimeOffset? Recorded
+    {
+        get { lock (_lock) { return _recorded; } }
+    }
+
     public Task RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(version);
@@ -39,4 +46,16 @@ public sealed class SimulatedUpdater : IUpdater
     }
 
     public Task<UpdaterStatus?> ReadStatusAsync(CancellationToken cancellationToken = default) => Task.FromResult(Status);
+
+    public Task<DateTimeOffset?> ReadRecordedAsync(CancellationToken cancellationToken = default) => Task.FromResult(Recorded);
+
+    public Task SetRecordedAsync(DateTimeOffset reportedAt, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            _recorded = reportedAt;
+        }
+
+        return Task.CompletedTask;
+    }
 }

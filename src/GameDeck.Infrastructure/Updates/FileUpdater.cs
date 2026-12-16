@@ -7,8 +7,9 @@ namespace GameDeck.Infrastructure.Updates;
 /// <summary>
 /// The updater, through the folder it shares with the panel (see deploy/updater.sh). It
 /// reads a request from <c>requests/request</c> and writes how the latest update stands to
-/// <c>status</c>. The panel may write only in <c>requests</c>. Every file is written beside
-/// and then moved into place, so the other side never reads half of one.
+/// <c>status</c>. The panel may write only in <c>requests</c>, where it also notes which
+/// outcome it has recorded. Every file is written beside and then moved into place, so the
+/// other side never reads half of one.
 /// </summary>
 public sealed class FileUpdater(IOptions<UpdaterOptions> options) : IUpdater
 {
@@ -48,6 +49,12 @@ public sealed class FileUpdater(IOptions<UpdaterOptions> options) : IUpdater
         string Field(string name) =>
             fields.TryGetValue(name, out var value) ? value : throw new InvalidDataException($"The updater's status has no {name}.");
     }
+
+    public async Task<DateTimeOffset?> ReadRecordedAsync(CancellationToken cancellationToken = default) =>
+        await ReadAsync(Path.Combine(Requests, "recorded"), cancellationToken) is { } text ? Time(text.Trim()) : null;
+
+    public Task SetRecordedAsync(DateTimeOffset reportedAt, CancellationToken cancellationToken = default) =>
+        WriteAsync(Path.Combine(Requests, "recorded"), reportedAt.ToString("O", CultureInfo.InvariantCulture) + "\n", cancellationToken);
 
     private static UpdateState State(string text) => text switch
     {
