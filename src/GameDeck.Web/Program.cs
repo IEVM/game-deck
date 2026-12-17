@@ -11,6 +11,11 @@ if (args is [HealthProbe.Argument])
     return await HealthProbe.RunAsync();
 }
 
+if (args is [PanelVerification.Argument])
+{
+    return await PanelVerification.RunAsync();
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Lifetime mistakes, such as a singleton holding on to a scoped service, fail at

@@ -13,15 +13,20 @@ public static class HealthProbe
     /// <summary>Asks the panel on this machine; returns the exit code Docker expects: 0 if healthy, 1 if not.</summary>
     public static async Task<int> RunAsync()
     {
+        using var client = CreateClient(TimeSpan.FromSeconds(5));
+        return await IsHealthyAsync(client) ? 0 : 1;
+    }
+
+    /// <summary>A client for the panel on this machine.</summary>
+    internal static HttpClient CreateClient(TimeSpan timeout)
+    {
         // The first port the panel listens on, as ASP.NET Core reads the same variable.
         var port = Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")?.Split(';')[0] ?? "8080";
-        using var client = new HttpClient
+        return new HttpClient
         {
             BaseAddress = new Uri($"http://localhost:{port}/"),
-            Timeout = TimeSpan.FromSeconds(5),
+            Timeout = timeout,
         };
-
-        return await IsHealthyAsync(client) ? 0 : 1;
     }
 
     /// <summary>Whether the panel the client talks to answers that it is healthy.</summary>
