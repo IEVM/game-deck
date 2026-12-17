@@ -20,4 +20,17 @@ public static class Eventually
             await Task.Delay(TimeSpan.FromMilliseconds(10), patience.Token);
         }
     }
+
+    /// <summary>Checks the condition until it holds, failing the test after <see cref="Patience"/>.</summary>
+    public static async Task TrueAsync(Func<Task<bool>> condition)
+    {
+        ArgumentNullException.ThrowIfNull(condition);
+
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        patience.CancelAfter(Patience);
+        while (!await condition())
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(10), patience.Token);
+        }
+    }
 }
