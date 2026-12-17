@@ -1,0 +1,10 @@
+# ZAP baseline rules: <rule id> TAB <IGNORE|INFO|WARN|FAIL> TAB <why>.
+# Any alert not listed here fails the scan. INFO keeps an accepted alert in the reports.
+10015	INFO	Pages are sent with Cache-Control no-cache, no-store on purpose: they show servers and accounts as they are now, and must never come from a cache.
+10031	INFO	The account forms keep the user name and the setup code after an error, HTML-encoded by Blazor; passwords are never sent back (SignInTests). ZAP posts the same value in every field, so it names each of them.
+10044	INFO	A redirect from a server-rendered page carries Blazor's markers, such as its encrypted component state, about a kilobyte, not the page (WebHostTests).
+10049	INFO	Pages are not stored on purpose (no-store), and the fingerprinted files are stored for a year on purpose.
+10055	INFO	style-src allows inline styles: MudBlazor sets style attributes and draws its theme in a style element. Scripts stay limited to the panel's own files and a nonce (docs/ui-guidelines.md).
+10109	INFO	Notes that the panel is a modern web application, which it is.
+10111	INFO	Notes the sign-in and setup forms, for scans that sign in.
+10112	INFO	Notes the antiforgery cookie as one that manages a session.
