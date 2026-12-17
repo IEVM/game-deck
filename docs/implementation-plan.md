@@ -327,7 +327,7 @@ Steps 0 to 2 reviewed for reliability and security before new features: what the
 2. containment: GameDeck's own containers cannot be added or controlled as servers, the proxy no longer lets the panel inspect containers, which shows their environment, files an update writes keep the installation's owner, and a security model says who can do what and which risks are accepted;
 3. admission: one update request at a time, a request the updater has not taken yet counts as busy, and an update waits while a server starts, stops or restarts, which the panel also lets finish when it stops;
 4. verification: a check that `install.sh` runs once a release is healthy, which renders a page, fetches its scripts and style sheets and lists Docker's containers, so an update goes back on a release that is healthy but does not work; the release workflow checking its image with the updater's own cosign command; the ZAP scan signed in as the owner; and a browser test that signs in and uses a page;
-5. docs and hygiene: what the README says works, `.gitignore`, a compose override for local changes, a checklist for trying an installation on the homelab, and small fixes.
+5. docs and hygiene: what the README says works, `.gitignore`, a compose override for local changes, a checklist for trying an installation on the homelab, and small fixes: a scheduled install on the night the clocks skip its hour, and a way back in on the host for an owner who has lost both password and recovery codes.
 
 Done when: an interrupted update ends on its own with the panel running, and the risks that stay are written down.
 

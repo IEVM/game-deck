@@ -222,6 +222,19 @@ docker compose exec updater cat /updates/status
 
 The status names the release gone back from, so the schedule does not install it again; it installs the next newer one.
 
+## Locked out as the owner
+
+If you have lost both your password and your recovery codes, reset the owner on the host, in the installation folder:
+
+```sh
+cd /opt/gamedeck
+docker compose exec panel dotnet GameDeck.Web.dll --reset-owner
+```
+
+It prints a temporary password. Sign in with it; the panel asks you to choose your own password and to add an authenticator app again, and your old recovery codes stop working. The reset signs the owner out everywhere, and the activity log records it, by "Host". Friends' accounts stay as they are.
+
+Only someone who can use Docker on the host can do this, the same people who could read the panel's data anyway ([security](security.md)).
+
 ## When something is wrong
 
 - `docker compose ps` shows whether the containers are running and healthy.
