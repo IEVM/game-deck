@@ -48,8 +48,31 @@ jobs:
           name: coverage
           path: coverage/
 
+  # Built once and saved, for the jobs below, which test it in parallel.
+  build-image:
+    name: Build image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # With Microsoft's SDK image, not the flake's, and restored in locked mode.
+      - name: Build
+        run: |
+          docker build --tag gamedeck:ci .
+          docker save gamedeck:ci | gzip --fast > image.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: image.tar.gz
+          compression-level: 0
+          retention-days: 1
+
   image:
     name: Release image
+    needs: build-image
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -61,9 +84,7 @@ jobs:
 
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
-      # The image builds with Microsoft's SDK image, not the flake's, and restores in locked mode.
-      - name: Build
-        run: docker build --tag gamedeck:ci .
+      - uses: ./.github/actions/load-image
 
       - name: Run
         run: .github/scripts/test-image.sh gamedeck:ci
@@ -76,9 +97,6 @@ jobs:
           .github/scripts/build-install.sh ci gamedeck:ci > install.sh
           .github/scripts/test-install.sh install.sh
 
-      - name: Update with the updater
-        run: .github/scripts/test-update.sh gamedeck:ci
-
       # The updater's signature check with real cosign, as changed here, on the newest
       # release, which the release workflow really signed.
       - name: Verify the newest release
@@ -86,9 +104,40 @@ jobs:
           digest=$(docker buildx imagetools inspect ghcr.io/ievm/game-deck:latest --format '{{json .Manifest}}' | jq --raw-output .digest)
           .github/scripts/verify-release.sh "ghcr.io/ievm/game-deck@$digest"
 
-      # Sets up the owner and saves a setting in Chromium, from the flake's browser shell.
-      - name: Use in a browser
-        run: nix develop .#browser --command .github/scripts/test-browser.sh gamedeck:ci
+      - name: Scan
+        run: nix develop --command .github/scripts/scan-image.sh gamedeck:ci trivy.sarif
+
+      # Also when the scan failed, so its findings show.
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: ${{ !cancelled() && hashFiles('trivy.sarif') != '' }}
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+
+  updates:
+    name: Updates
+    needs: build-image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/load-image
+
+      - name: Update with the updater
+        run: .github/scripts/test-update.sh gamedeck:ci
+
+  zap:
+    name: ZAP scan
+    needs: build-image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/load-image
 
       - name: Scan with ZAP
         run: .github/scripts/scan-web.sh gamedeck:ci zap
@@ -104,15 +153,22 @@ jobs:
           name: zap
           path: zap/
 
-      - name: Scan
-        run: nix develop --command .github/scripts/scan-image.sh gamedeck:ci trivy.sarif
-
-      # Also when the scan failed, so its findings show.
-      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        if: ${{ !cancelled() && hashFiles('trivy.sarif') != '' }}
+  browser:
+    name: Browser
+    needs: build-image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sarif_file: trivy.sarif
-          category: trivy
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+
+      - uses: ./.github/actions/load-image
+
+      # Sets up the owner and saves a setting in Chromium, from the flake's browser shell.
+      - name: Use in a browser
+        run: nix develop .#browser --command .github/scripts/test-browser.sh gamedeck:ci
 
   lint:
     name: Lint
@@ -143,7 +199,7 @@ jobs:
   # signed attestation of how it was built, and a GitHub release with the changes.
   release:
     name: Release
-    needs: [build-test, image, lint, secrets]
+    needs: [build-test, image, updates, zap, browser, lint, secrets]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # One release at a time. A run waiting here is replaced by a newer one, whose release
