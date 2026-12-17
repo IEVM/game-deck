@@ -31,6 +31,7 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<OwnerSetup>();
         services.AddScoped<AccountManagement>();
         services.AddScoped<AccountSecurity>();
+        services.AddScoped<OwnerRecovery>();
         services.AddScoped<ActivityHistory>();
         services.AddScoped<ServerManagement>();
         services.AddScoped<ServerControl>();

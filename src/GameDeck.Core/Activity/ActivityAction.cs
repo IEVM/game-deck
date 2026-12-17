@@ -34,4 +34,5 @@ public enum ActivityAction
     UpdateRefused,
     UpdateFailed,
     UpdateScheduleChanged,
+    OwnerReset,
 }
