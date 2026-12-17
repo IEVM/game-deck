@@ -8,8 +8,8 @@ namespace GameDeck.Infrastructure.Updates;
 /// The updater, through the folder it shares with the panel (see deploy/updater.sh). It
 /// reads a request from <c>requests/request</c> and writes how the latest update stands to
 /// <c>status</c>. The panel may write only in <c>requests</c>, where it also notes which
-/// outcome it has recorded. Every file is written beside and then moved into place, so the
-/// other side never reads half of one.
+/// outcome it has recorded. Every file is written beside, under a name of its own, and then
+/// moved into place, so the other side never reads half of one.
 /// </summary>
 public sealed class FileUpdater(IOptions<UpdaterOptions> options) : IUpdater
 {
@@ -26,6 +26,9 @@ public sealed class FileUpdater(IOptions<UpdaterOptions> options) : IUpdater
         ArgumentNullException.ThrowIfNull(version);
         return WriteAsync(Path.Combine(Requests, "request"), version + "\n", cancellationToken);
     }
+
+    public Task<bool> HasRequestAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(File.Exists(Path.Combine(Requests, "request")));
 
     public async Task<UpdaterStatus?> ReadStatusAsync(CancellationToken cancellationToken = default)
     {
@@ -88,7 +91,8 @@ public sealed class FileUpdater(IOptions<UpdaterOptions> options) : IUpdater
 
     private static async Task WriteAsync(string path, string text, CancellationToken cancellationToken)
     {
-        await File.WriteAllTextAsync(path + ".new", text, cancellationToken);
-        File.Move(path + ".new", path, overwrite: true);
+        var beside = $"{path}.{Guid.NewGuid():N}.new";
+        await File.WriteAllTextAsync(beside, text, cancellationToken);
+        File.Move(beside, path, overwrite: true);
     }
 }

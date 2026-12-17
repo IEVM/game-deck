@@ -4,13 +4,15 @@ namespace GameDeck.Simulation.Updates;
 
 /// <summary>
 /// An updater in memory. It keeps what it is asked for and reports whatever status it is
-/// given; it installs nothing.
+/// given; it installs nothing. As the real one, it takes a request over by reporting a
+/// status.
 /// </summary>
 public sealed class SimulatedUpdater : IUpdater
 {
     private readonly Lock _lock = new();
     private readonly List<ReleaseVersion> _requests = [];
     private UpdaterStatus? _status;
+    private bool _hasRequest;
     private DateTimeOffset? _recorded;
 
     /// <summary>Raised after each request, for whatever plays the updater, such as the playground.</summary>
@@ -22,7 +24,14 @@ public sealed class SimulatedUpdater : IUpdater
     public UpdaterStatus? Status
     {
         get { lock (_lock) { return _status; } }
-        set { lock (_lock) { _status = value; } }
+        set
+        {
+            lock (_lock)
+            {
+                _status = value;
+                _hasRequest = false;
+            }
+        }
     }
 
     /// <summary>Every release asked for, oldest first.</summary>
@@ -43,10 +52,19 @@ public sealed class SimulatedUpdater : IUpdater
         lock (_lock)
         {
             _requests.Add(version);
+            _hasRequest = true;
         }
 
         Requested?.Invoke(this, version);
         return Task.CompletedTask;
+    }
+
+    public Task<bool> HasRequestAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(_hasRequest);
+        }
     }
 
     public Task<UpdaterStatus?> ReadStatusAsync(CancellationToken cancellationToken = default) => Task.FromResult(Status);

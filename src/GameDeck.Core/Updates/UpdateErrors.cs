@@ -13,7 +13,11 @@ public static class UpdateErrors
 
     public static Error Busy { get; } = new(
         "updates.busy",
-        "An update is running. Wait until it has finished.");
+        "An update is asked for or running. Wait until it has finished.");
+
+    public static Error ServersBusy { get; } = new(
+        "updates.servers-busy",
+        "A server is still starting, stopping or restarting, which an update would cut off. Try again once it has finished.");
 
     public static Error InvalidSchedule { get; } = new(
         "updates.invalid-schedule",

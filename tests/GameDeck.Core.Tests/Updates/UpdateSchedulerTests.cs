@@ -167,7 +167,9 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
         _services.Time.SetUtcNow(_installHour);
         await Scheduler.TickAsync(Cancellation);
 
-        // As if the update never started: the hour is not over, but today is done.
+        // The updater has taken the request, but this panel goes on running the release
+        // before. The hour is not over, but today is done.
+        Updater.Status = new UpdaterStatus(UpdateState.Done, _newer.Version.ToString(), "Updated.", DateTimeOffset.UnixEpoch);
         _services.Time.Advance(TimeSpan.FromMinutes(59));
         await Scheduler.TickAsync(Cancellation);
         Updater.Requests.Count.ShouldBe(1);
@@ -267,6 +269,30 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
 
         Updater.Status = Updater.Status with { State = UpdateState.Done, Version = "2026.12.16.9" };
         _services.Time.Advance(UpdateScheduler.Tick);
+        await Scheduler.TickAsync(Cancellation);
+
+        Updater.Requests.ShouldBe([_newer.Version]);
+    }
+
+    [Fact]
+    public async Task Asks_again_while_in_the_hour_when_a_server_was_stopping()
+    {
+        var owner = await _services.CreateOwnerAsync();
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour);
+        var saving = TimeSpan.FromMinutes(30);
+        await _services.BeginSlowStopAsync(owner, "minecraft", saving);
+
+        var ticking = Scheduler.TickAsync(Cancellation);
+        await Eventually.TrueAsync(() =>
+        {
+            _services.Time.Advance(TimeSpan.FromSeconds(30));
+            return ticking.IsCompleted;
+        });
+        await ticking;
+        Updater.Requests.ShouldBeEmpty();
+
+        _services.Time.Advance(saving);
         await Scheduler.TickAsync(Cancellation);
 
         Updater.Requests.ShouldBe([_newer.Version]);

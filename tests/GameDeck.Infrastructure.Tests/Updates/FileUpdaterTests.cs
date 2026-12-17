@@ -37,6 +37,31 @@ public sealed class FileUpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task A_request_waits_until_the_updater_takes_it()
+    {
+        ReleaseVersion.TryParse("2026.12.17.1", out var version).ShouldBeTrue();
+        (await _updater.HasRequestAsync(Cancellation)).ShouldBeFalse();
+
+        await _updater.RequestAsync(version, Cancellation);
+        (await _updater.HasRequestAsync(Cancellation)).ShouldBeTrue();
+
+        // As updater.sh takes it over.
+        File.Delete(Path.Combine(_folder.FullName, "requests", "request"));
+        (await _updater.HasRequestAsync(Cancellation)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Writes_at_once_never_meet_beside_the_file()
+    {
+        var writes = Enumerable.Range(0, 20).Select(index => _updater.SetRecordedAsync(DateTimeOffset.UnixEpoch.AddDays(index), Cancellation));
+
+        await Task.WhenAll(writes);
+
+        Directory.GetFiles(Path.Combine(_folder.FullName, "requests")).ShouldHaveSingleItem();
+        (await _updater.ReadRecordedAsync(Cancellation)).ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task There_is_no_status_before_the_first_update() =>
         (await _updater.ReadStatusAsync(Cancellation)).ShouldBeNull();
 

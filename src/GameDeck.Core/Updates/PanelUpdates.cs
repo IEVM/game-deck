@@ -14,6 +14,7 @@ namespace GameDeck.Core.Updates;
 public sealed partial class PanelUpdates(
     UserManager<User> users,
     IUpdater updater,
+    UpdateAdmission admission,
     IReleaseFeed releases,
     IUpdateScheduleStore schedules,
     InstalledRelease installed,
@@ -145,17 +146,16 @@ public sealed partial class PanelUpdates(
             return UpdateErrors.NotNewer(requested, current);
         }
 
-        if (await updater.ReadStatusAsync(cancellationToken) is { IsFinished: false })
-        {
-            return UpdateErrors.Busy;
-        }
-
-        // Recorded first, so the backup the updater makes has it, and it stays after a rollback.
-        await activity.RecordAsync(
-            new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateRequested, actorId, actorName, requested.ToString()),
+        return await admission.AdmitAsync(
+            async admitted =>
+            {
+                // Recorded first, so the backup the updater makes has it, and it stays after a rollback.
+                await activity.RecordAsync(
+                    new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateRequested, actorId, actorName, requested.ToString()),
+                    admitted);
+                await updater.RequestAsync(requested, admitted);
+            },
             cancellationToken);
-        await updater.RequestAsync(requested, cancellationToken);
-        return Result.Success();
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not ask for the newest release")]

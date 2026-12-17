@@ -12,6 +12,9 @@ public interface IUpdater
     /// <summary>Asks for an update to the release. A request made before the updater took it is replaced.</summary>
     Task RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default);
 
+    /// <summary>Whether a request waits that the updater has not taken over yet.</summary>
+    Task<bool> HasRequestAsync(CancellationToken cancellationToken = default);
+
     /// <summary>The latest update's status; null before the first update.</summary>
     Task<UpdaterStatus?> ReadStatusAsync(CancellationToken cancellationToken = default);
 

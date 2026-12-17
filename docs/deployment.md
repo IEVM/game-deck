@@ -146,6 +146,8 @@ findmnt /mnt/backups
 
 The updater installs a newer release when asked. In the panel, open **Updates** (under Owner), press **Check for updates**, and then **Update to …**. The page shows how the update goes, and the last few updates; the panel itself is gone for about a minute while the new release starts, so reload the page then. The panel asks GitHub for the newest release only when you press the button, or every hour if the schedule checks.
 
+The panel asks for one update at a time: while one is asked for or under way, it refuses another, from the button or the schedule. An update stops the panel, so it first waits up to two minutes for servers that are starting, stopping or restarting, and refuses if they have not finished by then; the schedule tries again a minute later.
+
 To have it done for you, use **Schedule** on the same page, and press **Save**. Both parts are off until you turn them on:
 
 - **Check for new releases every hour**: the panel asks GitHub every hour, and marks **Updates** in the menu with a dot when a newer release is out.
