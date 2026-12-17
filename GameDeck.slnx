@@ -17,6 +17,7 @@
     <Project Path="tests/GameDeck.Ui.Tests/GameDeck.Ui.Tests.csproj" />
     <Project Path="tests/GameDeck.Web.Tests/GameDeck.Web.Tests.csproj" />
     <Project Path="tests/GameDeck.Playground.Tests/GameDeck.Playground.Tests.csproj" />
+    <Project Path="tests/GameDeck.Browser.Tests/GameDeck.Browser.Tests.csproj" />
   </Folder>
   <Folder Name="/solution items/">
     <File Path=".editorconfig" />

@@ -18,7 +18,9 @@
         <NavMenu />
     </MudDrawer>
 
-    <MudMainContent Class="gd-main">
+    @* Pages are first sent as plain HTML and answer clicks only once the browser has
+       connected; until then a click does nothing. Browser tests wait for this mark. *@
+    <MudMainContent Class="gd-main" data-interactive="@RendererInfo.IsInteractive">
         @if (Options.Value.EnvironmentBanner is { } banner)
         {
             <div class="environment-banner" role="note">
