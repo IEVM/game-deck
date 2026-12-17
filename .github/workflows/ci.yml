@@ -48,9 +48,37 @@ jobs:
           name: coverage
           path: coverage/
 
+  # Whether a pull request changes more than documentation. One that does not skips the
+  # jobs below that build and test the image; pushes to main always run them all.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Compare with the base branch
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] \
+            || git diff --name-only "$BASE...HEAD" | grep --quiet --invert-match --extended-regexp '^docs/|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Only documentation changed, so the image is not built and tested."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # Built once and saved, for the jobs below, which test it in parallel.
   build-image:
     name: Build image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
