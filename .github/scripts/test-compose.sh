@@ -2,8 +2,8 @@
 # Runs deploy/compose.yaml as a host runs it, with the panel's image given, and checks
 # that the panel comes up healthy and reaches Docker through the proxy, that its redirects
 # stay on HTTPS behind tailscale serve, that it passes the check install.sh runs once it
-# has started, that each container is labelled as part of GameDeck, and that nothing but the
-# panel may use the proxy.
+# has started, that resetting the owner runs in it, that each container is labelled as part
+# of GameDeck, and that nothing but the panel may use the proxy.
 #
 # usage: test-compose.sh <image>
 set -euo pipefail
@@ -76,6 +76,13 @@ esac
 # As install.sh checks it: its pages, their scripts and style sheets, and Docker.
 problems=$("${compose[@]}" exec -T panel dotnet GameDeck.Web.dll --verify 2>&1) \
   || fail "The panel does not work: $problems"
+
+# Resetting the owner, as the deployment guide says, runs in the container too, and on a
+# panel without an owner says how to set it up instead.
+if reset=$("${compose[@]}" exec -T panel dotnet GameDeck.Web.dll --reset-owner 2>&1); then
+  fail "Resetting the owner of a panel without one worked: $reset"
+fi
+grep --quiet "has no owner yet" <<<"$reset" || fail "Resetting the owner of a panel without one said: $reset"
 
 # The panel watches and lists the containers as soon as it starts, and logs at once when
 # that fails; the proxy logs every request it blocks. Read whole, as grep may stop early.

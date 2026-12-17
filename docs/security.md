@@ -64,7 +64,7 @@ The folder and its files belong to whoever the folder belongs to, also after the
 
 ## Not protected against
 
-- **Someone with root on the host, or in the `docker` group.** They can do everything the updater can, and read the panel's data.
+- **Someone with root on the host, or in the `docker` group.** They can do everything the updater can, read the panel's data, and take over the owner's account with `--reset-owner`, which the activity log records.
 - **Someone who can merge into `main`**, or who controls the repository's GitHub account. They decide what the next release does.
 - **A compromised Tailscale account** that can reach the machine. It gets as far as the sign-in page.
 - **The game servers themselves.** GameDeck starts and stops their containers; what runs inside them, and how they are exposed to players, is up to their own configuration.
@@ -73,6 +73,6 @@ The folder and its files belong to whoever the folder belongs to, also after the
 ## After a compromise
 
 - **A friend's account:** disable it on **Users**; its sessions end within a minute. The activity log shows what it did.
-- **The owner's account:** sign in, change the password, set up the authenticator app again, and check the activity log, the friends' accounts and what they may do. Whoever held it could start, stop and read any container that is not part of GameDeck, and update GameDeck to a newer release, but could not run code on the host.
+- **The owner's account:** sign in, change the password, set up the authenticator app again, and check the activity log, the friends' accounts and what they may do. If whoever took it changed the password, reset the owner on the host, as the [deployment guide](deployment.md#locked-out-as-the-owner) says. Whoever held it could start, stop and read any container that is not part of GameDeck, and update GameDeck to a newer release, but could not run code on the host.
 - **The panel's container:** treat every container on the host as possibly started, stopped or read, and change any secret that a container's logs show. Recreate the panel's container (`docker compose up -d --force-recreate panel`). Its data may have been read, password hashes and authenticator keys included, so change every password and set up every authenticator app again.
 - **The updater, the socket proxy, or anything else with Docker's socket:** treat the host as compromised and set it up again. Restore the panel's data only from a backup made before the compromise.

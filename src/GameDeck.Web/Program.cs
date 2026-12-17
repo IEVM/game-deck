@@ -3,6 +3,7 @@ using GameDeck.Core.Servers;
 using GameDeck.Infrastructure;
 using GameDeck.Persistence;
 using GameDeck.Ui;
+using GameDeck.Web.Accounts;
 using GameDeck.Web.Health;
 using Microsoft.Data.Sqlite;
 
@@ -16,7 +17,14 @@ if (args is [PanelVerification.Argument])
     return await PanelVerification.RunAsync();
 }
 
-var builder = WebApplication.CreateBuilder(args);
+// Resetting the owner needs the panel's services and database, but not the panel itself.
+var resettingOwner = args is [OwnerReset.Argument];
+var builder = WebApplication.CreateBuilder(resettingOwner ? [] : args);
+if (resettingOwner)
+{
+    // It prints what it has to say, without the panel's log.
+    builder.Logging.ClearProviders();
+}
 
 // Lifetime mistakes, such as a singleton holding on to a scoped service, fail at
 // start in every environment, not only in Development.
@@ -46,6 +54,11 @@ builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = Ser
 
 var app = builder.Build();
 await app.Services.MigrateDatabaseAsync();
+if (resettingOwner)
+{
+    return await OwnerReset.RunAsync(app.Services, Console.Out, Console.Error);
+}
+
 app.UseUi();
 
 // Answers "Healthy" or "Unhealthy" and nothing more, to anyone: Docker and self-updates ask.
