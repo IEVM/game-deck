@@ -29,6 +29,30 @@ public sealed class WebHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Every_script_and_style_sheet_a_page_names_is_served()
+    {
+        // Pages render without them, but without Blazor's script, which the SDK adds only to
+        // hosts that have components of their own, not a button on them works.
+        await _panel.CreateOwnerAsync();
+        var browser = _panel.CreateBrowser();
+        var page = await browser.OpenAsync("/account/sign-in", TestContext.Current.CancellationToken);
+        var assets = page.Document.QuerySelectorAll("script[src]").Select(script => script.GetAttribute("src")!)
+            .Concat(page.Document.QuerySelectorAll("link[rel=stylesheet]").Select(link => link.GetAttribute("href")!))
+            .ToList();
+        using var client = _panel.CreateClientWithoutRedirects();
+
+        assets.ShouldContain(asset => asset.StartsWith("_framework/blazor.web.", StringComparison.Ordinal), "Blazor's script, under its fingerprinted name");
+        foreach (var asset in assets)
+        {
+            // Relative to the page's base, which is the root.
+            using var response = await client.GetAsync(new Uri("/" + asset, UriKind.Relative), TestContext.Current.CancellationToken);
+
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, asset);
+            response.Content.Headers.ContentType?.MediaType.ShouldBe(asset.EndsWith(".css", StringComparison.Ordinal) ? "text/css" : "text/javascript", asset);
+        }
+    }
+
+    [Fact]
     public async Task A_page_that_sends_the_visitor_elsewhere_sends_nothing_else()
     {
         using var client = _panel.CreateClientWithoutRedirects();
