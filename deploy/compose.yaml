@@ -47,6 +47,8 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: 512m
+    # Stopping, the panel lets running server starts and stops finish, for up to 90 s.
+    stop_grace_period: 100s
 
   # The only container with Docker's socket. It passes on what socket-proxy.env allows,
   # only from the panel, and refuses everything else.

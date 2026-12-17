@@ -201,6 +201,42 @@ public sealed class ServerControlTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Stopping_the_panel_lets_a_running_stop_finish_and_begins_nothing_new()
+    {
+        var minecraft = await _services.BeginSlowStopAsync(_owner, "minecraft", _saving);
+        var valheim = await AdoptAsync("valheim", ContainerState.Exited);
+
+        var stopping = _services.StopHostedServicesAsync(Cancellation);
+
+        var startedMeanwhile = await WithAsync(control => control.StartAsync(_owner, valheim.Id, Cancellation));
+        startedMeanwhile.Error.ShouldBe(ServerErrors.PanelStopping);
+        stopping.IsCompleted.ShouldBeFalse();
+
+        await SavedAndFinishedAsync(minecraft);
+        await stopping;
+        (await StateOfAsync("minecraft")).ShouldBe(ContainerState.Exited);
+        (await LatestActivityAsync()).Action.ShouldBe(ActivityAction.ServerStopped);
+        (await StateOfAsync("valheim")).ShouldBe(ContainerState.Exited);
+    }
+
+    [Fact]
+    public async Task Stopping_the_panel_gives_up_on_a_running_stop_when_the_host_does()
+    {
+        await _services.BeginSlowStopAsync(_owner, "minecraft", _saving);
+        using var host = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+
+        var stopping = _services.StopHostedServicesAsync(host.Token);
+        await host.CancelAsync();
+
+        await stopping;
+        (await StateOfAsync("minecraft")).ShouldBe(ContainerState.Running);
+    }
+
+    [Fact]
+    public void Stopping_the_panel_without_running_operations_takes_no_time() =>
+        _services.StopHostedServicesAsync(Cancellation).IsCompletedSuccessfully.ShouldBeTrue();
+
+    [Fact]
     public async Task A_server_no_longer_in_the_panel_is_not_found()
     {
         var started = await WithAsync(control => control.StartAsync(_owner, ServerId.New(), Cancellation));

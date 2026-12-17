@@ -11,6 +11,13 @@ namespace GameDeck.Core.Servers;
 /// so they finish whatever happens to the page that asked. Pages read what is running,
 /// and what failed last, and hear about changes through <see cref="Changed"/>.
 /// </summary>
+/// <remarks>
+/// What runs is known only in memory. When the panel stops, it lets running operations
+/// finish for up to <see cref="DrainTime"/> (see <see cref="DrainAsync"/>). If it is killed
+/// outright instead, Docker still finishes what it was asked, and the panel shows the
+/// containers' real states when it starts again, but the activity log never says how
+/// those operations ended.
+/// </remarks>
 public sealed partial class ServerOperations(
     IContainerRuntime runtime,
     IActivityLog activity,
@@ -22,6 +29,10 @@ public sealed partial class ServerOperations(
 
     // Completed whenever no operation runs; replaced when one begins.
     private TaskCompletionSource _idle = Completed();
+    private bool _draining;
+
+    /// <summary>How long the panel, when it stops, lets running operations finish.</summary>
+    public static TimeSpan DrainTime { get; } = TimeSpan.FromSeconds(90);
 
     // Replaced whole, never changed, so readers always see one consistent state.
     private volatile ImmutableDictionary<ServerId, ServerOperationStatus> _statuses =
@@ -91,12 +102,49 @@ public sealed partial class ServerOperations(
         }
     }
 
+    /// <summary>
+    /// Refuses new operations from now on, as the panel is stopping, and waits until the
+    /// running ones have finished, or until <paramref name="cancellationToken"/> gives up
+    /// on them.
+    /// </summary>
+    internal async Task DrainAsync(CancellationToken cancellationToken)
+    {
+        Task idle;
+        lock (_lock)
+        {
+            _draining = true;
+            idle = _idle.Task;
+        }
+
+        if (idle.IsCompleted)
+        {
+            return;
+        }
+
+        var running = Running();
+        LogDraining(logger, running);
+        try
+        {
+            await idle.WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            running = Running();
+            LogNotDrained(logger, running);
+        }
+    }
+
     /// <summary>Begins the operation unless one is running on the server already.</summary>
     internal Result Begin(Server server, ServerOperation operation, User requestedBy, string? note = null)
     {
         var status = new ServerOperationStatus(operation, requestedBy.UserName ?? string.Empty, time.GetUtcNow());
         lock (_lock)
         {
+            if (_draining)
+            {
+                return ServerErrors.PanelStopping;
+            }
+
             if (Find(server.Id) is { IsRunning: true } running)
             {
                 return ServerErrors.Busy(server.Name, running.Operation);
@@ -214,6 +262,12 @@ public sealed partial class ServerOperations(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Could not record an operation on the server {Server} in the activity log")]
     private static partial void LogRecordingFailed(ILogger logger, Exception exception, string server);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The panel is stopping; letting {Count} server operations finish first")]
+    private static partial void LogDraining(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The panel stopped with {Count} server operations still running; Docker finishes them, but the activity log will not say how they ended")]
+    private static partial void LogNotDrained(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Something listening for server operations failed")]
     private static partial void LogSubscriberFailed(ILogger logger, Exception exception);

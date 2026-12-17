@@ -48,6 +48,10 @@ public static class ServerErrors
         "servers.busy",
         $"{serverName} is still {Doing(running)}. Try again once it has finished.");
 
+    public static Error PanelStopping { get; } = new(
+        "servers.panel-stopping",
+        "The panel is stopping, for an update or a restart. Try again once it is back.");
+
     public static Error OperationFailed(ServerOperation operation) => new(
         "servers.operation-failed",
         $"Docker did not finish {Doing(operation)} the server. The panel's log has the details.");

@@ -7,6 +7,7 @@ using GameDeck.Simulation;
 using GameDeck.Simulation.Containers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
@@ -107,6 +108,19 @@ public sealed class TestServices : IAsyncDisposable
         var stopping = await scope.ServiceProvider.GetRequiredService<ServerControl>()
             .StopAsync(owner, adopted.Value.Id, TestContext.Current.CancellationToken);
         return stopping.Succeeded ? adopted.Value : throw new InvalidOperationException(stopping.Error!.Message);
+    }
+
+    /// <summary>
+    /// Stops the background services as the host does when the panel stops: one after the
+    /// other, the last added first, each until it is done or <paramref name="cancellationToken"/>
+    /// gives up on it.
+    /// </summary>
+    public async Task StopHostedServicesAsync(CancellationToken cancellationToken)
+    {
+        foreach (var service in _provider.GetServices<IHostedService>().Reverse())
+        {
+            await service.StopAsync(cancellationToken);
+        }
     }
 
     public GameDeckDbContext CreateDbContext() =>

@@ -38,6 +38,7 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<ServerAccess>();
         services.AddScoped<ServerCapacity>();
         services.AddSingleton<ServerOperations>();
+        services.AddHostedService<ServerOperationsService>();
 
         services.AddSingleton<ContainerMonitor>();
         services.AddHostedService<ContainerMonitorService>();
