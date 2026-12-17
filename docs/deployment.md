@@ -178,6 +178,8 @@ To have it done for you, use **Schedule** on the same page, and press **Save**. 
 - **Check for new releases every hour**: the panel asks GitHub every hour, and marks **Updates** in the menu with a dot when a newer release is out.
 - **Install them at**: once a day, in the hour you pick, the panel asks the updater for the newest release if it is newer than the one that runs. It does not ask again on its own for a release whose last update was rolled back, refused or failed, so a broken release does not stop the panel every night; you can still install it with the button. The activity log lists these updates as by "Schedule".
 
+Before letting it install on its own, try updating and going back on the machine with the [homelab checklist](homelab-checklist.md).
+
 The hour is on the host's clock: the panel reads it from the host's `/etc/localtime` when it starts, and the card names the time zone it found. After changing the host's time zone, recreate the panel so that it sees the new one: `docker compose up -d --force-recreate panel`.
 
 The same from the installation folder on the host, with the version from the [releases page](https://github.com/IEVM/game-deck/releases):
