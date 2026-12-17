@@ -141,6 +141,16 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         }
     }
 
+    /// <summary>What the running containers use together: their RAM, and the cores they want.</summary>
+    internal (MemorySize Memory, double Cpu) Load()
+    {
+        lock (_gate)
+        {
+            var running = _containers.Values.Where(entry => entry.Info.State == ContainerState.Running).ToList();
+            return (running.Aggregate(MemorySize.Zero, (sum, entry) => sum + entry.Memory), running.Sum(entry => entry.Cpu));
+        }
+    }
+
     /// <summary>Removes a container, as <c>docker rm --force</c> would.</summary>
     public void Remove(string name)
     {
