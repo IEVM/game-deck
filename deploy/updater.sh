@@ -308,7 +308,7 @@ apply() {
     finish "done" "Updated from $installed to $version."
     return
   fi
-  go_back "Release $version did not start"
+  go_back "Release $version did not start or did not work"
 }
 
 # Ends an update that stopped before it ended: one that changed only its backup is

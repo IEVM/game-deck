@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Updates an installation through the updater, asked as the panel asks it, with test
 # releases of the panel's image in a registry of its own: one that works, one that never
-# becomes healthy, one that is not signed, one that is older, and one whose install never
-# ends. Checks that the first is installed, that the second is rolled back to the release
-# and data from before, that the next two change nothing, and that an update interrupted
-# at any stage, as by a restart of the host, ends as well when the updater starts again.
-# Then goes back to the first backup, as the owner can on the host. Installed in a private
+# becomes healthy, one that is not signed, one that is older, one whose install never
+# ends, and one that is healthy but serves none of its scripts. Checks that the first is
+# installed, that the second is rolled back to the release and data from before, that the
+# next two change nothing, and that an update interrupted at any stage, as by a restart of
+# the host, ends as well when the updater starts again. Then goes back to the first
+# backup, as the owner can on the host, and from there, the last release is rolled back. Installed in a private
 # folder with a strict umask, the installation's files stay the installer's and readable
 # by everyone throughout, as the updater must read them. Signatures are checked
 # by a stand-in for cosign, which only signs what it is told to and only for GameDeck's
@@ -65,12 +66,16 @@ good=2026.01.02.1
 broken=2026.01.03.1
 unsigned=2026.01.04.1
 stuck=2026.01.05.1
+unusable=2026.01.06.1
 release "$first"
 release "$good"
 release "$broken" 'HEALTHCHECK --interval=2s --start-period=5s --retries=2 CMD ["false"]'
 release "$unsigned"
 # Its install writes the release's files, then never starts it.
 edit_install='/^docker compose up /i sleep 600' release "$stuck"
+# Healthy, as its database answers, but its pages name scripts and style sheets it does
+# not serve, so no button on them would work.
+release "$unusable" 'ENV ASPNETCORE_WEBROOT=/tmp'
 
 # The cosign stand-in signs every release but the unsigned one, for GameDeck's workflow only.
 rejected=$(docker image inspect --format '{{index .RepoDigests 0}}' "$repository:$unsigned")
@@ -320,10 +325,17 @@ data test ! -e /data/written-before-the-update || fail "Going back to $first kep
 [ "$(backups)" -eq 4 ] || fail "Going back did not back up the data as it was."
 kept "going back to a backup"
 
+# The check after installing finds what the health check does not, and the update goes back.
+update "$unusable"
+expect rolled-back "$first"
+said "Release $unusable did not start or did not work"
+updater grep -q "does not serve _framework/blazor.web." /updates/install.log \
+  || fail "The update did not say that the release does not serve Blazor's script."
+
 # The updater is still waiting for requests, and no update container is left.
 [ "$(compose ps --format '{{.State}}' updater)" = running ] || fail "The updater stopped."
 if docker container inspect "$project-update" >/dev/null 2>&1; then
   fail "An update container was left behind."
 fi
 
-echo "The updater installs signed newer releases, rolls back one that fails or is interrupted, refuses the rest, and goes back to a backup."
+echo "The updater installs signed newer releases, rolls back one that fails, does not work or is interrupted, refuses the rest, and goes back to a backup."
