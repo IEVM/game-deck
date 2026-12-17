@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Updates an installation through the updater, asked as the panel asks it, with test
 # releases of the panel's image in a registry of its own: one that works, one that never
-# becomes healthy, one that is not signed, and one that is older. Checks that the first is
-# installed, that the second is rolled back to the release and data from before, and that
-# the others change nothing. Signatures are checked by a stand-in for cosign, which only
-# signs what it is told to and only for GameDeck's release workflow.
+# becomes healthy, one that is not signed, one that is older, and one whose install never
+# ends. Checks that the first is installed, that the second is rolled back to the release
+# and data from before, that the next two change nothing, and that an update interrupted
+# at any stage, as by a restart of the host, ends as well when the updater starts again.
+# Signatures are checked by a stand-in for cosign, which only signs what it is told to and
+# only for GameDeck's release workflow.
 #
 # usage: test-update.sh <image>
 set -euo pipefail
@@ -41,11 +43,13 @@ updater() { compose exec -T updater "$@"; }
 docker run --detach --name "$registry" --label gamedeck.test --publish 127.0.0.1::5000 registry:2 >/dev/null
 repository="localhost:$(docker port "$registry" 5000/tcp | head -n 1 | sed 's/.*://')/game-deck"
 
-# A release: the panel's image with that release's install.sh, and anything else given.
+# A release: the panel's image with that release's install.sh, edited by the sed script in
+# $edit_install if there is one, and anything else given.
 release() { # <version> [<Dockerfile line>...]
   local version="$1"
   shift
   .github/scripts/build-install.sh "$version" "$repository:$version" >"$work/install-$version.sh"
+  [ -z "${edit_install:-}" ] || sed -i "$edit_install" "$work/install-$version.sh"
   printf 'FROM %s\nCOPY install-%s.sh /app/install.sh\n' "$base" "$version" >"$work/Dockerfile.$version"
   printf '%s\n' "$@" >>"$work/Dockerfile.$version"
   docker build --quiet --tag "$repository:$version" --file "$work/Dockerfile.$version" "$work" >/dev/null
@@ -57,10 +61,13 @@ first=2026.01.01.1
 good=2026.01.02.1
 broken=2026.01.03.1
 unsigned=2026.01.04.1
+stuck=2026.01.05.1
 release "$first"
 release "$good"
 release "$broken" 'HEALTHCHECK --interval=2s --start-period=5s --retries=2 CMD ["false"]'
 release "$unsigned"
+# Its install writes the release's files, then never starts it.
+edit_install='/^docker compose up /i sleep 600' release "$stuck"
 
 # The cosign stand-in signs every release but the unsigned one, for GameDeck's workflow only.
 rejected=$(docker image inspect --format '{{index .RepoDigests 0}}' "$repository:$unsigned")
@@ -127,14 +134,9 @@ ask_on_host() { # <version>
   updater sh "$dir/updater.sh" request "$1" >/dev/null
 }
 
-# Asks the updater for an update, as the panel unless $ask says otherwise, and waits until
-# it has finished, one way or another, running the command given once, while the release
-# is being installed.
-update() { # <version> [<command>...]
-  local version="$1"
-  shift
-  updater rm -f /updates/status
-  "${ask:-ask_as_panel}" "$version"
+# Waits until the update under way has ended, one way or another, running the command
+# given once, while the release is being installed.
+ended() { # [<command>...]
   for _ in $(seq 1 240); do
     state=$(updater sed -n 's/^state=//p' /updates/status 2>/dev/null || true)
     case "$state" in
@@ -143,16 +145,32 @@ update() { # <version> [<command>...]
     esac
     sleep 1
   done
-  fail "The update to $version did not finish."
+  fail "The update did not end."
+}
+
+# Asks the updater for an update, as the panel unless $ask says otherwise, and waits until
+# it has ended.
+update() { # <version> [<command>...]
+  local version="$1"
+  shift
+  updater rm -f /updates/status
+  "${ask:-ask_as_panel}" "$version"
+  ended "$@"
 }
 
 expect() { # <state> <release running>
   [ "$state" = "$1" ] || fail "Expected the update to end $1, not $state."
   [ "$(compose ps --format '{{.Image}}' panel)" = "$repository:$2" ] || fail "Expected $2 to run."
-  [ "$(curl --silent "http://127.0.0.1:$port/health")" = Healthy ] || fail "The panel is not healthy."
+  # Started again without waiting, it may need a moment.
+  for _ in $(seq 1 60); do
+    [ "$(curl --silent "http://127.0.0.1:$port/health")" = Healthy ] && return
+    sleep 1
+  done
+  fail "The panel is not healthy."
 }
 
 backups() { updater find /updates/backups -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l; }
+said() { updater grep -q "^message=.*$1" /updates/status || fail "The updater did not say \"$1\"."; }
 
 update "$good"
 expect "done" "$good"
@@ -192,10 +210,86 @@ expect refused "$good"
 update "../../$good"
 expect refused "$good"
 
+# Interrupted for good while installing, as by a restart of the host: the update's
+# container is killed once the release's files are written, and the updater, killed too,
+# starts again. It goes back to the release and the data from before.
+interrupt() {
+  for _ in $(seq 1 60); do
+    grep -q -x "GAMEDECK_IMAGE=$repository:$stuck" "$dir/.env" && break
+    sleep 1
+  done
+  docker kill "$project-update" >/dev/null
+  compose kill updater >/dev/null 2>&1
+  compose start updater >/dev/null 2>&1
+}
+data touch /data/written-before-the-interruption
+update "$stuck" interrupt
+expect rolled-back "$good"
+said "The update was interrupted, so $good runs again"
+data test -f /data/written-before-the-interruption || fail "Going back after the interruption lost the data."
+grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail "Going back after the interruption did not restore .env."
+[ "$(backups)" -eq 3 ] || fail "Expected three backups, not $(backups)."
+
+# The others the stages leave, set up as a restart finds them, with the updater stopped.
+# As root in the updates volume, which only the updater may write.
+as_updater() { docker run --rm --label gamedeck.test --volume "${project}_updates:/updates" busybox:1.37 "$@"; }
+interrupted() { # <state> [<phase> <backup>]
+  compose stop updater >/dev/null 2>&1
+  # shellcheck disable=SC2016 # expanded by the container's shell
+  as_updater sh -c 'printf "state=%s\nversion=%s\nmessage=Interrupted.\nat=2026-01-06T00:00:00Z\n" "$1" "$2" >/updates/status' sh "$1" "$stuck"
+  if [ $# -eq 3 ]; then
+    # shellcheck disable=SC2016 # expanded by the container's shell
+    as_updater sh -c 'printf "phase=%s\nversion=%s\nbackup=%s\n" "$1" "$2" "$3" >/updates/underway' sh "$2" "$stuck" "$3"
+  fi
+}
+newest=$(updater sh -c 'find /updates/backups -mindepth 1 -maxdepth 1 -type d | sort -r | head -n 1')
+
+# Going back to a backup that cannot be read changes nothing: the data stays.
+compose stop panel >/dev/null 2>&1
+updater sh -c "cp -r $newest /updates/backups/20990101T000000Z-$good && head -c 1000 $newest/data.tar >/updates/backups/20990101T000000Z-$good/data.tar"
+interrupted installing installing "/updates/backups/20990101T000000Z-$good"
+compose start updater >/dev/null 2>&1
+ended
+[ "$state" = failed ] || fail "Going back to a backup that cannot be read ended $state."
+said "could not be put back, so the panel stays stopped"
+data test -f /data/written-before-the-interruption || fail "Going back to a backup that cannot be read lost the data."
+data sh -c '! ls -d /data/.gamedeck-* 2>/dev/null' || fail "Going back to a backup that cannot be read left its folders in the data."
+updater rm -r "/updates/backups/20990101T000000Z-$good"
+compose start panel >/dev/null 2>&1
+
+# While it went back, halfway through putting the data back: it starts over from the backup.
+compose stop panel >/dev/null 2>&1
+data sh -c 'mkdir /data/.gamedeck-replaced && mv /data/* /data/.gamedeck-replaced/ && mkdir /data/.gamedeck-restore && touch /data/.gamedeck-restore/half'
+interrupted rolling-back installing "$newest"
+compose start updater >/dev/null 2>&1
+ended
+expect rolled-back "$good"
+said "The update was interrupted, so $good runs again"
+data test -f /data/written-before-the-interruption || fail "Going back again lost the data."
+data sh -c '! ls -d /data/.gamedeck-* 2>/dev/null' || fail "Going back again left its folders in the data."
+
+# While backing up: the backup, half made, goes, and the panel runs as before.
+compose stop panel >/dev/null 2>&1
+updater sh -c 'mkdir /updates/backups/20990101T000000Z-'"$good"' && echo half >/updates/backups/20990101T000000Z-'"$good"'/data.tar'
+interrupted backing-up backing-up "/updates/backups/20990101T000000Z-$good"
+compose start updater >/dev/null 2>&1
+ended
+expect failed "$good"
+said "while it backed up the panel's data; nothing was changed"
+[ "$(backups)" -eq 3 ] || fail "The backup made when interrupted was kept."
+
+# Before anything was changed: the update failed, and nothing else happens.
+interrupted verifying
+compose start updater >/dev/null 2>&1
+ended
+expect failed "$good"
+said "before it changed anything"
+updater test ! -e /updates/underway || fail "The updater still notes an update under way."
+
 # The updater is still waiting for requests, and no update container is left.
 [ "$(compose ps --format '{{.State}}' updater)" = running ] || fail "The updater stopped."
 if docker container inspect "$project-update" >/dev/null 2>&1; then
   fail "An update container was left behind."
 fi
 
-echo "The updater installs signed newer releases, rolls back one that fails, and refuses the rest."
+echo "The updater installs signed newer releases, rolls back one that fails or is interrupted, and refuses the rest."
