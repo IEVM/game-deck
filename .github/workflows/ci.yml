@@ -86,6 +86,10 @@ jobs:
           digest=$(docker buildx imagetools inspect ghcr.io/ievm/game-deck:latest --format '{{json .Manifest}}' | jq --raw-output .digest)
           .github/scripts/verify-release.sh "ghcr.io/ievm/game-deck@$digest"
 
+      # Sets up the owner and saves a setting in Chromium, from the flake's browser shell.
+      - name: Use in a browser
+        run: nix develop .#browser --command .github/scripts/test-browser.sh gamedeck:ci
+
       - name: Scan with ZAP
         run: .github/scripts/scan-web.sh gamedeck:ci zap
 
