@@ -52,12 +52,15 @@ public sealed class OwnerTests
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Save your recovery codes" })).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "I saved them, continue" }).ClickAsync();
         await Expect(page).ToHaveURLAsync("/");
+        await InteractiveAsync(page);
     }
 
     private static async Task TurnOnUpdateChecksAsync(IPage page)
     {
-        await page.GetByRole(AriaRole.Link, new() { Name = "Updates", Exact = true }).ClickAsync();
-        await Expect(page).ToHaveURLAsync("/updates");
+        // Opened, not followed from the menu: a link followed while the page connects can
+        // change the address yet leave Blazor's router on the page before, as it once did
+        // in CI. This test is about the schedule, not about following links.
+        await page.GotoAsync("/updates");
         var checks = await InteractiveChecksAsync(page);
         await Expect(checks).Not.ToBeCheckedAsync();
 
@@ -73,9 +76,12 @@ public sealed class OwnerTests
     /// <summary>The switch for hourly checks, once the page answers clicks.</summary>
     private static async Task<ILocator> InteractiveChecksAsync(IPage page)
     {
-        await Expect(page.Locator("[data-interactive]")).ToBeAttachedAsync();
+        await InteractiveAsync(page);
         return page.GetByLabel("Check for new releases every hour");
     }
+
+    /// <summary>Waits until the page answers clicks, which it does once it has connected.</summary>
+    private static Task InteractiveAsync(IPage page) => Expect(page.Locator("[data-interactive]")).ToBeAttachedAsync();
 
     /// <summary>
     /// Collects what goes wrong on the page that a user would not necessarily see: errors
@@ -93,7 +99,14 @@ public sealed class OwnerTests
             }
         };
         page.PageError += (_, error) => problems.Add($"Script: {error}");
-        page.RequestFailed += (_, request) => problems.Add($"Failed: {request.Method} {request.Url}: {request.Failure}");
+        page.RequestFailed += (_, request) =>
+        {
+            // Given up by the browser itself, as when the test opens the next page.
+            if (request.Failure != "net::ERR_ABORTED")
+            {
+                problems.Add($"Failed: {request.Method} {request.Url}: {request.Failure}");
+            }
+        };
         page.Response += (_, response) =>
         {
             if (response.Status >= 400)
