@@ -55,7 +55,13 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
 
             var entry = new Entry(
                 new ContainerInfo(container.Name, container.Image, container.State, container.ComposeProject, container.ComposeConfigFiles, container.IsPartOfGameDeck),
-                container.StopDuration);
+                container.StopDuration,
+                container.CpuLimit)
+            {
+                Memory = container.Memory,
+                Cpu = container.Cpu,
+                CountedUntil = time.GetUtcNow(),
+            };
             _containers.Add(container.Name, entry);
             Report(container.Name, entry.Info);
         }
@@ -109,6 +115,29 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
             {
                 follower.TryWrite(line);
             }
+        }
+    }
+
+    /// <summary>Changes what a container uses from now on, as the game in it would.</summary>
+    /// <param name="name">The container.</param>
+    /// <param name="memory">The RAM it uses while it runs.</param>
+    /// <param name="cpu">The CPU it wants while it runs, in cores.</param>
+    public void SetUsage(string name, MemorySize memory, double cpu)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(memory, MemorySize.Zero);
+        ArgumentOutOfRangeException.ThrowIfNegative(cpu);
+
+        lock (_gate)
+        {
+            if (!_containers.TryGetValue(name, out var entry))
+            {
+                throw new InvalidOperationException($"There is no container named {name}.");
+            }
+
+            // What it used so far is counted at the old rate.
+            entry.Count(time.GetUtcNow());
+            entry.Memory = memory;
+            entry.Cpu = cpu;
         }
     }
 
@@ -256,6 +285,31 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         return Task.FromResult(Result.Success(channel.Reader.ReadAllAsync(cancellationToken)));
     }
 
+    public Task<IReadOnlyDictionary<string, ContainerUsage>> ReadUsageAsync(
+        IReadOnlyCollection<string> names,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+
+        lock (_gate)
+        {
+            EnsureConnected();
+            var now = time.GetUtcNow();
+            var usage = new Dictionary<string, ContainerUsage>(StringComparer.Ordinal);
+            foreach (var name in names)
+            {
+                if (_containers.TryGetValue(name, out var entry)
+                    && entry.Info is { State: ContainerState.Running, IsPartOfGameDeck: false })
+                {
+                    entry.Count(now);
+                    usage[name] = new ContainerUsage(now, entry.Memory, entry.CpuTime, entry.CpuPeriods, entry.ThrottledPeriods);
+                }
+            }
+
+            return Task.FromResult<IReadOnlyDictionary<string, ContainerUsage>>(usage);
+        }
+    }
+
     public Task<MemorySize> GetHostMemoryAsync(CancellationToken cancellationToken = default)
     {
         lock (_gate)
@@ -325,6 +379,14 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     // Callers hold the gate, so watchers see changes in the order they happened.
     private void SetState(Entry entry, ContainerState state)
     {
+        var now = time.GetUtcNow();
+        entry.Count(now);
+        if (state == ContainerState.Running && entry.Info.State != ContainerState.Running)
+        {
+            // Like Docker's, the counters start again with each start.
+            entry.StartCounting(now);
+        }
+
         entry.Info = entry.Info with { State = state };
         if (state != ContainerState.Running)
         {
@@ -343,11 +405,60 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         }
     }
 
-    private sealed class Entry(ContainerInfo info, TimeSpan stopDuration)
+    private sealed class Entry(ContainerInfo info, TimeSpan stopDuration, double? cpuLimit)
     {
+        // The length of a CPU scheduler period, as with Docker's default CFS period.
+        private static readonly TimeSpan _period = TimeSpan.FromMilliseconds(100);
+
+        // Time spent running under the CPU limit, and the part of it held back by the limit.
+        private TimeSpan _limited;
+        private TimeSpan _throttled;
+
         public ContainerInfo Info { get; set; } = info;
 
         public TimeSpan StopDuration { get; } = stopDuration;
+
+        public MemorySize Memory { get; set; }
+
+        public double Cpu { get; set; }
+
+        /// <summary>Until when <see cref="CpuTime"/> and the periods are counted.</summary>
+        public DateTimeOffset CountedUntil { get; set; }
+
+        public TimeSpan CpuTime { get; private set; }
+
+        public long CpuPeriods => _limited.Ticks / _period.Ticks;
+
+        public long ThrottledPeriods => _throttled.Ticks / _period.Ticks;
+
+        /// <summary>Counts what it used until now, if it is running.</summary>
+        public void Count(DateTimeOffset now)
+        {
+            var elapsed = now - CountedUntil;
+            CountedUntil = now;
+            if (Info.State != ContainerState.Running || elapsed <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            CpuTime += elapsed * Math.Min(Cpu, cpuLimit ?? Cpu);
+            if (cpuLimit is { } limit)
+            {
+                _limited += elapsed;
+                if (Cpu > limit)
+                {
+                    _throttled += elapsed;
+                }
+            }
+        }
+
+        public void StartCounting(DateTimeOffset now)
+        {
+            CountedUntil = now;
+            CpuTime = TimeSpan.Zero;
+            _limited = TimeSpan.Zero;
+            _throttled = TimeSpan.Zero;
+        }
 
         /// <summary>Set while the container is stopping; completes when it has stopped.</summary>
         public TaskCompletionSource? Stopping { get; set; }

@@ -203,6 +203,44 @@ public abstract class ContainerRuntimeContract
     }
 
     [Fact]
+    public async Task Reads_what_running_containers_use_and_leaves_out_the_others()
+    {
+        var running = await CreateContainerAsync(running: true);
+        var exited = await CreateContainerAsync(running: false);
+        var own = await CreateContainerAsync(running: true, partOfGameDeck: true);
+        var unknown = $"gamedeck-test-{Guid.NewGuid():N}";
+
+        var usage = await Runtime.ReadUsageAsync([running, exited, own, unknown], Cancellation);
+
+        usage.Keys.ShouldBe([running]);
+        usage[running].Memory.ShouldBeGreaterThan(MemorySize.Zero);
+        usage[running].ReadAt.ShouldNotBe(default);
+    }
+
+    [Fact]
+    public async Task What_a_container_used_only_grows_while_it_runs()
+    {
+        var name = await CreateContainerAsync(running: true);
+
+        var first = (await Runtime.ReadUsageAsync([name], Cancellation))[name];
+        await Task.Delay(TimeSpan.FromMilliseconds(100), Cancellation);
+        var second = (await Runtime.ReadUsageAsync([name], Cancellation))[name];
+
+        second.ReadAt.ShouldBeGreaterThan(first.ReadAt);
+        second.CpuTime.ShouldBeGreaterThanOrEqualTo(first.CpuTime);
+        second.CpuPeriods.ShouldBeGreaterThanOrEqualTo(first.CpuPeriods);
+        second.ThrottledPeriods.ShouldBeGreaterThanOrEqualTo(first.ThrottledPeriods);
+    }
+
+    [Fact]
+    public async Task Reading_nothing_reads_nothing()
+    {
+        await CreateContainerAsync(running: true);
+
+        (await Runtime.ReadUsageAsync([], Cancellation)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Reports_the_RAM_of_the_host()
     {
         var memory = await Runtime.GetHostMemoryAsync(Cancellation);
