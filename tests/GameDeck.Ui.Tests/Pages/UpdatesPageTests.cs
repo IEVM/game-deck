@@ -176,7 +176,7 @@ public sealed class UpdatesPageTests : PageTests
         await PolledUntilAsync(() => monitor.Status == rolledBack);
         page.WaitForAssertion(() => page.Find("[data-state]").TextContent.Trim().ShouldBe("Rolled back"));
         page.WaitForAssertion(() => page.Find("[data-history]").TextContent
-            .ShouldContain("Went back to the previous release, as release 2026.12.17.1 did not start"));
+            .ShouldContain("Went back to the previous release, as release 2026.12.17.1 did not start or did not work"));
         page.Find("[data-update]").HasAttribute("disabled").ShouldBeFalse();
     }
 

@@ -38,7 +38,7 @@ public static class ActivityText
             ActivityAction.ServerGroupChanged => $"Changed the exclusive group of {entry.SubjectName}",
             ActivityAction.UpdateRequested => $"Asked for an update to release {entry.SubjectName}",
             ActivityAction.UpdateInstalled => $"Installed release {entry.SubjectName}",
-            ActivityAction.UpdateRolledBack => $"Went back to the previous release, as release {entry.SubjectName} did not start",
+            ActivityAction.UpdateRolledBack => $"Went back to the previous release, as release {entry.SubjectName} did not start or did not work",
             ActivityAction.UpdateRefused => $"Refused to install release {entry.SubjectName}",
             ActivityAction.UpdateFailed => $"Could not install release {entry.SubjectName}",
             ActivityAction.UpdateScheduleChanged => "Changed when the panel updates itself",
