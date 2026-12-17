@@ -2,7 +2,24 @@
 
 A self-hosted control panel for game servers that run as Docker containers on a homelab: start and stop servers, share control with friends through per-server permissions, create new servers from a game catalog, and keep worlds backed up and games updated without logging in to the host.
 
-**Status:** being rewritten in .NET. Not usable yet. What is planned, and in which order, is in the [implementation plan](docs/implementation-plan.md).
+**Status:** being rewritten in .NET. It controls existing servers and updates itself; creating servers, backing up worlds and updating games come next. What is planned, and in which order, is in the [implementation plan](docs/implementation-plan.md).
+
+### What works
+
+- **Accounts.** The owner's account, made with a one-time setup code from the panel's log, with two-factor required. Friends' accounts, which the owner makes, resets and disables. An activity log of who did what.
+- **Servers.** Game servers that already run as Docker containers, adopted by name: their live state, start, stop, restart and logs. The owner grants each friend, per server, starting, stopping and restarting, and reading the logs.
+- **RAM planning.** Each server has a "plan for" value. A start is refused when the servers running would need more than the host's RAM, after what the owner keeps back for the host, unless the owner overrides it. Servers can be grouped so only one of a group runs at a time. This is a plan, not a limit: Docker does not hold a server to its value, and a server that needs more than planned still gets it.
+- **Releases and updates.** Every change merged into `main` is a signed release, installed with its `install.sh`. The updater installs a newer one when the owner asks, or once a day if the owner turns that on. It first backs up the panel's database and files, and goes back to them if the new release does not start or does not work. The owner can also go back to one of the last three backups by hand.
+
+### What does not work yet
+
+- **Game worlds are not backed up.** The updater's backups hold only the panel's own database and files, to go back after an update. Backups of worlds come in step 4.
+- Creating servers from a game catalog, updating games, uploading and restoring worlds, and the Files and Configure permissions (steps 4 and 5).
+- RAM and CPU history and charts (step 3).
+
+### How it is tested
+
+CI runs the tests and, on GitHub's machines, installs the release image, updates it, rolls back failed and interrupted updates, goes back to a backup, uses it in a browser and scans it with ZAP and Trivy. Before letting it install updates on its own, try it on the machine it runs on with the [homelab checklist](docs/homelab-checklist.md).
 
 ## Releases
 
@@ -67,7 +84,7 @@ Without entering the shell, prefix a command with `nix develop --command`, which
 | `src/GameDeck.Web` | The production host. |
 | `src/GameDeck.Playground` | The playground host. |
 | `tests/` | One test project per source project that has tests, `GameDeck.Browser.Tests`, which uses the release image in a browser, and `GameDeck.Testing` with shared helpers. |
-| `docs/` | The implementation plan, the [deployment guide](docs/deployment.md), [security](docs/security.md), the [UI guidelines](docs/ui-guidelines.md) and architecture decision records (`docs/adr/`). |
+| `docs/` | The implementation plan, the [deployment guide](docs/deployment.md), the [homelab checklist](docs/homelab-checklist.md), [security](docs/security.md), the [UI guidelines](docs/ui-guidelines.md) and architecture decision records (`docs/adr/`). |
 
 The reasons behind this layout are in the [implementation plan](docs/implementation-plan.md#architecture).
 
