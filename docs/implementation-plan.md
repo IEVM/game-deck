@@ -319,6 +319,18 @@ Every push to `main` that passes CI is a release: a GitHub release named by the 
 
 Done when: merging to `main` ends with the homelab running the new version without anyone logging in to the host.
 
+### Step 2.5: Hardening
+
+Steps 0 to 2 reviewed for reliability and security before new features: what the review found is fixed, and the risks that stay are written down. Steps between the main steps, such as this one, are for cleanups. In five pull requests, each opened once the one before is merged:
+
+1. recovering updates: an update interrupted by a restart of Docker or the host goes back to its backup when the updater runs again; a backup has to fit with room to spare and read back whole before older ones go; going back keeps the current data until the backup's is out whole beside it; the status takes a request over before the request goes, so none disappears without an outcome; and `updater.sh restore` goes back to a backup by hand, for a release that starts but turns out broken. CI kills an update while it installs, and sets up what the other stages leave behind;
+2. containment: GameDeck's own containers cannot be added or controlled as servers, the proxy no longer lets the panel inspect containers, which shows their environment, files an update writes keep the installation's owner, and a security model says who can do what and which risks are accepted;
+3. admission: one update request at a time, a request the updater has not taken yet counts as busy, and an update waits while a server starts, stops or restarts, which the panel also lets finish when it stops;
+4. verification: a health check that also renders a page, the release workflow checking its image with the updater's own cosign command, and the ZAP scan signed in as the owner;
+5. docs and hygiene: what the README says works, `.gitignore`, a compose override for local changes, a checklist for trying an installation on the homelab, and small fixes.
+
+Done when: an interrupted update ends on its own with the panel running, and the risks that stay are written down.
+
 ### Step 3: Monitoring and planning
 
 - Sampler, live charts, minute history in SQLite with retention, per-server peaks, throttling and CPU wait.
