@@ -6,11 +6,12 @@
 # installed, that the second is rolled back to the release and data from before, that the
 # next two change nothing, and that an update interrupted at any stage, as by a restart of
 # the host, ends as well when the updater starts again. Then goes back to the first
-# backup, as the owner can on the host, and from there, the last release is rolled back. Installed in a private
-# folder with a strict umask, the installation's files stay the installer's and readable
-# by everyone throughout, as the updater must read them. Signatures are checked
-# by a stand-in for cosign, which only signs what it is told to and only for GameDeck's
-# release workflow.
+# backup, as the owner can on the host, and from there, the last release is rolled back.
+# The test's own settings are in compose.override.yaml, where an owner's changes go, and
+# stay as they are and in effect throughout. Installed in a private folder with a strict
+# umask, the installation's files stay the installer's and readable by everyone
+# throughout, as the updater must read them. Signatures are checked by a stand-in for
+# cosign, which only signs what it is told to and only for GameDeck's release workflow.
 #
 # usage: test-update.sh <image>
 set -euo pipefail
@@ -90,9 +91,11 @@ EOF
 docker build --quiet --tag "$cosign" --file "$work/Dockerfile.cosign" "$work" >/dev/null
 
 # Installed as the install script installs it, with every container labelled as a test
-# container, the updater's included, and faster health checks.
+# container, the updater's included, and faster health checks. These are set in
+# compose.override.yaml, where an owner makes their own changes, so they also show that
+# such changes stay in effect.
 mkdir "$dir"
-cat >"$dir/test.yaml" <<'YAML'
+cat >"$dir/compose.override.yaml" <<'YAML'
 services:
   panel:
     labels:
@@ -106,9 +109,11 @@ services:
     labels:
       gamedeck.test: "true"
 YAML
+# Readable by everyone, as the guide says, as the updater reads it without owning it.
+chmod 644 "$dir/compose.override.yaml"
+cp "$dir/compose.override.yaml" "$work/compose.override.yaml"
 cat >"$dir/.env" <<EOF
 COMPOSE_PROJECT_NAME=$project
-COMPOSE_FILE=compose.yaml:test.yaml
 GAMEDECK_COSIGN_IMAGE=$cosign
 EOF
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
@@ -117,8 +122,14 @@ chmod 700 "$dir"
   || fail "Installing $first failed."
 
 # The installation's folder and files are the installer's, and everyone may read them.
+# The owner's compose.override.yaml is as they left it, and in effect.
 kept() { # <after what>
   local file
+  cmp -s "$dir/compose.override.yaml" "$work/compose.override.yaml" \
+    && [ "$(stat -c %u:%a "$dir/compose.override.yaml")" = "$(id -u):644" ] \
+    || fail "After $1, compose.override.yaml is not as it was."
+  [ "$(docker inspect --format '{{index .Config.Labels "gamedeck.test"}}' "$(compose ps --quiet panel)")" = true ] \
+    || fail "After $1, the panel does not run with compose.override.yaml."
   [ "$(stat -c %u:%a "$dir")" = "$(id -u):755" ] || fail "After $1, the folder is not the installer's and readable by everyone."
   for file in .env compose.yaml socket-proxy.env updater.sh; do
     [ "$(stat -c %u:%a "$dir/$file")" = "$(id -u):644" ] || fail "After $1, $file is not the installer's and readable by everyone."
