@@ -1,0 +1,52 @@
+# The panel's release image as tailscale serve passes requests to it, behind a proxy that
+# ends TLS and says so in X-Forwarded-Proto, and ZAP, which scans it through that proxy.
+# Run by .github/scripts/scan-web.sh; Dependabot keeps the images current. Every container
+# is marked as a test container, so nothing else is ever touched.
+services:
+  panel:
+    image: ${GAMEDECK_IMAGE:?Set GAMEDECK_IMAGE to the image to scan}
+    environment:
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      interval: 2s
+      start_period: 60s
+    labels:
+      gamedeck.test: "true"
+
+  # Stands in for tailscale serve, with a certificate from its own authority.
+  proxy:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    command: caddy reverse-proxy --from deck.zap.test --to panel:8080 --internal-certs
+    depends_on:
+      panel:
+        condition: service_healthy
+    # For the script, which sets up the owner between the scans.
+    ports:
+      - 127.0.0.1::443
+    networks:
+      default:
+        aliases:
+          - deck.zap.test
+    labels:
+      gamedeck.test: "true"
+
+  zap:
+    image: ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    profiles:
+      - scan
+    volumes:
+      - ${ZAP_WORK:?Set ZAP_WORK to the folder for the rules and the reports}:/zap/wrk
+    labels:
+      gamedeck.test: "true"
+
+volumes:
+  data:

@@ -50,3 +50,15 @@ updates:
     commit-message:
       prefix: build
       include: scope
+
+  # The images of the ZAP scan, the proxy and ZAP, are pinned by digest there.
+  - package-ecosystem: docker-compose
+    directory: /.github/zap
+    schedule:
+      interval: weekly
+    groups:
+      zap:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+      include: scope

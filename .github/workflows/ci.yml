@@ -79,6 +79,20 @@ jobs:
       - name: Update with the updater
         run: .github/scripts/test-update.sh gamedeck:ci
 
+      - name: Scan with ZAP
+        run: .github/scripts/scan-web.sh gamedeck:ci zap
+
+      # Also when the scan failed, so its findings can be read.
+      - name: ZAP reports
+        if: ${{ !cancelled() && hashFiles('zap/*.md') != '' }}
+        run: cat zap/*.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('zap/*') != '' }}
+        with:
+          name: zap
+          path: zap/
+
       - name: Scan
         run: nix develop --command .github/scripts/scan-image.sh gamedeck:ci trivy.sarif
 
