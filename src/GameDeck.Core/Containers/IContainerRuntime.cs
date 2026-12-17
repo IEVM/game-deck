@@ -6,7 +6,7 @@ namespace GameDeck.Core.Containers;
 /// production and a simulation in the playground and in tests; both pass the same
 /// contract tests. Neither starts, stops, restarts or reads the log of one of GameDeck's
 /// own containers (<see cref="ContainerInfo.IsPartOfGameDeck"/>): each answers
-/// <see cref="ContainerErrors.PartOfGameDeck"/> instead.
+/// <see cref="ContainerErrors.PartOfGameDeck"/> instead, and their usage is not read.
 /// </summary>
 public interface IContainerRuntime
 {
@@ -34,6 +34,14 @@ public interface IContainerRuntime
     /// cancelled. If the connection to the runtime is lost, reading throws.
     /// </summary>
     Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// What each of the named containers uses now. Only those that are running are in it:
+    /// one that is stopped, gone or one of GameDeck's own is left out.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, ContainerUsage>> ReadUsageAsync(
+        IReadOnlyCollection<string> names,
+        CancellationToken cancellationToken = default);
 
     /// <summary>The RAM of the host the containers run on, as the runtime sees it.</summary>
     Task<MemorySize> GetHostMemoryAsync(CancellationToken cancellationToken = default);

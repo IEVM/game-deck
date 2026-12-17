@@ -1,8 +1,10 @@
 using Docker.DotNet;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Updates;
+using GameDeck.Core.Usage;
 using GameDeck.Infrastructure.Containers;
 using GameDeck.Infrastructure.Updates;
+using GameDeck.Infrastructure.Usage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -10,7 +12,7 @@ namespace GameDeck.Infrastructure;
 
 public static class InfrastructureServiceCollectionExtensions
 {
-    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the updater and GitHub.</summary>
+    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the host, the updater and GitHub.</summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -29,6 +31,7 @@ public static class InfrastructureServiceCollectionExtensions
             new DockerClientBuilder().WithEndpoint(Endpoint(provider)).WithTimeout(Timeout.InfiniteTimeSpan).Build());
         services.AddSingleton(provider => new DockerLogs(DockerLogs.CreateClient(Endpoint(provider))));
         services.AddSingleton<IContainerRuntime, DockerContainerRuntime>();
+        services.AddSingleton<IHostUsageReader>(provider => new ProcHostUsageReader(provider.GetRequiredService<TimeProvider>()));
 
         services.AddOptions<UpdaterOptions>()
             .BindConfiguration(UpdaterOptions.Section)

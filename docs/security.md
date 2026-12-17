@@ -33,9 +33,10 @@ The panel has no access to Docker's socket. It asks the socket proxy, which pass
 | `GET /containers/json` | Finding containers and their state. The list shows names, images, labels, ports and mounts, but not environment variables. |
 | `GET /events` | Noticing at once when a container starts or stops. |
 | `GET /containers/<id>/logs` | Servers' consoles. |
+| `GET /containers/<id>/stats` | The RAM and CPU each server uses. The answer holds numbers only: memory, CPU, network and disk traffic, processes counted. |
 | `POST /containers/<id>/start`, `stop`, `restart` | Starting, stopping and restarting servers. |
 
-Inspecting a container (`GET /containers/<id>/json`) is refused, because it shows the container's environment variables, passwords included. So are creating, removing, killing, updating or executing anything in a container, copying files in or out, and anything about images, volumes or builds, any of which would amount to root on the host. Tests run the panel's Docker adapter through the proxy with this allow-list, so the panel cannot need more than it allows, and check that the proxy refuses each of those requests.
+Inspecting a container (`GET /containers/<id>/json`) is refused, because it shows the container's environment variables, passwords included, and so is listing its processes (`GET /containers/<id>/top`), whose command lines may hold them too. So are creating, removing, killing, updating or executing anything in a container, copying files in or out, and anything about images, volumes or builds, any of which would amount to root on the host. Tests run the panel's Docker adapter through the proxy with this allow-list, so the panel cannot need more than it allows, and check that the proxy refuses each of those requests.
 
 The proxy cannot narrow these requests to the panel's servers. A compromised panel could start, stop and restart any container on the host, and read any container's logs, which may hold secrets. The panel itself never does so for a container that is not one of its servers, and refuses outright GameDeck's own containers, which `compose.yaml` labels with `gamedeck.role`, so the owner cannot cut the panel off by mistake.
 

@@ -52,6 +52,35 @@ public sealed class DockerContainerRuntimeTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CPU_time_is_counted_in_the_time_the_cores_were_busy()
+    {
+        var (name, _) = await _containers.CreateAsync(running: true, cancellationToken: Cancellation);
+        var before = await UsageAsync(name);
+
+        await _containers.KeepBusyAsync(name, TimeSpan.FromSeconds(1), Cancellation);
+        var after = await UsageAsync(name);
+
+        // One core for one second, give or take a slow or busy machine.
+        (after.CpuTime - before.CpuTime).ShouldBeInRange(TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(1.5));
+    }
+
+    [Fact]
+    public async Task A_container_held_to_its_CPU_limit_is_counted_as_throttled()
+    {
+        var (name, _) = await _containers.CreateAsync(running: true, cpuLimit: 0.2, cancellationToken: Cancellation);
+        var before = await UsageAsync(name);
+
+        await _containers.KeepBusyAsync(name, TimeSpan.FromSeconds(1), Cancellation);
+        var after = await UsageAsync(name);
+
+        // Docker splits a second into ten periods of 100 ms; with a fifth of a core the
+        // loop runs out of time in each of them.
+        (after.CpuPeriods - before.CpuPeriods).ShouldBeGreaterThanOrEqualTo(8);
+        (after.ThrottledPeriods - before.ThrottledPeriods).ShouldBeGreaterThanOrEqualTo(8);
+        (after.CpuTime - before.CpuTime).ShouldBeLessThan(TimeSpan.FromSeconds(0.5));
+    }
+
+    [Fact]
     public async Task A_renamed_container_is_reported_gone_under_its_old_name_and_present_under_its_new_one()
     {
         var (name, id) = await _containers.CreateAsync(running: false, cancellationToken: Cancellation);
@@ -91,4 +120,7 @@ public sealed class DockerContainerRuntimeTests : IAsyncDisposable
 
         return lines;
     }
+
+    private async Task<ContainerUsage> UsageAsync(string name) =>
+        (await Runtime.ReadUsageAsync([name], Cancellation))[name];
 }

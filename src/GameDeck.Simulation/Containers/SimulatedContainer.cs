@@ -1,3 +1,4 @@
+using GameDeck.Core;
 using GameDeck.Core.Containers;
 
 namespace GameDeck.Simulation.Containers;
@@ -18,4 +19,13 @@ public sealed record SimulatedContainer(string Name, string Image)
 
     /// <summary>How long it takes to stop, like a game saving its world before it exits.</summary>
     public TimeSpan StopDuration { get; init; }
+
+    /// <summary>The RAM it uses while it runs.</summary>
+    public MemorySize Memory { get; init; } = MemorySize.FromMebibytes(512);
+
+    /// <summary>The CPU it wants while it runs, in cores: 1.5 keeps one core and half of another busy.</summary>
+    public double Cpu { get; init; } = 0.25;
+
+    /// <summary>The cores it may use at most, as <c>cpus:</c> in Compose sets; null for no limit.</summary>
+    public double? CpuLimit { get; init; }
 }

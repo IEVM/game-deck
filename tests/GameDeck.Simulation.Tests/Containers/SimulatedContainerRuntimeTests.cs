@@ -92,6 +92,70 @@ public sealed class SimulatedContainerRuntimeTests
     }
 
     [Fact]
+    public async Task A_running_game_uses_as_much_CPU_as_it_wants()
+    {
+        _runtime.SetUsage("enshrouded", MemorySize.FromGibibytes(6), cpu: 1.5);
+
+        _time.Advance(TimeSpan.FromSeconds(10));
+        var usage = await UsageAsync();
+
+        usage.ReadAt.ShouldBe(_time.GetUtcNow());
+        usage.Memory.ShouldBe(MemorySize.FromGibibytes(6));
+        usage.CpuTime.ShouldBe(TimeSpan.FromSeconds(15));
+        usage.CpuPeriods.ShouldBe(0);
+        usage.ThrottledPeriods.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task A_change_in_usage_counts_from_when_it_happens()
+    {
+        _runtime.SetUsage("enshrouded", MemorySize.FromGibibytes(6), cpu: 1);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _runtime.SetUsage("enshrouded", MemorySize.FromGibibytes(6), cpu: 3);
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        (await UsageAsync()).CpuTime.ShouldBe(TimeSpan.FromSeconds(40));
+    }
+
+    [Fact]
+    public async Task A_CPU_limit_holds_a_game_back_and_counts_the_periods_it_was_throttled_in()
+    {
+        _runtime.Add(new SimulatedContainer("valheim", "lloesche/valheim-server")
+        {
+            State = ContainerState.Running,
+            Cpu = 2,
+            CpuLimit = 1,
+        });
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _runtime.SetUsage("valheim", MemorySize.FromGibibytes(3), cpu: 0.5);
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        var usage = (await _runtime.ReadUsageAsync(["valheim"], Cancellation))["valheim"];
+
+        // 10 seconds held to the 1 core it may use, then 10 seconds at the half it wants.
+        usage.CpuTime.ShouldBe(TimeSpan.FromSeconds(15));
+        usage.CpuPeriods.ShouldBe(200);
+        usage.ThrottledPeriods.ShouldBe(100);
+    }
+
+    [Fact]
+    public async Task A_stopped_game_uses_nothing_and_counts_again_from_its_next_start()
+    {
+        _runtime.SetUsage("enshrouded", MemorySize.FromGibibytes(6), cpu: 1);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        var stopping = _runtime.StopAsync("enshrouded", Cancellation);
+        _time.Advance(_saving);
+        await stopping.WaitAsync(_moment, Cancellation);
+
+        _time.Advance(TimeSpan.FromHours(1));
+        (await _runtime.ReadUsageAsync(["enshrouded"], Cancellation)).ShouldBeEmpty();
+
+        await _runtime.StartAsync("enshrouded", Cancellation);
+        _time.Advance(TimeSpan.FromSeconds(5));
+        (await UsageAsync()).CpuTime.ShouldBe(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public async Task The_host_has_as_much_RAM_as_the_test_gives_it()
     {
         (await _runtime.GetHostMemoryAsync(Cancellation)).ShouldBe(SimulatedContainerRuntime.DefaultHostMemory);
@@ -101,6 +165,9 @@ public sealed class SimulatedContainerRuntimeTests
         (await _runtime.GetHostMemoryAsync(Cancellation)).ShouldBe(MemorySize.FromGibibytes(16));
         Should.Throw<ArgumentOutOfRangeException>(() => _runtime.HostMemory = MemorySize.Zero);
     }
+
+    private async Task<ContainerUsage> UsageAsync() =>
+        (await _runtime.ReadUsageAsync(["enshrouded"], Cancellation))["enshrouded"];
 
     private static async Task<ContainerState?> NextStateAsync(IAsyncEnumerator<ContainerChange> changes)
     {

@@ -1,4 +1,5 @@
 using GameDeck.Core.Activity;
+using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using GameDeck.Simulation.Updates;
@@ -162,9 +163,17 @@ public sealed class PanelUpdatesTests : IAsyncLifetime
         await _services.BeginSlowStopAsync(_owner, "minecraft", saving);
 
         var asking = WithAsync(updates => updates.RequestAsync(_owner, "2026.12.17.1", Cancellation));
-        await Eventually.TrueAsync(() =>
+
+        // The clock stays put once the game has stopped, so the request cannot run out of
+        // time while it notices.
+        await Eventually.TrueAsync(async () =>
         {
-            _services.Time.Advance(saving);
+            var minecraft = (await _services.Containers.ListAsync(Cancellation)).Single();
+            if (minecraft.State == ContainerState.Running)
+            {
+                _services.Time.Advance(saving);
+            }
+
             return asking.IsCompleted;
         });
 

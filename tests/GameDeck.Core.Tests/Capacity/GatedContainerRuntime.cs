@@ -34,6 +34,11 @@ internal sealed class GatedContainerRuntime(SimulatedContainerRuntime inner) : I
     public Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default) =>
         inner.FollowLogsAsync(name, tail, cancellationToken);
 
+    public Task<IReadOnlyDictionary<string, ContainerUsage>> ReadUsageAsync(
+        IReadOnlyCollection<string> names,
+        CancellationToken cancellationToken = default) =>
+        inner.ReadUsageAsync(names, cancellationToken);
+
     public Task<MemorySize> GetHostMemoryAsync(CancellationToken cancellationToken = default) =>
         inner.GetHostMemoryAsync(cancellationToken);
 

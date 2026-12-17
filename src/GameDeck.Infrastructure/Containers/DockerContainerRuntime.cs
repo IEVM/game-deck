@@ -26,6 +26,9 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
     // exec event every few seconds per container, which the panel does not need.
     private static readonly string[] _stateEvents = ["create", "start", "die", "pause", "unpause", "destroy", "rename"];
 
+    // Docker counts CPU time in nanoseconds; a TimeSpan tick is 100 of them.
+    private const ulong NanosecondsPerTick = 100;
+
     public async Task<IReadOnlyList<ContainerInfo>> ListAsync(CancellationToken cancellationToken = default)
     {
         var containers = await docker.Containers.ListContainersAsync(
@@ -66,6 +69,25 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
         return await logs.FollowAsync(container.ID, tail, cancellationToken) is { } output
             ? Result.Success(ReadLinesAsync(output, cancellationToken))
             : ContainerErrors.NotFound(name);
+    }
+
+    public async Task<IReadOnlyDictionary<string, ContainerUsage>> ReadUsageAsync(
+        IReadOnlyCollection<string> names,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+
+        // Docker lists only running containers unless asked for all.
+        var running = await docker.Containers.ListContainersAsync(new ContainersListParameters(), cancellationToken);
+        var wanted = names.ToHashSet(StringComparer.Ordinal);
+        var readings = await Task.WhenAll(running
+            .Select(container => (container.ID, Info: Info(container)))
+            .Where(container => wanted.Contains(container.Info.Name) && !container.Info.IsPartOfGameDeck)
+            .Select(async container => (container.Info.Name, Usage: await ReadUsageAsync(container.ID, cancellationToken))));
+
+        return readings
+            .Where(reading => reading.Usage is not null)
+            .ToDictionary(reading => reading.Name, reading => reading.Usage!, StringComparer.Ordinal);
     }
 
     public async Task<MemorySize> GetHostMemoryAsync(CancellationToken cancellationToken = default) =>
@@ -145,6 +167,51 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
             changes.TryComplete(exception);
         }
     }
+
+    /// <summary>What the container uses now, or null if it has stopped or gone in the meantime.</summary>
+    private async Task<ContainerUsage?> ReadUsageAsync(string id, CancellationToken cancellationToken)
+    {
+        // Once, without waiting a second for a reading to compare with, as the panel
+        // compares readings itself.
+        var stats = new Last<ContainerStatsResponse>();
+        try
+        {
+            await docker.Containers.GetContainerStatsAsync(id, new ContainerStatsParameters { Stream = false, OneShot = true }, stats, cancellationToken);
+        }
+        catch (DockerContainerNotFoundException)
+        {
+            return null;
+        }
+
+        // A container that is not running is read as all zeros, at no time.
+        if (stats.Value is not
+            {
+                Read: var read,
+                MemoryStats: { Usage: { } used } memory,
+                CPUStats: { CPUUsage: { } cpu } cpuStats,
+            }
+            || read == default)
+        {
+            return null;
+        }
+
+        return new ContainerUsage(
+            new DateTimeOffset(DateTime.SpecifyKind(read, DateTimeKind.Utc)),
+            new MemorySize(checked((long)(used - Math.Min(used, DroppableCache(memory.Stats))))),
+            TimeSpan.FromTicks(checked((long)(cpu.TotalUsage / NanosecondsPerTick))),
+            checked((long)(cpuStats.ThrottlingData?.Periods ?? 0)),
+            checked((long)(cpuStats.ThrottlingData?.ThrottledPeriods ?? 0)));
+    }
+
+    /// <summary>
+    /// The file cache the kernel may drop, which <c>docker stats</c> does not count as used:
+    /// <c>inactive_file</c> with cgroup v2, <c>total_inactive_file</c> with v1.
+    /// </summary>
+    private static ulong DroppableCache(IDictionary<string, ulong>? stats) =>
+        stats is null ? 0
+        : stats.TryGetValue("inactive_file", out var cache) ? cache
+        : stats.TryGetValue("total_inactive_file", out cache) ? cache
+        : 0;
 
     /// <summary>The container with this ID as it is now, or null if it is gone already.</summary>
     private async Task<ContainerInfo?> FindByIdAsync(string id, CancellationToken cancellationToken)
@@ -316,6 +383,19 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
             _line.Clear();
             return line;
         }
+    }
+
+    /// <summary>
+    /// Keeps what Docker.DotNet reports through <see cref="IProgress{T}"/>, as it reports it,
+    /// so it is there once the call returns; <see cref="Progress{T}"/> would hand it to the
+    /// thread pool and could be late.
+    /// </summary>
+    private sealed class Last<T> : IProgress<T>
+        where T : class
+    {
+        public T? Value { get; private set; }
+
+        public void Report(T value) => Value = value;
     }
 
     /// <summary>
