@@ -6,11 +6,14 @@
 #
 # usage: updater.sh watch               waits for requests and starts an update for each
 #        updater.sh request <version>   asks for an update to that release
+#        updater.sh restore [<backup>]  goes back to a backup, to the release and the data
+#                                       in it; without one, lists the backups
 #
-# watch leaves the work itself to a container of its own, which outlives the updater's
-# own replacement, running one of:
+# watch and restore leave the work itself to a container of its own, which outlives the
+# updater's own replacement, running one of:
 #        updater.sh apply <version>     updates to that release
 #        updater.sh recover             ends an update that was interrupted
+#        updater.sh revert <backup>     goes back to that backup
 #
 # An update takes only a newer release that GameDeck's release workflow built and signed.
 # It backs up the panel's data and the installation's files, runs the release's install.sh,
@@ -47,6 +50,9 @@ report() { # <state> <message>
 setting() { sed -n "s/^$1=//p" "$dir/.env" | tail -n 1; }
 
 is_version() { expr "$1" : '[0-9]\{4\}\.[0-9]\{2\}\.[0-9]\{2\}\.[1-9][0-9]*$' >/dev/null; }
+
+# A backup's name: when it was made, and the release it goes back to.
+is_backup() { expr "$1" : '[0-9]\{8\}T[0-9]\{6\}Z-[0-9]\{4\}\.[0-9]\{2\}\.[0-9]\{2\}\.[1-9][0-9]*$' >/dev/null; }
 
 # Whether release $1 is newer than release $2.
 is_newer() {
@@ -134,6 +140,21 @@ request() {
   printf '%s\n' "$1" >"$requests/request.new"
   mv "$requests/request.new" "$requests/request"
   printf 'Asked for an update to %s.\n' "$1"
+}
+
+restore() { # [<backup>]
+  if [ $# -eq 0 ]; then
+    echo "The backups, newest first, each named for when it was made and the release it goes back to:"
+    find "$backups" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort -r
+    echo "To go back to one: updater.sh restore <backup>"
+    return
+  fi
+  is_backup "$1" && [ -f "$backups/$1/data.tar" ] || { echo "There is no backup '$1'." >&2; exit 1; }
+  ! updating || { echo "An update is under way; try again once it has ended." >&2; exit 1; }
+  tar -xOf "$backups/$1/data.tar" >/dev/null 2>&1 \
+    || { echo "The backup $1 cannot be read whole, so it cannot be gone back to; nothing was changed." >&2; exit 1; }
+  start revert "$1"
+  echo "Going back to $1; /updates/status says how it went."
 }
 
 # Starts updater.sh with the arguments given, in a container of its own, from the
@@ -305,10 +326,28 @@ recover() {
   esac
 }
 
+# Goes back to the backup the owner chose, after backing up the data as it is now, which
+# later updates' backups replace in turn.
+revert() { # <backup>
+  is_backup "$1" && [ -f "$backups/$1/data.tar" ] || { echo "There is no backup '$1'." >&2; exit 1; }
+  # The release gone back from, which the schedule then does not install again on its own.
+  image=$(setting GAMEDECK_IMAGE)
+  installed=${image##*:}
+  version=$installed
+  begin
+  report backing-up "Backing up the panel's data before going back to $1."
+  back_up
+  backup=$backups/$1
+  note installing
+  go_back "Asked to go back to $1"
+}
+
 case "${1:-}" in
   watch) watch ;;
   request) [ $# -eq 2 ] || { echo "usage: updater.sh request <version>" >&2; exit 2; }; request "$2" ;;
+  restore) [ $# -le 2 ] || { echo "usage: updater.sh restore [<backup>]" >&2; exit 2; }; shift; restore "$@" ;;
   apply) [ $# -eq 2 ] || { echo "usage: updater.sh apply <version>" >&2; exit 2; }; apply "$2" ;;
   recover) recover ;;
-  *) echo "usage: updater.sh watch | request <version>" >&2; exit 2 ;;
+  revert) [ $# -eq 2 ] || { echo "usage: updater.sh revert <backup>" >&2; exit 2; }; revert "$2" ;;
+  *) echo "usage: updater.sh watch | request <version> | restore [<backup>]" >&2; exit 2 ;;
 esac

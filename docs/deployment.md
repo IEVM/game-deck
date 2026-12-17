@@ -159,7 +159,7 @@ docker compose exec updater cat /updates/status
 The status says where the update stands, and how it ended:
 
 - `done`: the new release runs.
-- `rolled-back`: the new release did not become healthy, or the update was interrupted, so the previous one runs again, with its data as before the update. `/updates/install.log` in the updater says why.
+- `rolled-back`: the new release did not become healthy, or the update was interrupted, so the previous one runs again, with its data as before the update. `/updates/install.log` in the updater says why. Also how going back to a backup by hand ends.
 - `refused`: the version is not a release, not newer than the installed one, or not signed by this repository's release workflow. Nothing was changed.
 - `failed`: the release could not be downloaded, there was no space for the backup, the update was interrupted before it changed the installation, or going back failed too; the message says which.
 
@@ -167,7 +167,20 @@ Before installing, the updater stops the panel and backs up its data and the ins
 
 If Docker or the host restarts during an update, the updater ends the update when it runs again: it goes back to the backup, or, if the update had not got past the backup, starts the panel as it was. The panel shows the update as under way until then.
 
-An installation from before the updater gets it from a newer release's `install.sh`, run once in the same folder; it keeps your settings and data. A new release may change the database when it starts, so going back to an older release by hand is not safe once it has run; the updater restores the data when it goes back.
+An installation from before the updater gets it from a newer release's `install.sh`, run once in the same folder; it keeps your settings and data. A new release may change the database when it starts, so going back to an older release by changing `GAMEDECK_IMAGE` is not safe once it has run; go back to a backup instead.
+
+### Going back to a backup
+
+If a release starts but turns out broken, go back to the backup made before it was installed. That puts back the release, the installation's files and the panel's data as they were then, so what changed in the panel since (accounts, settings, the activity log) is lost; the updater first backs up the data as it is now, so that can be gone back to as well. The backups are named for when they were made, in UTC, and the release they go back to:
+
+```sh
+cd /opt/gamedeck
+docker compose exec updater sh "$PWD/updater.sh" restore                                   # lists them
+docker compose exec updater sh "$PWD/updater.sh" restore 20261217T031500Z-2026.12.16.5     # goes back
+docker compose exec updater cat /updates/status
+```
+
+The status names the release gone back from, so the schedule does not install it again; it installs the next newer one.
 
 ## When something is wrong
 
