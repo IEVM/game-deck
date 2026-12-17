@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Drives a real browser against a running panel; see BrowserPanel. -->
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GameDeck.Testing\GameDeck.Testing.csproj" />
+  </ItemGroup>
+
+</Project>
