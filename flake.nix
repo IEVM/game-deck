@@ -14,25 +14,46 @@
     in
     {
       # The same shell is used locally and in CI, so both build with identical tools.
-      devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell {
-          packages = [
-            pkgs.dotnet-sdk_11
-            pkgs.actionlint
-            pkgs.gitleaks
-            pkgs.shellcheck
-            pkgs.trivy
-            pkgs.nixfmt
-          ];
+      devShells = forAllSystems (
+        pkgs:
+        let
+          dotnet = {
+            # Test projects run as native executables; on NixOS they only find the
+            # runtime through DOTNET_ROOT, as there is no /usr/share/dotnet.
+            DOTNET_ROOT = "${pkgs.dotnet-sdk_11}/share/dotnet";
+            DOTNET_CLI_TELEMETRY_OPTOUT = "1";
+            DOTNET_NOLOGO = "1";
+            DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1";
+          };
+        in
+        rec {
+          default = pkgs.mkShell (
+            dotnet
+            // {
+              packages = [
+                pkgs.dotnet-sdk_11
+                pkgs.actionlint
+                pkgs.gitleaks
+                pkgs.shellcheck
+                pkgs.trivy
+                pkgs.nixfmt
+              ];
+            }
+          );
 
-          # Test projects run as native executables; on NixOS they only find the
-          # runtime through DOTNET_ROOT, as there is no /usr/share/dotnet.
-          DOTNET_ROOT = "${pkgs.dotnet-sdk_11}/share/dotnet";
-          DOTNET_CLI_TELEMETRY_OPTOUT = "1";
-          DOTNET_NOLOGO = "1";
-          DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1";
-        };
-      });
+          # For the browser tests (.github/scripts/test-browser.sh), kept apart as Chromium
+          # is large. Playwright's own Node.js and browsers do not run on NixOS, so it gets
+          # these: Node.js here, Chromium through the script.
+          browser = pkgs.mkShell (
+            dotnet
+            // {
+              inputsFrom = [ default ];
+              packages = [ pkgs.chromium ];
+              PLAYWRIGHT_NODEJS_PATH = "${pkgs.nodejs}/bin/node";
+            }
+          );
+        }
+      );
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt);
     };

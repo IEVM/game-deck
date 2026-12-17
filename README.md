@@ -42,6 +42,13 @@ dotnet ef migrations add <Name> --project src/GameDeck.Persistence --output-dir 
 
 The tests need a running Docker: `GameDeck.Infrastructure.Tests` checks the Docker adapter against the real daemon. They only touch containers they create (named `gamedeck-test-…`, labelled `gamedeck.test`) and remove them afterwards.
 
+`GameDeck.Browser.Tests` opens the release image in Chromium, so `dotnet test` skips it. To run it, build the image and use the browser shell, which has Chromium:
+
+```bash
+docker build --tag gamedeck:local .
+nix develop .#browser --command .github/scripts/test-browser.sh gamedeck:local
+```
+
 The playground runs the real interface against simulated servers and a database in memory, so it is safe to try anything there, and a restart resets it. It signs you in as a sample owner; the switch in its banner changes to a sample friend or to signed out, to try the sign-in page (the sample passwords are shown there).
 
 The production host, `src/GameDeck.Web`, is started the same way on port 5080. It keeps its database in `src/GameDeck.Web/data/`. On the first start it writes a setup code to its log; open the panel and enter it to create the owner account.
@@ -59,7 +66,7 @@ Without entering the shell, prefix a command with `nix develop --command`, which
 | `src/GameDeck.Ui` | The Blazor interface. |
 | `src/GameDeck.Web` | The production host. |
 | `src/GameDeck.Playground` | The playground host. |
-| `tests/` | One test project per source project that has tests, and `GameDeck.Testing` with shared helpers. |
+| `tests/` | One test project per source project that has tests, `GameDeck.Browser.Tests`, which uses the release image in a browser, and `GameDeck.Testing` with shared helpers. |
 | `docs/` | The implementation plan, the [deployment guide](docs/deployment.md), [security](docs/security.md), the [UI guidelines](docs/ui-guidelines.md) and architecture decision records (`docs/adr/`). |
 
 The reasons behind this layout are in the [implementation plan](docs/implementation-plan.md#architecture).
@@ -68,7 +75,7 @@ The reasons behind this layout are in the [implementation plan](docs/implementat
 
 - Work happens on a branch and reaches `main` only through a pull request that the owner has approved.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `test:`, `refactor:`, `build:`, `ci:`, `docs:`, `chore:`), with a subject of at most 72 characters. Each commit builds and passes the tests.
-- CI must pass: build and tests, lint (.NET and Nix formatting, ShellCheck, actionlint), the release image (built, run locked down, installed, updated and rolled back, and scanned with Trivy), commit messages, a secret scan and CodeQL.
+- CI must pass: build and tests, lint (.NET and Nix formatting, ShellCheck, actionlint), the release image (built, run locked down, installed, updated and rolled back, used in a browser, and scanned with ZAP and Trivy), commit messages, a secret scan and CodeQL.
 - Pull requests are merged with rebase, so their commits stay in the history as written.
 
 ## Security
