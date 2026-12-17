@@ -1,7 +1,9 @@
 using GameDeck.Core.Containers;
 using GameDeck.Core.Updates;
+using GameDeck.Core.Usage;
 using GameDeck.Simulation.Containers;
 using GameDeck.Simulation.Updates;
+using GameDeck.Simulation.Usage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GameDeck.Simulation;
@@ -19,6 +21,8 @@ public static class SimulationServiceCollectionExtensions
 
         services.AddSingleton<SimulatedContainerRuntime>();
         services.AddSingleton<IContainerRuntime>(provider => provider.GetRequiredService<SimulatedContainerRuntime>());
+        services.AddSingleton<SimulatedHost>();
+        services.AddSingleton<IHostUsageReader>(provider => provider.GetRequiredService<SimulatedHost>());
         services.AddSingleton<SimulatedUpdater>();
         services.AddSingleton<IUpdater>(provider => provider.GetRequiredService<SimulatedUpdater>());
         services.AddSingleton<SimulatedReleaseFeed>();
