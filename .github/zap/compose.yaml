@@ -25,7 +25,8 @@ services:
   # Stands in for tailscale serve, with a certificate from its own authority.
   proxy:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
-    command: caddy reverse-proxy --from deck.zap.test --to panel:8080 --internal-certs
+    # Logs each request, so the script can tell which pages ZAP saw.
+    command: caddy reverse-proxy --from deck.zap.test --to panel:8080 --internal-certs --access-log
     depends_on:
       panel:
         condition: service_healthy
