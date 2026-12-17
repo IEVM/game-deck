@@ -159,6 +159,13 @@ say "Starting GameDeck in $dir."
 docker compose up --detach --wait --wait-timeout 180 --pull missing --remove-orphans --quiet-pull \
   || fail "GameDeck did not start; see: cd $dir && docker compose logs"
 
+# Healthy is not enough: the panel checks that its pages and Docker work, which an update
+# goes back on if they do not.
+running=$(docker compose ps --format '{{.Image}}' panel)
+[ "$running" = "$image" ] || fail "the panel runs $running, not $image; see: cd $dir && docker compose ps"
+problems=$(docker compose exec -T panel dotnet GameDeck.Web.dll --verify 2>&1) \
+  || fail "GameDeck $version started, but does not work: $problems"
+
 # HTTPS on the tailnet, unless tailscale serve already does something else.
 address=
 serve_later="sudo tailscale serve --bg $port"

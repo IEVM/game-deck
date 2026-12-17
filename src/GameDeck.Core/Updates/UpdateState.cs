@@ -11,7 +11,7 @@ public enum UpdateState
     /// <summary>The new release runs.</summary>
     Done,
 
-    /// <summary>The new release did not start, so the one before runs again, with its data.</summary>
+    /// <summary>The new release did not start or did not work, so the one before runs again, with its data.</summary>
     RolledBack,
 
     /// <summary>Not a newer release that GameDeck's release workflow signed; nothing was changed.</summary>

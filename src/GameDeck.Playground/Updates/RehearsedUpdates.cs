@@ -64,8 +64,8 @@ public sealed class RehearsedUpdates(SimulatedUpdater updater, SimulatedReleaseF
             case 1:
                 await ReportAsync(UpdateState.BackingUp, $"Backing up the panel's data before updating from {installed} to {version}.");
                 await ReportAsync(UpdateState.Installing, $"Installing release {version}.");
-                await ReportAsync(UpdateState.RollingBack, $"Release {version} did not start; going back to {installed}.");
-                Report(UpdateState.RolledBack, $"Release {version} did not start, so {installed} runs again, with its data as before the update.");
+                await ReportAsync(UpdateState.RollingBack, $"Release {version} did not start or did not work; going back to {installed}.");
+                Report(UpdateState.RolledBack, $"Release {version} did not start or did not work, so {installed} runs again, with its data from the backup.");
                 break;
             case 2:
                 Report(UpdateState.Refused, $"Release {version} is not signed by GameDeck's release workflow; nothing was changed.");

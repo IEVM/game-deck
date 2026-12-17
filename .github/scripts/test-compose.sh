@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs deploy/compose.yaml as a host runs it, with the panel's image given, and checks
 # that the panel comes up healthy and reaches Docker through the proxy, that its redirects
-# stay on HTTPS behind tailscale serve, that its pages get their scripts, that each container
-# is labelled as part of GameDeck, and that nothing but the panel may use the proxy.
+# stay on HTTPS behind tailscale serve, that it passes the check install.sh runs once it
+# has started, that each container is labelled as part of GameDeck, and that nothing but the
+# panel may use the proxy.
 #
 # usage: test-compose.sh <image>
 set -euo pipefail
@@ -72,15 +73,9 @@ case "$location" in
   *) fail "Behind tailscale serve, the panel redirected to: $location" ;;
 esac
 
-# The scripts and style sheets a page names are served, Blazor's among them: without it
-# the pages render, but nothing on them works. One that is not answers with a redirect.
-page=$(curl --fail --silent --show-error "http://127.0.0.1:$port/account/setup")
-assets=$(grep -o -E '(src|href)="[^"]+\.(js|css)"' <<<"$page" | sed -E 's/^(src|href)="//; s/"$//')
-grep -q '^_framework/blazor\.web\.' <<<"$assets" || fail "The page does not name Blazor's script."
-for asset in $assets; do
-  status=$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:$port/$asset")
-  [ "$status" = 200 ] || fail "The panel answered $status for $asset."
-done
+# As install.sh checks it: its pages, their scripts and style sheets, and Docker.
+problems=$("${compose[@]}" exec -T panel dotnet GameDeck.Web.dll --verify 2>&1) \
+  || fail "The panel does not work: $problems"
 
 # The panel watches and lists the containers as soon as it starts, and logs at once when
 # that fails; the proxy logs every request it blocks. Read whole, as grep may stop early.
