@@ -100,6 +100,36 @@ public sealed partial class ServersPageTests : PageTests
     }
 
     [Fact]
+    public async Task GameDecks_own_containers_are_not_offered()
+    {
+        Panel.Containers.Add(new SimulatedContainer("jellyfin", "jellyfin/jellyfin") { State = ContainerState.Running });
+        Panel.Containers.Add(new SimulatedContainer("gamedeck-panel-1", "ghcr.io/ievm/game-deck") { State = ContainerState.Running, IsPartOfGameDeck = true });
+        await Panel.StartContainerMonitorAsync();
+
+        var page = Render<Servers>();
+
+        page.WaitForAssertion(() => page.Find("[data-container]").GetAttribute("data-container").ShouldBe("jellyfin"));
+        page.FindAll("[data-container]").ShouldHaveSingleItem();
+        page.Markup.ShouldContain("GameDeck's own containers are not listed.");
+    }
+
+    [Fact]
+    public async Task A_server_on_one_of_GameDecks_own_containers_offers_only_removing_it()
+    {
+        // Added before GameDeck marked its own containers.
+        await AdoptAsync("Proxy", "gamedeck-docker-proxy-1");
+        Panel.Containers.Add(new SimulatedContainer("gamedeck-docker-proxy-1", "wollomatic/socket-proxy") { State = ContainerState.Running, IsPartOfGameDeck = true });
+        await Panel.StartContainerMonitorAsync();
+
+        var page = Render<Servers>();
+
+        page.WaitForAssertion(() => StateOf(page, "gamedeck-docker-proxy-1").ShouldBe("Running"));
+        page.Find("[data-server=gamedeck-docker-proxy-1] [data-own]").TextContent.ShouldContain("Remove it from the servers.");
+        ButtonsIn(page.Find("[data-server=gamedeck-docker-proxy-1]")).ShouldBe(["Edit", "Remove"]);
+        page.FindAll("[data-server=gamedeck-docker-proxy-1] a").ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_refused_name_keeps_the_dialog_open_and_says_why()
     {
         Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server"));

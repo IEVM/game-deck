@@ -36,6 +36,13 @@ internal static class SampleServers
             StopDuration = TimeSpan.FromSeconds(20),
         });
         containers.Add(new SimulatedContainer("jellyfin", "jellyfin/jellyfin") { State = ContainerState.Running });
+        // Not offered as a server: the panel leaves its own containers alone.
+        containers.Add(new SimulatedContainer("gamedeck-panel-1", "ghcr.io/ievm/game-deck:latest")
+        {
+            State = ContainerState.Running,
+            ComposeProject = "gamedeck",
+            IsPartOfGameDeck = true,
+        });
 
         foreach (var line in (string[])[
             "[Server thread/INFO]: Starting minecraft server version 1.21.4",
