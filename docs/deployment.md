@@ -7,6 +7,8 @@ This guide installs GameDeck on the machine that runs the game servers, with the
 - **An updater**, which installs a newer release when asked, only one that this repository's release workflow signed, and goes back to the previous one if it fails ([ADR 7](adr/0007-self-update.md)). It has Docker's socket and no network.
 - **`tailscale serve`**, which serves the panel at `https://<machine>.<tailnet>.ts.net` with a certificate from Tailscale. Only devices on your tailnet, and people you share the machine with, can open it.
 
+[Security](security.md) explains what each of them may do, and what GameDeck does not protect against.
+
 
 ## What you need
 
