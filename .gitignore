@@ -11,6 +11,18 @@ coverage/
 # The panel's data when run locally (database and keys)
 /src/GameDeck.Web/data/
 
+# SQLite databases made locally, such as design-time.db, which `dotnet ef` uses, with
+# their journals
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Settings with secrets, such as an installation's .env tried out locally. Examples stay.
+.env
+.env.*
+!.env.example
+
 # Nix and direnv
 .direnv/
 result
