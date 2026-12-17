@@ -104,6 +104,31 @@ These are the steps the script takes.
 
    Open the address, go to `/account/setup`, and enter the code. The panel then asks you to add an authenticator app.
 
+## Your own changes
+
+`install.sh` and every update write GameDeck's files anew, so a change made in them is lost:
+
+| File | Who writes it |
+| --- | --- |
+| `compose.yaml`, `socket-proxy.env`, `updater.sh` | GameDeck, on every install and update. Do not change them. |
+| `.env` | Both. GameDeck sets `DOCKER_GID`, `GAMEDECK_DIR`, `GAMEDECK_IMAGE` and `GAMEDECK_PORT`; any other line you add stays. |
+| `compose.override.yaml` | You. GameDeck never writes it. |
+
+Changes to the containers go in `compose.override.yaml`, in the installation's folder. Docker Compose reads it together with `compose.yaml` and merges the two, so it only needs what you change. For example, to keep the panel's log smaller:
+
+```yaml
+services:
+  panel:
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+```
+
+Make it readable by everyone, like GameDeck's files, as the updater reads it without owning it: `chmod 644 compose.override.yaml`. Then run `docker compose up --detach` in the folder. Updates and going back to a backup leave the file as it is and start GameDeck with it, so a change that a newer release no longer accepts makes its update roll back. If `.env` sets `COMPOSE_FILE`, Compose reads only the files that names, so it has to name `compose.yaml` and your file.
+
+An override can also undo what keeps GameDeck contained, such as the read-only containers, the dropped capabilities or the proxy's allow-list. [Security](security.md) assumes it does not.
+
 ## Next to the old panel
 
 GameDeck can run next to the old panel: both see the same containers, and nothing needs changing in either. The capacity check counts whatever is running, whichever panel started it. The old panel keeps its own settings, so set up servers' RAM and exclusive groups in GameDeck again. Stop the old one once GameDeck does everything you use it for.
