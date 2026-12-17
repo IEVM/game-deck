@@ -20,6 +20,9 @@ public sealed partial class ServerOperations(
     private readonly Lock _lock = new();
     private readonly SemaphoreSlim _admitting = new(1, 1);
 
+    // Completed whenever no operation runs; replaced when one begins.
+    private TaskCompletionSource _idle = Completed();
+
     // Replaced whole, never changed, so readers always see one consistent state.
     private volatile ImmutableDictionary<ServerId, ServerOperationStatus> _statuses =
         ImmutableDictionary<ServerId, ServerOperationStatus>.Empty;
@@ -65,6 +68,29 @@ public sealed partial class ServerOperations(
             .Select(status => status.Key)
             .ToHashSet();
 
+    /// <summary>
+    /// Waits until no operation runs, for at most <paramref name="timeout"/>; false if one
+    /// still runs then.
+    /// </summary>
+    internal async Task<bool> WaitUntilIdleAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Task idle;
+        lock (_lock)
+        {
+            idle = _idle.Task;
+        }
+
+        try
+        {
+            await idle.WaitAsync(timeout, time, cancellationToken);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Begins the operation unless one is running on the server already.</summary>
     internal Result Begin(Server server, ServerOperation operation, User requestedBy, string? note = null)
     {
@@ -77,6 +103,10 @@ public sealed partial class ServerOperations(
             }
 
             _statuses = _statuses.SetItem(server.Id, status);
+            if (_idle.Task.IsCompleted)
+            {
+                _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
         }
 
         RaiseChanged();
@@ -120,9 +150,22 @@ public sealed partial class ServerOperations(
             _statuses = result.Succeeded
                 ? _statuses.Remove(server.Id)
                 : _statuses.SetItem(server.Id, status with { Failure = result.Error });
+            if (Running() == 0)
+            {
+                _idle.TrySetResult();
+            }
         }
 
         RaiseChanged();
+    }
+
+    private int Running() => _statuses.Values.Count(status => status.IsRunning);
+
+    private static TaskCompletionSource Completed()
+    {
+        var completed = new TaskCompletionSource();
+        completed.SetResult();
+        return completed;
     }
 
     private async Task RecordAsync(Server server, ServerOperation operation, User requestedBy, Error? failure, string? note)

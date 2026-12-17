@@ -141,8 +141,9 @@ public sealed partial class UpdateScheduler(
         await using var scope = scopes.CreateAsyncScope();
         var asked = await scope.ServiceProvider.GetRequiredService<PanelUpdates>().RequestOnScheduleAsync(version, cancellationToken);
 
-        // While another update runs, it asks again at the next tick, if still in the hour.
-        if (asked.Error == UpdateErrors.Busy)
+        // While another update runs, or a server starts or stops, it asks again at the next
+        // tick, if still in the hour.
+        if (asked.Error == UpdateErrors.Busy || asked.Error == UpdateErrors.ServersBusy)
         {
             return;
         }

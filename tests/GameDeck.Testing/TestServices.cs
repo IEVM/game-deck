@@ -1,5 +1,6 @@
 using GameDeck.Core;
 using GameDeck.Core.Containers;
+using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using GameDeck.Persistence;
 using GameDeck.Simulation;
@@ -7,6 +8,7 @@ using GameDeck.Simulation.Containers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Xunit;
 
 namespace GameDeck.Testing;
 
@@ -87,6 +89,24 @@ public sealed class TestServices : IAsyncDisposable
         var monitor = _provider.GetRequiredService<UpdateMonitor>();
         _updates = monitor.RunAsync(_stopping.Token);
         return monitor;
+    }
+
+    /// <summary>
+    /// Adds a running container as a server, one that takes <paramref name="saving"/> to
+    /// stop, and begins stopping it as <paramref name="owner"/>: a server operation then
+    /// runs until <see cref="Time"/> has moved on that far.
+    /// </summary>
+    public async Task<ServerSummary> BeginSlowStopAsync(Actor owner, string containerName, TimeSpan saving)
+    {
+        Containers.Add(new SimulatedContainer(containerName, "itzg/minecraft-server") { State = ContainerState.Running, StopDuration = saving });
+
+        await using var scope = CreateScope();
+        var name = char.ToUpperInvariant(containerName[0]) + containerName[1..];
+        var adopted = await scope.ServiceProvider.GetRequiredService<ServerManagement>()
+            .AdoptAsync(owner, name, containerName, TestContext.Current.CancellationToken);
+        var stopping = await scope.ServiceProvider.GetRequiredService<ServerControl>()
+            .StopAsync(owner, adopted.Value.Id, TestContext.Current.CancellationToken);
+        return stopping.Succeeded ? adopted.Value : throw new InvalidOperationException(stopping.Error!.Message);
     }
 
     public GameDeckDbContext CreateDbContext() =>

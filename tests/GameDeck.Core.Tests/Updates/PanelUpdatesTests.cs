@@ -131,6 +131,67 @@ public sealed class PanelUpdatesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Refuses_while_a_request_waits_for_the_updater()
+    {
+        // As asked on the host.
+        await Updater.RequestAsync(Version("2026.12.17.1"), Cancellation);
+
+        var asked = await WithAsync(updates => updates.RequestAsync(_owner, "2026.12.17.2", Cancellation));
+
+        asked.Error.ShouldBe(UpdateErrors.Busy);
+        Updater.Requests.ShouldBe([Version("2026.12.17.1")]);
+    }
+
+    [Fact]
+    public async Task Of_two_requests_at_once_one_is_asked_for_and_the_other_refused()
+    {
+        var asked = await Task.WhenAll(
+            WithAsync(updates => updates.RequestAsync(_owner, "2026.12.17.1", Cancellation)),
+            WithAsync(updates => updates.RequestAsync(_owner, "2026.12.17.2", Cancellation)));
+
+        asked.Count(result => result.Succeeded).ShouldBe(1);
+        asked.Count(result => result.Error == UpdateErrors.Busy).ShouldBe(1);
+        Updater.Requests.Count.ShouldBe(1);
+        (await ActivityAsync()).Count(entry => entry.Action == ActivityAction.UpdateRequested).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Waits_for_a_server_to_finish_stopping_before_asking()
+    {
+        var saving = TimeSpan.FromSeconds(30);
+        await _services.BeginSlowStopAsync(_owner, "minecraft", saving);
+
+        var asking = WithAsync(updates => updates.RequestAsync(_owner, "2026.12.17.1", Cancellation));
+        await Eventually.TrueAsync(() =>
+        {
+            _services.Time.Advance(saving);
+            return asking.IsCompleted;
+        });
+
+        (await asking).Succeeded.ShouldBeTrue();
+        Updater.Requests.ShouldBe([Version("2026.12.17.1")]);
+        (await ActivityAsync()).Select(entry => entry.Action).Take(2).ShouldBe([ActivityAction.UpdateRequested, ActivityAction.ServerStopped]);
+    }
+
+    [Fact]
+    public async Task Refuses_when_a_server_takes_too_long_to_stop()
+    {
+        await _services.BeginSlowStopAsync(_owner, "minecraft", TimeSpan.FromDays(1));
+
+        var asking = WithAsync(updates => updates.RequestAsync(_owner, "2026.12.17.1", Cancellation));
+        await Eventually.TrueAsync(() =>
+        {
+            _services.Time.Advance(TimeSpan.FromSeconds(30));
+            return asking.IsCompleted;
+        });
+
+        (await asking).Error.ShouldBe(UpdateErrors.ServersBusy);
+        _services.Time.GetUtcNow().ShouldBeGreaterThanOrEqualTo(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero) + UpdateAdmission.ServerWait);
+        Updater.Requests.ShouldBeEmpty();
+        (await ActivityAsync()).ShouldNotContain(entry => entry.Action == ActivityAction.UpdateRequested);
+    }
+
+    [Fact]
     public async Task Refuses_without_an_updater()
     {
         Updater.IsAvailable = false;
