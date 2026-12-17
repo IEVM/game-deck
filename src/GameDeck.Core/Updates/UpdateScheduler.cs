@@ -7,9 +7,10 @@ namespace GameDeck.Core.Updates;
 /// Carries out the owner's update schedule while the panel runs. While checking is on, it
 /// asks for the newest release every hour; pages read it from <see cref="Latest"/> and hear
 /// about it through <see cref="Changed"/>. While installing is on too, it asks the updater
-/// once a day, in the owner's hour on the host's clock, for that release if it is newer than
-/// the one that runs. It does not ask again for a release whose last update did not end
-/// installed: the owner can, by hand.
+/// once a day, in the owner's hour on the host's clock (the hour after, on the night the
+/// clocks go forward over it), for that release if it is newer than the one that runs. It
+/// does not ask again for a release whose last update did not end installed: the owner can,
+/// by hand.
 /// </summary>
 public sealed partial class UpdateScheduler(
     IServiceScopeFactory scopes,
@@ -125,7 +126,7 @@ public sealed partial class UpdateScheduler(
     {
         var local = time.GetLocalNow();
         var today = DateOnly.FromDateTime(local.DateTime);
-        if (local.Hour != schedule.InstallHour || _askedOn == today)
+        if (local.Hour != InstallHourOn(today, schedule.InstallHour) || _askedOn == today)
         {
             return;
         }
@@ -154,6 +155,14 @@ public sealed partial class UpdateScheduler(
             LogNotAsked(logger, version, error.Message);
         }
     }
+
+    /// <summary>
+    /// The owner's hour on that day, or the hour after on the night the clocks go forward
+    /// over all of it, as that hour never comes then.
+    /// </summary>
+    private int InstallHourOn(DateOnly day, int hour) =>
+        // Its last minute: a clock that skips only part of the hour still shows the rest.
+        time.LocalTimeZone.IsInvalidTime(day.ToDateTime(new TimeOnly(hour, 59))) ? hour + 1 : hour;
 
     private void Publish(LastCheck? last)
     {

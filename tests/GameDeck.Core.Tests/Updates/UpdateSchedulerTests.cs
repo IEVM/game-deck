@@ -19,6 +19,23 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
     private static readonly TimeZoneInfo _hostZone =
         TimeZoneInfo.CreateCustomTimeZone("GameDeck/Test", TimeSpan.FromHours(1), "(UTC+01:00) Test Time", "Test Standard Time");
 
+    // The same, with summer time as in central Europe: an hour more from 02:00 on the last
+    // Sunday in March until 03:00 on the last Sunday in October.
+    private static readonly TimeZoneInfo _hostZoneWithSummerTime = TimeZoneInfo.CreateCustomTimeZone(
+        "GameDeck/Test summer time",
+        TimeSpan.FromHours(1),
+        "(UTC+01:00) Test Time with summer time",
+        "Test Standard Time",
+        "Test Summer Time",
+        [
+            TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+                DateTime.MinValue.Date,
+                DateTime.MaxValue.Date,
+                TimeSpan.FromHours(1),
+                TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 2, 0, 0), 3, 5, DayOfWeek.Sunday),
+                TimeZoneInfo.TransitionTime.CreateFloatingDateRule(new DateTime(1, 1, 1, 3, 0, 0), 10, 5, DayOfWeek.Sunday)),
+        ]);
+
     // 04:00 on the host's clock, the next day.
     private static readonly DateTimeOffset _installHour = new(2026, 12, 15, 3, 0, 0, TimeSpan.Zero);
 
@@ -177,6 +194,49 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
         _services.Time.SetUtcNow(_installHour.AddDays(1));
         await Scheduler.TickAsync(Cancellation);
         Updater.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Installs_in_the_hour_after_when_the_clocks_go_forward_over_the_owners_hour()
+    {
+        _services.Time.SetLocalTimeZone(_hostZoneWithSummerTime);
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 2));
+
+        // On 28 March 2027, 01:59 on the host's clock is followed by 03:00.
+        _services.Time.SetUtcNow(new DateTimeOffset(2027, 3, 28, 0, 59, 0, TimeSpan.Zero));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBeEmpty();
+
+        _services.Time.SetUtcNow(new DateTimeOffset(2027, 3, 28, 1, 0, 0, TimeSpan.Zero));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBe([_newer.Version]);
+
+        // The next day, 03:00 is not the owner's hour; 02:00 is again.
+        Updater.Status = new UpdaterStatus(UpdateState.Done, _newer.Version.ToString(), "Updated.", DateTimeOffset.UnixEpoch);
+        _services.Time.SetUtcNow(new DateTimeOffset(2027, 3, 29, 1, 0, 0, TimeSpan.Zero));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.Count.ShouldBe(1);
+
+        _services.Time.SetUtcNow(new DateTimeOffset(2027, 3, 30, 0, 0, 0, TimeSpan.Zero));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Asks_once_when_the_clocks_go_back_through_the_owners_hour()
+    {
+        _services.Time.SetLocalTimeZone(_hostZoneWithSummerTime);
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 2));
+
+        // On 31 October 2027, 02:00 to 02:59 on the host's clock come twice.
+        _services.Time.SetUtcNow(new DateTimeOffset(2027, 10, 31, 0, 0, 0, TimeSpan.Zero));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBe([_newer.Version]);
+
+        Updater.Status = new UpdaterStatus(UpdateState.Done, _newer.Version.ToString(), "Updated.", DateTimeOffset.UnixEpoch);
+        _services.Time.SetUtcNow(new DateTimeOffset(2027, 10, 31, 1, 0, 0, TimeSpan.Zero));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.Count.ShouldBe(1);
     }
 
     [Fact]
