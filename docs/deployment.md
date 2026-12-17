@@ -10,7 +10,7 @@ This guide installs GameDeck on the machine that runs the game servers, with the
 
 ## What you need
 
-- Debian or Ubuntu, with [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/). `docker compose version` should print 2.20 or newer.
+- Debian or Ubuntu, with [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/). `docker version` should print 23 or newer for the server, and `docker compose version` 2.20 or newer. An older Docker garbles the logs of containers that run with a terminal (`tty: true`).
 - Your user in the `docker` group, so the commands below work without `sudo`.
 - [Tailscale](https://tailscale.com/download/linux) 1.52 or newer on the machine, signed in to your tailnet (`sudo tailscale up`).
 - In the Tailscale admin console, under **DNS**: **MagicDNS** and **HTTPS Certificates** enabled.

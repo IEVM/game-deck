@@ -15,6 +15,8 @@ public sealed class SocketProxyTests(SocketProxy proxy) : IClassFixture<SocketPr
     [InlineData("POST", "/containers/some-server/start/extra")]
     [InlineData("GET", "/containers/some-server/archive")]
     [InlineData("PUT", "/containers/some-server/archive")]
+    [InlineData("GET", "/containers/some-server/json")]
+    [InlineData("GET", "/v1.47/containers/some-server/json")]
     [InlineData("GET", "/containers/some-server/json/extra")]
     [InlineData("GET", "/images/json")]
     [InlineData("POST", "/images/create")]
