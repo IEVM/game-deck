@@ -188,7 +188,7 @@ In CI (the repository is public, so GitHub's security features are free):
 | CodeQL | Injection, path traversal and similar flaws in the C# code |
 | NuGet audit (build fails on known-vulnerable packages, including transitive ones) and Dependabot | Vulnerable dependencies |
 | Secret scanning with push protection, plus gitleaks in CI | Committed passwords and tokens |
-| ZAP baseline scan (formerly OWASP ZAP) against the playground | Missing headers, cookie flags, common web flaws |
+| ZAP baseline scan (formerly OWASP ZAP) of the release image behind a TLS proxy, as tailscale serve reaches it, before and after setup; accepted alerts are listed with their reasons in `.github/zap/rules.tsv` | Missing headers, cookie flags, common web flaws |
 | Trivy on the built image | Vulnerable packages in the container image |
 | GitHub Actions pinned by commit hash, minimal token permissions | A compromised third-party action |
 
@@ -264,7 +264,7 @@ Core holds the retention rules and the use cases (back up, restore, list) behind
 - Reset brings everything back to the scenario's start. No real container is ever touched.
 - Runs with `dotnet watch` for hot reload while working on the UI.
 
-The same simulation runs in CI for the ZAP scan and in the Core tests.
+The same simulation runs in the Core and UI tests.
 
 ## Steps
 
@@ -315,7 +315,7 @@ Every push to `main` that passes CI is a release: a GitHub release named by the 
    1. the updater: a sidecar without network that takes a request for a version from a shared volume, checks that the release is newer and that this repository's workflow signed it, backs up the panel's data and the installation's files, runs the release's `install.sh`, and puts both back if the new release does not become healthy. CI runs it on a local registry with a good, a broken and an unsigned release;
    2. the panel's side: an Updates page for the owner with the running and the newest release, an "Update" button, the updater's live status and the last updates, and updates in the activity log. In three pull requests before the page (the folder the panel asks in, checking and asking, following the updater), and the page itself, which the playground tries out with an updater that goes through every outcome in turn;
    3. the schedule: a check for new releases every hour and an optional install once a day, in the owner's hour on the host's clock, both off until the owner turns them on; a release whose update did not work is not installed again on its own. In three pull requests: the setting, the job, and the page with a dot in the menu for a newer release;
-6. a ZAP scan in CI.
+6. a ZAP scan in CI, in two pull requests: the security headers and content security policy that every response carries, and the scan itself, which spiders the release image as anyone on the tailnet sees it without signing in and fails on any alert it does not list as accepted.
 
 Done when: merging to `main` ends with the homelab running the new version without anyone logging in to the host.
 
