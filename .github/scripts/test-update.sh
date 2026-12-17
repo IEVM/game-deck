@@ -5,8 +5,9 @@
 # ends. Checks that the first is installed, that the second is rolled back to the release
 # and data from before, that the next two change nothing, and that an update interrupted
 # at any stage, as by a restart of the host, ends as well when the updater starts again.
-# Signatures are checked by a stand-in for cosign, which only signs what it is told to and
-# only for GameDeck's release workflow.
+# Then goes back to the first backup, as the owner can on the host. Signatures are checked
+# by a stand-in for cosign, which only signs what it is told to and only for GameDeck's
+# release workflow.
 #
 # usage: test-update.sh <image>
 set -euo pipefail
@@ -286,10 +287,27 @@ expect failed "$good"
 said "before it changed anything"
 updater test ! -e /updates/underway || fail "The updater still notes an update under way."
 
+# The owner can go back to a backup on the host, but not to one that cannot be read whole.
+first_backup=$(updater sh "$dir/updater.sh" restore | grep -e "-$first\$") || fail "The backups listed do not include $first's."
+updater sh -c "cp -r /updates/backups/$first_backup /updates/backups/20990101T000000Z-$first && head -c 1000 /updates/backups/$first_backup/data.tar >/updates/backups/20990101T000000Z-$first/data.tar"
+if updater sh "$dir/updater.sh" restore "20990101T000000Z-$first" 2>/dev/null; then
+  fail "The updater went back to a backup that cannot be read."
+fi
+updater rm -r "/updates/backups/20990101T000000Z-$first"
+expect failed "$good"
+updater sh "$dir/updater.sh" restore "$first_backup" >/dev/null
+ended
+expect rolled-back "$first"
+said "Asked to go back to $first_backup, so $first runs again"
+updater grep -q -x "version=$good" /updates/status || fail "The status does not name the release gone back from."
+grep -q -x "GAMEDECK_IMAGE=$repository:$first" "$dir/.env" || fail "Going back to $first did not restore .env."
+data test ! -e /data/written-before-the-update || fail "Going back to $first kept data written after its backup."
+[ "$(backups)" -eq 4 ] || fail "Going back did not back up the data as it was."
+
 # The updater is still waiting for requests, and no update container is left.
 [ "$(compose ps --format '{{.State}}' updater)" = running ] || fail "The updater stopped."
 if docker container inspect "$project-update" >/dev/null 2>&1; then
   fail "An update container was left behind."
 fi
 
-echo "The updater installs signed newer releases, rolls back one that fails or is interrupted, and refuses the rest."
+echo "The updater installs signed newer releases, rolls back one that fails or is interrupted, refuses the rest, and goes back to a backup."
