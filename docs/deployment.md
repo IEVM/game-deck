@@ -163,6 +163,12 @@ docker compose exec updater sh "$PWD/updater.sh" request 2026.12.17.1
 docker compose exec updater cat /updates/status
 ```
 
+To check a release's image as an update checks it, without installing it, give its digest, which its release notes name:
+
+```sh
+docker compose exec updater sh "$PWD/updater.sh" verify ghcr.io/ievm/game-deck@sha256:<digest>
+```
+
 The status says where the update stands, and how it ended:
 
 - `done`: the new release runs.

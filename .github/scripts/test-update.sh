@@ -217,6 +217,13 @@ data test ! -e /data/written-during-the-update || fail "The rollback kept data w
 grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail "The rollback did not restore .env."
 kept "a rollback"
 
+# The owner can check a release on the host as an update does.
+updater sh "$dir/updater.sh" verify "$(docker image inspect --format '{{index .RepoDigests 0}}' "$repository:$good")" >/dev/null \
+  || fail "verify does not accept $good."
+if updater sh "$dir/updater.sh" verify "$rejected" >/dev/null 2>&1; then
+  fail "verify accepts the unsigned release."
+fi
+
 update "$unsigned"
 expect refused "$good"
 [ "$(backups)" -eq 2 ] || fail "A refused update made a backup."
