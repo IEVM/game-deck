@@ -17,7 +17,8 @@ updates:
       include: scope
 
   - package-ecosystem: github-actions
-    directory: /
+    # The workflows, and CI's own action that loads the image.
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
     groups:
