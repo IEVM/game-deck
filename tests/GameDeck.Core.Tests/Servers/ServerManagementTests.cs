@@ -1,6 +1,8 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
+using GameDeck.Simulation.Containers;
 using GameDeck.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -109,6 +111,19 @@ public sealed class ServerManagementTests : IAsyncLifetime
 
         adopted.Error!.Code.ShouldBe("servers.container-taken");
         adopted.Error.Message.ShouldBe("This container is already in the panel as Minecraft.");
+    }
+
+    [Fact]
+    public async Task GameDecks_own_containers_are_not_adopted()
+    {
+        var monitor = await _services.StartContainerMonitorAsync();
+        _services.Containers.Add(new SimulatedContainer("gamedeck-panel-1", "ghcr.io/ievm/game-deck") { State = ContainerState.Running, IsPartOfGameDeck = true });
+        await Eventually.TrueAsync(() => monitor.Containers.ContainsKey("gamedeck-panel-1"));
+
+        var adopted = await WithAsync(servers => servers.AdoptAsync(_owner, "Panel", "gamedeck-panel-1", Cancellation));
+
+        adopted.Error.ShouldBe(ServerErrors.PartOfGameDeck("gamedeck-panel-1"));
+        (await WithAsync(servers => servers.ListAsync(_owner, Cancellation))).Value.ShouldBeEmpty();
     }
 
     [Fact]
