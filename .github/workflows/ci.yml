@@ -79,6 +79,13 @@ jobs:
       - name: Update with the updater
         run: .github/scripts/test-update.sh gamedeck:ci
 
+      # The updater's signature check with real cosign, as changed here, on the newest
+      # release, which the release workflow really signed.
+      - name: Verify the newest release
+        run: |
+          digest=$(docker buildx imagetools inspect ghcr.io/ievm/game-deck:latest --format '{{json .Manifest}}' | jq --raw-output .digest)
+          .github/scripts/verify-release.sh "ghcr.io/ievm/game-deck@$digest"
+
       - name: Scan with ZAP
         run: .github/scripts/scan-web.sh gamedeck:ci zap
 
@@ -224,7 +231,15 @@ jobs:
         with:
           subject-path: install.sh
 
-      # Only once the image is attested, as self-updates take the latest.
+      # As the updater checks a release, before self-updates can take it.
+      - name: Verify as the updater does
+        if: env.VERSION
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: .github/scripts/verify-release.sh "$IMAGE@$DIGEST"
+
+      # Only once the image is attested and passes the updater's check, as self-updates
+      # take the latest.
       - name: Tag as latest
         if: env.VERSION
         run: |

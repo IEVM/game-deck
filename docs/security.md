@@ -54,7 +54,7 @@ The worst a request from the panel can do is install a newer release of GameDeck
 
 ## What a signed release guarantees
 
-A release's image and `install.sh` come with SLSA provenance signed by GitHub Actions for this repository's `ci.yml` on `refs/heads/main`. That proves the image was built by GameDeck's own workflow from a commit on `main`, after its tests and scans passed. It does not prove the code is harmless: whoever can merge into `main` decides what a release contains, and with the schedule installing, a merged change reaches the host within a day.
+A release's image and `install.sh` come with SLSA provenance signed by GitHub Actions for this repository's `ci.yml` on `refs/heads/main`. That proves the image was built by GameDeck's own workflow from a commit on `main`, after its tests and scans passed. The release job checks each new image with the updater's own command before tagging it `latest`, and CI checks the newest release the same way on every change. It does not prove the code is harmless: whoever can merge into `main` decides what a release contains, and with the schedule installing, a merged change reaches the host within a day.
 
 ## Files on the host
 
