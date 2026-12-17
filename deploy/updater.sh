@@ -8,6 +8,9 @@
 #        updater.sh request <version>   asks for an update to that release
 #        updater.sh restore [<backup>]  goes back to a backup, to the release and the data
 #                                       in it; without one, lists the backups
+#        updater.sh verify <image>@sha256:<digest>
+#                                       checks, as an update does, that GameDeck's release
+#                                       workflow built and signed that image
 #
 # watch and restore leave the work itself to a container of its own, which outlives the
 # updater's own replacement, running one of:
@@ -61,6 +64,14 @@ is_newer() {
     for (i = 1; i <= 4; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
     exit 1
   }'
+}
+
+# Whether GameDeck's release workflow signed the SLSA provenance of the image at $1, a
+# reference by digest, so that it built the image from main. cosign says why not on
+# standard error.
+signed() { # <reference>
+  docker run --rm "$cosign" verify-attestation --type slsaprovenance1 \
+    --certificate-oidc-issuer "$issuer" --certificate-identity "$identity" "$1" >/dev/null
 }
 
 # Records how the update ended. Nothing it changed is left to undo then.
@@ -285,8 +296,7 @@ apply() {
   reference=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repository:$version" \
     | grep "^$repository@sha256:" | head -n 1)
   [ -n "$reference" ] || { finish failed "Release $version has no digest from the registry; nothing was changed."; exit 1; }
-  if ! docker run --rm "$cosign" verify-attestation --type slsaprovenance1 \
-    --certificate-oidc-issuer "$issuer" --certificate-identity "$identity" "$reference" >/dev/null 2>&1; then
+  if ! signed "$reference" 2>/dev/null; then
     finish refused "Release $version is not signed by GameDeck's release workflow; nothing was changed."
     exit 1
   fi
@@ -345,6 +355,19 @@ revert() { # <backup>
   go_back "Asked to go back to $1"
 }
 
+verify() { # <reference>
+  case "$1" in
+    *@sha256:*) ;;
+    *) echo "usage: updater.sh verify <image>@sha256:<digest>" >&2; exit 2 ;;
+  esac
+  if signed "$1"; then
+    printf "GameDeck's release workflow built and signed %s.\n" "$1"
+  else
+    printf "%s is not signed by GameDeck's release workflow.\n" "$1" >&2
+    exit 1
+  fi
+}
+
 case "${1:-}" in
   watch) watch ;;
   request) [ $# -eq 2 ] || { echo "usage: updater.sh request <version>" >&2; exit 2; }; request "$2" ;;
@@ -352,5 +375,6 @@ case "${1:-}" in
   apply) [ $# -eq 2 ] || { echo "usage: updater.sh apply <version>" >&2; exit 2; }; apply "$2" ;;
   recover) recover ;;
   revert) [ $# -eq 2 ] || { echo "usage: updater.sh revert <backup>" >&2; exit 2; }; revert "$2" ;;
-  *) echo "usage: updater.sh watch | request <version> | restore [<backup>]" >&2; exit 2 ;;
+  verify) [ $# -eq 2 ] || { echo "usage: updater.sh verify <image>@sha256:<digest>" >&2; exit 2; }; verify "$2" ;;
+  *) echo "usage: updater.sh watch | request <version> | restore [<backup>] | verify <image>@sha256:<digest>" >&2; exit 2 ;;
 esac
