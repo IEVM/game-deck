@@ -32,9 +32,10 @@ public sealed partial class ServersPageTests
 
         var page = Render<Servers>();
 
-        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("4 GiB of the host's 16 GiB free for servers"));
-        PartsOf(page).ShouldBe(["Host and other services 4 GiB", "Reserve 2 GiB", "Minecraft 6 GiB", "Free 4 GiB"]);
-        page.Find("[data-capacity] [role=img]").GetAttribute("aria-label").ShouldBe("4 GiB of the host's 16 GiB free for servers");
+        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("4 GiB of the host's 16 GiB left to plan for servers"));
+        PartsOf(page).ShouldBe(["Host and other services 4 GiB", "Reserve 2 GiB", "Minecraft 6 GiB", "Left 4 GiB"]);
+        page.Find("[data-capacity] [role=img]").GetAttribute("aria-label").ShouldBe("4 GiB of the host's 16 GiB left to plan for servers");
+        page.Find("[data-plan-note]").TextContent.ShouldContain("not what it uses");
         page.FindAll("[data-capacity] button").ShouldBeEmpty();
         PlanOf(page, "minecraft").ShouldBe("Planned for 6 GiB");
         PlanOf(page, "valheim").ShouldBe("Planned for 4 GiB, the default");
@@ -48,12 +49,12 @@ public sealed partial class ServersPageTests
         await Panel.StartContainerMonitorAsync();
         await AdoptAsync("Minecraft", "minecraft", Gib(6));
         var page = Render<Servers>();
-        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("10 GiB of the host's 16 GiB free for servers"));
+        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("10 GiB of the host's 16 GiB left to plan for servers"));
 
         await Panel.Containers.StartAsync("minecraft", Cancellation);
 
         page.WaitForAssertion(() => PartsOf(page).ShouldContain("Minecraft 6 GiB"));
-        SummaryOf(page).ShouldBe("4 GiB of the host's 16 GiB free for servers");
+        SummaryOf(page).ShouldBe("4 GiB of the host's 16 GiB left to plan for servers");
 
         await Panel.Containers.StopAsync("minecraft", Cancellation);
 
@@ -67,7 +68,7 @@ public sealed partial class ServersPageTests
         await Panel.StartContainerMonitorAsync();
         var dialogs = Render<MudDialogProvider>();
         var page = Render<Servers>();
-        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("10 GiB of the host's 16 GiB free for servers"));
+        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("10 GiB of the host's 16 GiB left to plan for servers"));
 
         ButtonIn(page.Find("[data-capacity]"), "Edit").Click();
         dialogs.WaitForElement("input[data-field=baseline]").Input("2.3");
@@ -79,8 +80,8 @@ public sealed partial class ServersPageTests
         dialogs.Find("input[data-field=reserve]").Input("0");
         dialogs.Find("form").Submit();
 
-        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("13.5 GiB of the host's 16 GiB free for servers"));
-        PartsOf(page).ShouldBe(["Host and other services 2.5 GiB", "Reserve 0 MiB", "Free 13.5 GiB"]);
+        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("13.5 GiB of the host's 16 GiB left to plan for servers"));
+        PartsOf(page).ShouldBe(["Host and other services 2.5 GiB", "Reserve 0 MiB", "Left 13.5 GiB"]);
         dialogs.FindAll(".mud-dialog").ShouldBeEmpty();
     }
 

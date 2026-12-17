@@ -1,10 +1,11 @@
 @using System.Globalization
 @* The host's RAM and what it is planned for, as a bar and in words: what is kept back,
-   what each running or starting server is planned to use, and what is left. *@
+   what each running or starting server is planned to use, and what is left. It is a
+   plan, not a measurement, and says so. *@
 
 <MudPaper Outlined="true" Class="gd-card pa-5 mb-6" data-capacity>
     <div class="d-flex align-center justify-space-between gap-2">
-        <MudText Typo="Typo.h6" HtmlTag="h2">RAM</MudText>
+        <MudText Typo="Typo.h6" HtmlTag="h2">RAM plan</MudText>
         @if (IsOwner && Forecast is not null)
         {
             <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="OnEdit">Edit</MudButton>
@@ -37,8 +38,11 @@
             {
                 <li data-part="server"><span class="gd-capacity-swatch gd-capacity-server"></span>@server.Name <strong>@server.MemoryToPlanFor</strong></li>
             }
-            <li data-part="free"><span class="gd-capacity-swatch gd-capacity-free"></span>Free <strong>@Max(forecast.Free, MemorySize.Zero)</strong></li>
+            <li data-part="free"><span class="gd-capacity-swatch gd-capacity-free"></span>Left <strong>@Max(forecast.Free, MemorySize.Zero)</strong></li>
         </ul>
+        <MudText Typo="Typo.caption" Class="gd-muted d-block mt-2" data-plan-note>
+            What each server is planned to use, not what it uses: Docker does not hold a server to its plan.
+        </MudText>
     }
 </MudPaper>
 
@@ -60,8 +64,8 @@
 
     private static string Summary(CapacityForecast forecast) => forecast.Free switch
     {
-        var free when free > MemorySize.Zero => $"{free} of the host's {forecast.HostMemory} free for servers",
-        var free when free == MemorySize.Zero => $"None of the host's {forecast.HostMemory} free for servers",
+        var free when free > MemorySize.Zero => $"{free} of the host's {forecast.HostMemory} left to plan for servers",
+        var free when free == MemorySize.Zero => $"None of the host's {forecast.HostMemory} left to plan for servers",
         var free => $"{MemorySize.Zero - free} more planned than the host's {forecast.HostMemory}",
     };
 
