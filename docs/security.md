@@ -21,7 +21,7 @@ Tailscale does not decide who signs in: everyone who reaches the panel still nee
 
 Passwords, lockout, two-factor, sessions and forged requests are handled by ASP.NET Core Identity and the framework's antiforgery protection ([ADR 4](adr/0004-accounts-and-sign-in.md)). A disabled account or a reset password ends its sessions within a minute. Every account event, failed sign-ins included, goes in the activity log.
 
-The pages send a strict Content Security Policy with a nonce per request, HSTS, and headers that forbid framing. CI scans the release image with OWASP ZAP before every release.
+The pages send a strict Content Security Policy with a nonce per request, HSTS, and headers that forbid framing. CI scans the release image with OWASP ZAP before every release, signed out and signed in as the owner with two-factor, so every page is scanned. The scans only look and follow links; they do not attack.
 
 ## What the panel may ask of Docker
 
