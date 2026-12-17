@@ -78,6 +78,18 @@ public sealed class ServerLogsTests : IAsyncLifetime
         log.Error.ShouldBe(ContainerErrors.NotFound("terraria"));
     }
 
+    [Fact]
+    public async Task A_server_on_one_of_GameDecks_own_containers_has_no_logs()
+    {
+        var server = await AdoptAsync("gamedeck-updater-1", running: false);
+        _services.Containers.Remove("gamedeck-updater-1");
+        _services.Containers.Add(new SimulatedContainer("gamedeck-updater-1", "docker:cli") { State = ContainerState.Running, IsPartOfGameDeck = true });
+
+        var log = await WithAsync(logs => logs.FollowAsync(_owner, server.Id, Cancellation));
+
+        log.Error.ShouldBe(ContainerErrors.PartOfGameDeck("gamedeck-updater-1"));
+    }
+
     private async Task<ServerSummary> AdoptAsync(string containerName, bool running)
     {
         _services.Containers.Add(new SimulatedContainer(containerName, "itzg/minecraft-server")

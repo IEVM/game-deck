@@ -5,6 +5,16 @@ namespace GameDeck.Core.Servers;
 public static class ServerStates
 {
     /// <summary>
+    /// Whether the container is one of GameDeck's own, as far as the monitor knows. A
+    /// container it does not know yet is not: the runtime refuses GameDeck's own anyway.
+    /// </summary>
+    public static bool IsPartOfGameDeck(this ContainerMonitor monitor, string containerName)
+    {
+        ArgumentNullException.ThrowIfNull(monitor);
+        return monitor.Containers.TryGetValue(containerName, out var container) && container.IsPartOfGameDeck;
+    }
+
+    /// <summary>
     /// What the server is doing now, from its container's state. Reads only what the
     /// monitor already knows, so a page can ask on every change without asking Docker or
     /// the database.

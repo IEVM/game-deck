@@ -31,6 +31,10 @@ public static class ServerErrors
         "servers.container-taken",
         $"This container is already in the panel as {serverName}.");
 
+    public static Error PartOfGameDeck(string containerName) => new(
+        "servers.part-of-gamedeck",
+        $"{containerName} is one of GameDeck's own containers. The panel does not add, start, stop or read them.");
+
     public static Error NotAllowed(string serverName, ServerPermissions needed) => new(
         "servers.not-allowed",
         needed switch

@@ -1,5 +1,6 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Capacity;
+using GameDeck.Core.Containers;
 using Microsoft.AspNetCore.Identity;
 
 namespace GameDeck.Core.Servers;
@@ -9,11 +10,12 @@ namespace GameDeck.Core.Servers;
 /// <see cref="ServerOperations"/> runs it and tells how it went. Starting needs the Start
 /// permission on the server, stopping and restarting the Stop/Restart permission. Starting
 /// and restarting also need the RAM the server is planned for, as <see cref="ServerCapacity"/>
-/// forecasts it.
+/// forecasts it. A server whose container is one of GameDeck's own is never controlled.
 /// </summary>
 public sealed class ServerControl(
     UserManager<User> users,
     IServerStore servers,
+    ContainerMonitor containers,
     ServerAccess access,
     ServerCapacity capacity,
     ServerOperations operations)
@@ -55,6 +57,12 @@ public sealed class ServerControl(
         if (await servers.FindAsync(id, cancellationToken) is not { } server)
         {
             return ServerErrors.NotFound;
+        }
+
+        // Added before GameDeck marked its own, or named before the container existed.
+        if (containers.IsPartOfGameDeck(server.ContainerName))
+        {
+            return ServerErrors.PartOfGameDeck(server.ContainerName);
         }
 
         var needed = operation == ServerOperation.Start ? ServerPermissions.Start : ServerPermissions.StopRestart;

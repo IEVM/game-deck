@@ -1,17 +1,19 @@
 using System.Text.RegularExpressions;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Containers;
 using Microsoft.AspNetCore.Identity;
 
 namespace GameDeck.Core.Servers;
 
 /// <summary>
 /// Which containers the panel manages, and under which names. Everyone signed in sees the
-/// list; only the owner changes it.
+/// list; only the owner changes it. GameDeck's own containers cannot be added.
 /// </summary>
 public sealed partial class ServerManagement(
     UserManager<User> users,
     IServerStore servers,
+    ContainerMonitor containers,
     IActivityLog activity,
     TimeProvider time)
 {
@@ -52,6 +54,11 @@ public sealed partial class ServerManagement(
         if (!checkedContainerName.Succeeded)
         {
             return checkedContainerName.Error;
+        }
+
+        if (containers.IsPartOfGameDeck(checkedContainerName.Value))
+        {
+            return ServerErrors.PartOfGameDeck(checkedContainerName.Value);
         }
 
         // Unique indexes in the database back these checks; here they give a clear answer.

@@ -182,6 +182,24 @@ public sealed class ServerControlTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_server_on_one_of_GameDecks_own_containers_is_not_controlled()
+    {
+        // Adopted before its container existed, so nothing could tell it was GameDeck's.
+        var server = await AdoptAsync("gamedeck-docker-proxy-1", state: null);
+        var monitor = await _services.StartContainerMonitorAsync();
+        _services.Containers.Add(new SimulatedContainer("gamedeck-docker-proxy-1", "wollomatic/socket-proxy") { State = ContainerState.Running, IsPartOfGameDeck = true });
+        await Eventually.TrueAsync(() => monitor.Containers.ContainsKey("gamedeck-docker-proxy-1"));
+        var refused = ServerErrors.PartOfGameDeck("gamedeck-docker-proxy-1");
+
+        (await WithAsync(control => control.StopAsync(_owner, server.Id, Cancellation))).Error.ShouldBe(refused);
+        (await WithAsync(control => control.RestartAsync(_owner, server.Id, Cancellation))).Error.ShouldBe(refused);
+        (await WithAsync(control => control.StartBeyondCapacityAsync(_owner, server.Id, Cancellation))).Error.ShouldBe(refused);
+
+        _operations.Find(server.Id).ShouldBeNull();
+        (await StateOfAsync("gamedeck-docker-proxy-1")).ShouldBe(ContainerState.Running);
+    }
+
+    [Fact]
     public async Task A_server_no_longer_in_the_panel_is_not_found()
     {
         var started = await WithAsync(control => control.StartAsync(_owner, ServerId.New(), Cancellation));
