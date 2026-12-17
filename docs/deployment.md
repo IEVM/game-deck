@@ -66,7 +66,10 @@ These are the steps the script takes.
    GAMEDECK_DIR=$(pwd)
    GAMEDECK_IMAGE=ghcr.io/ievm/game-deck:$VERSION
    EOF
+   chmod 755 . && chmod 644 .env compose.yaml socket-proxy.env updater.sh
    ```
+
+   The updater reads these files as a root that may not read other users' private files, so everyone may read them, whatever your umask. None holds a secret.
 
    The panel listens on `127.0.0.1:5080`. If that port is taken, add `GAMEDECK_PORT=<another port>` and use that port below.
 
