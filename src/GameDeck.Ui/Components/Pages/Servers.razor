@@ -51,6 +51,7 @@ else
         {
             var state = Containers.StateOf(server);
             var operation = Operations.Find(server.Id);
+            var own = Containers.IsPartOfGameDeck(server.ContainerName);
             <MudItem xs="12" sm="6" lg="3">
                 <MudPaper Outlined="true" Class="gd-card pa-5" Style="height: 100%;" data-server="@server.ContainerName">
                     <MudText Typo="Typo.h6" HtmlTag="h2">@server.Name</MudText>
@@ -73,6 +74,12 @@ else
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="ColourOf(state)" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@Describe(state)</MudChip>
                         }
                     </div>
+                    @if (own)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3" data-own>
+                            One of GameDeck's own containers, which the panel does not start, stop or read.@(_isOwner ? " Remove it from the servers." : "")
+                        </MudText>
+                    }
                     @if (operation?.Failure is { } failure)
                     {
                         <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@failure.Message</MudAlert>
@@ -80,10 +87,10 @@ else
                     @{
                         // Only what this user may do, and what makes sense in the state the server is in.
                         var allowed = _permissions.GetValueOrDefault(server.Id);
-                        var idle = operation is not { IsRunning: true };
+                        var idle = operation is not { IsRunning: true } && !own;
                         var canStart = idle && state == ServerState.Stopped && allowed.HasFlag(ServerPermissions.Start);
                         var canStop = idle && state == ServerState.Running && allowed.HasFlag(ServerPermissions.StopRestart);
-                        var canReadLogs = state != ServerState.Missing && allowed.HasFlag(ServerPermissions.Logs);
+                        var canReadLogs = !own && state != ServerState.Missing && allowed.HasFlag(ServerPermissions.Logs);
 
                         // Unknown while Docker cannot be asked; starting then says why it cannot.
                         var counted = _forecast is not { } forecast || forecast.Counts(server.Id);
@@ -141,7 +148,7 @@ else
 {
     var others = OtherContainers(_servers);
     <MudText Typo="Typo.h6" HtmlTag="h2" Class="mt-10 mb-1">Other containers on this host</MudText>
-    <MudText Class="gd-muted mb-4">Add a container as a server to manage it here. Its container stays as it is.</MudText>
+    <MudText Class="gd-muted mb-4">Add a container as a server to manage it here. Its container stays as it is. GameDeck's own containers are not listed.</MudText>
     @if (others.Count == 0)
     {
         <MudText Class="gd-muted">Every container on this host is a server already.</MudText>
@@ -242,7 +249,7 @@ else
     {
         var adopted = servers.Select(server => server.ContainerName).ToHashSet(StringComparer.Ordinal);
         return [.. Containers.Containers.Values
-            .Where(container => !adopted.Contains(container.Name))
+            .Where(container => !container.IsPartOfGameDeck && !adopted.Contains(container.Name))
             .OrderBy(container => container.Name, StringComparer.Ordinal)];
     }
 
