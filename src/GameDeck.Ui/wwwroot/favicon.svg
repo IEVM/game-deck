@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The brand mark of the navigation (app.css, .gd-brand-mark) in the theme's primary colour. -->
+  <g fill="#51d7ac" transform="rotate(-11 16 16)">
+    <rect x="3" y="3" width="11.5" height="11.5" rx="2" />
+    <rect x="17.5" y="3" width="11.5" height="11.5" rx="2" opacity="0.43" />
+    <rect x="3" y="17.5" width="11.5" height="11.5" rx="2" opacity="0.43" />
+    <rect x="17.5" y="17.5" width="11.5" height="11.5" rx="2" />
+  </g>
+</svg>
