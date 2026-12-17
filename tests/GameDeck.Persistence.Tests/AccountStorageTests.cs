@@ -30,12 +30,14 @@ public sealed class AccountStorageTests
         await using var services = await TestServices.StartAsync();
         var directory = services.Provider.GetRequiredService<IAccountDirectory>();
         (await directory.OwnerExistsAsync(Cancellation)).ShouldBeFalse();
+        (await directory.FindOwnerAsync(Cancellation)).ShouldBeNull();
 
         var owner = await services.CreateOwnerAsync();
         await services.CreateFriendAsync(owner, "zoe");
         await services.CreateFriendAsync(owner, "Anna");
 
         (await directory.OwnerExistsAsync(Cancellation)).ShouldBeTrue();
+        (await directory.FindOwnerAsync(Cancellation)).ShouldBe(owner.UserId);
         var accounts = await directory.ListAsync(Cancellation);
         accounts.Select(account => account.UserName).ShouldBe([TestAccounts.OwnerName, "Anna", "zoe"]);
         accounts[0].Role.ShouldBe(AccountRole.Owner);

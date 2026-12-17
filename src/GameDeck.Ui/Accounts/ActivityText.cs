@@ -42,6 +42,7 @@ public static class ActivityText
             ActivityAction.UpdateRefused => $"Refused to install release {entry.SubjectName}",
             ActivityAction.UpdateFailed => $"Could not install release {entry.SubjectName}",
             ActivityAction.UpdateScheduleChanged => "Changed when the panel updates itself",
+            ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };
 

@@ -19,6 +19,10 @@ public static class AccountErrors
         "accounts.wrong-setup-code",
         "That setup code is not right. Copy it again from the panel's log.");
 
+    public static Error NoOwner { get; } = new(
+        "accounts.no-owner",
+        "The panel has no owner yet. Open it and enter the setup code from its log.");
+
     public static Error NotForOwner { get; } = new(
         "accounts.not-for-owner",
         "The owner account cannot be changed this way.");
