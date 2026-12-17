@@ -108,6 +108,19 @@ if [ ! -w "$dir" ]; then
 fi
 cd "$dir"
 
+# The folder and its files stay with whoever the folder belongs to, also when root writes
+# them, as the updater does, so its owner can still change .env without sudo. Everyone
+# may read them, whatever the umask: the updater reads them as a root without the right
+# to read anything, and none of them holds a secret.
+owner=$(stat -c %u:%g .)
+[ "$(stat -c %a .)" = 755 ] || chmod 755 . || fail "$dir must be readable by every user; run: sudo chmod 755 $dir"
+settle() { # <file>
+  chmod 644 "$1"
+  if [ "$(id -u)" -eq 0 ]; then
+    chown "$owner" "$1"
+  fi
+}
+
 # The release's files, written whole, so running this again repairs them. Each is written
 # beside and then moved into place: the updater may be running updater.sh meanwhile.
 cat >compose.yaml.new <<'GAMEDECK_COMPOSE_YAML'
@@ -120,14 +133,21 @@ cat >updater.sh.new <<'GAMEDECK_UPDATER_SH'
 @UPDATER_SH@
 GAMEDECK_UPDATER_SH
 for file in compose.yaml socket-proxy.env updater.sh; do
+  settle "$file.new"
   mv "$file.new" "$file"
 done
 
-# The settings this script makes; any other line in .env is kept.
+# The settings this script makes; any other line in .env is kept. It is written anew, so
+# one that root wrote before is its owner's again.
+[ ! -e .env ] || [ -r .env ] || fail "$dir/.env cannot be read; run: sudo chown $owner $dir/.env"
 set_setting() { # <name> <value>
-  touch .env
-  grep -v "^$1=" .env >.env.new || true
+  if [ -e .env ]; then
+    grep -v "^$1=" .env >.env.new || true
+  else
+    : >.env.new
+  fi
   printf '%s=%s\n' "$1" "$2" >>.env.new
+  settle .env.new
   mv .env.new .env
 }
 set_setting DOCKER_GID "$docker_gid"

@@ -2,8 +2,8 @@
 # Installs GameDeck with a built install.sh, as on a new host, and runs it twice more, as a
 # repair and next to another tailscale serve setup. Checks that the panel runs on the port
 # asked for, that tailscale serve is set up through sudo once and then left alone, that
-# the setup code is shown, and that a repair restores the files and keeps .env and the
-# data. Tailscale and sudo are stand-ins that record how they are called.
+# the setup code is shown, and that a repair restores the files, keeps .env and the data,
+# and gives back files that root wrote, as older self-updates did. Tailscale and sudo are stand-ins that record how they are called.
 #
 # usage: test-install.sh <install.sh>
 set -euo pipefail
@@ -82,13 +82,18 @@ grep -q "open https://deck.example.ts.net/account/setup and enter the setup code
 grep -q -x "GAMEDECK_PORT=$port" "$dir/.env" || fail ".env does not have the port."
 volume=$(docker volume inspect --format '{{.CreatedAt}}' "${COMPOSE_PROJECT_NAME}_data")
 
-# A repair: a lost file comes back; the port, .env's other lines and the data stay.
+# A repair: a lost file comes back; the port, .env's other lines and the data stay; files
+# that root wrote are the installer's again.
 rm "$dir/compose.yaml"
 echo "MY_SETTING=kept" >>"$dir/.env"
+docker run --rm --label gamedeck.test --volume "$dir:$dir" busybox:1.37 chown 0:0 "$dir/.env" "$dir/updater.sh"
 install
 healthy "$port"
 cmp --quiet "$dir/compose.yaml" deploy/compose.yaml || fail "The repair did not restore compose.yaml."
 grep -q -x "MY_SETTING=kept" "$dir/.env" || fail "The repair lost a line of .env."
+for file in .env updater.sh; do
+  [ "$(stat -c %u "$dir/$file")" = "$(id -u)" ] || fail "The repair did not give $file back to the installer."
+done
 [ "$(docker volume inspect --format '{{.CreatedAt}}' "${COMPOSE_PROJECT_NAME}_data")" = "$volume" ] \
   || fail "The repair replaced the data volume."
 grep -q "already serves GameDeck" "$work/output" || fail "The repair did not see that tailscale serve serves GameDeck."

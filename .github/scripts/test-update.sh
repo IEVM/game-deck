@@ -5,7 +5,9 @@
 # ends. Checks that the first is installed, that the second is rolled back to the release
 # and data from before, that the next two change nothing, and that an update interrupted
 # at any stage, as by a restart of the host, ends as well when the updater starts again.
-# Then goes back to the first backup, as the owner can on the host. Signatures are checked
+# Then goes back to the first backup, as the owner can on the host. Installed in a private
+# folder with a strict umask, the installation's files stay the installer's and readable
+# by everyone throughout, as the updater must read them. Signatures are checked
 # by a stand-in for cosign, which only signs what it is told to and only for GameDeck's
 # release workflow.
 #
@@ -105,8 +107,19 @@ COMPOSE_FILE=compose.yaml:test.yaml
 GAMEDECK_COSIGN_IMAGE=$cosign
 EOF
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-sh "$work/install-$first.sh" --yes --no-tailscale --dir "$dir" --port "$port" >/dev/null 2>&1 \
+chmod 700 "$dir"
+(umask 077 && sh "$work/install-$first.sh" --yes --no-tailscale --dir "$dir" --port "$port" >/dev/null 2>&1) \
   || fail "Installing $first failed."
+
+# The installation's folder and files are the installer's, and everyone may read them.
+kept() { # <after what>
+  local file
+  [ "$(stat -c %u:%a "$dir")" = "$(id -u):755" ] || fail "After $1, the folder is not the installer's and readable by everyone."
+  for file in .env compose.yaml socket-proxy.env updater.sh; do
+    [ "$(stat -c %u:%a "$dir/$file")" = "$(id -u):644" ] || fail "After $1, $file is not the installer's and readable by everyone."
+  done
+}
+kept "installing"
 
 # Runs a command in the updates volume as the user the panel runs as.
 panel_user=$(docker image inspect --format '{{.Config.User}}' "$base")
@@ -187,6 +200,7 @@ if as_panel touch /updates/status 2>/dev/null; then
 fi
 grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail ".env does not name $good."
 [ "$(backups)" -eq 1 ] || fail "The update did not back up the data first."
+kept "an update"
 
 # The rollback puts back the data as it was when the update began.
 data() { docker run --rm --label gamedeck.test --volume "${project}_data:/data" busybox:1.37 "$@"; }
@@ -196,6 +210,7 @@ expect rolled-back "$good"
 data test -f /data/written-before-the-update || fail "The rollback lost the data from before the update."
 data test ! -e /data/written-during-the-update || fail "The rollback kept data written during the update."
 grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail "The rollback did not restore .env."
+kept "a rollback"
 
 update "$unsigned"
 expect refused "$good"
@@ -303,6 +318,7 @@ updater grep -q -x "version=$good" /updates/status || fail "The status does not 
 grep -q -x "GAMEDECK_IMAGE=$repository:$first" "$dir/.env" || fail "Going back to $first did not restore .env."
 data test ! -e /data/written-before-the-update || fail "Going back to $first kept data written after its backup."
 [ "$(backups)" -eq 4 ] || fail "Going back did not back up the data as it was."
+kept "going back to a backup"
 
 # The updater is still waiting for requests, and no update container is left.
 [ "$(compose ps --format '{{.State}}' updater)" = running ] || fail "The updater stopped."

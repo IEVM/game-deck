@@ -251,9 +251,12 @@ go_back() { # <why>
     finish failed "$1, and the data in $backup could not be put back, so the panel stays stopped; see docs/deployment.md."
     exit 1
   fi
+  # As install.sh leaves them: the folder owner's, and readable by everyone.
+  owner=$(stat -c %u:%g "$dir")
   for file in $files; do
     if [ -f "$backup/$file" ]; then
-      cp "$backup/$file" "$dir/$file.restored" && mv "$dir/$file.restored" "$dir/$file"
+      cp "$backup/$file" "$dir/$file.restored" && chmod 644 "$dir/$file.restored" \
+        && chown "$owner" "$dir/$file.restored" && mv "$dir/$file.restored" "$dir/$file"
     fi
   done
   if compose up --detach --wait --wait-timeout 180 --remove-orphans >>"$updates/install.log" 2>&1; then
