@@ -17,19 +17,17 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddOptions<DockerOptions>()
             .BindConfiguration(DockerOptions.Section)
-            .Validate(options => options.Endpoint is null || options.Endpoint.IsAbsoluteUri, "Docker:Endpoint must be a full address, such as unix:///var/run/docker.sock.")
+            .Validate(
+                options => options.Endpoint is null || (options.Endpoint.IsAbsoluteUri && options.Endpoint.Scheme is "unix" or "tcp"),
+                "Docker:Endpoint must be a full address at unix:// or tcp://, such as unix:///var/run/docker.sock.")
             .ValidateOnStart();
 
         services.AddSingleton<IDockerClient>(provider =>
-        {
-            var options = provider.GetRequiredService<IOptions<DockerOptions>>().Value;
-
             // No timeout of its own: stopping a game can take minutes while it saves, and
             // Docker already bounds a stop by the container's stop timeout. Callers cancel
             // other requests with their tokens.
-            var builder = new DockerClientBuilder().WithTimeout(Timeout.InfiniteTimeSpan);
-            return (options.Endpoint is { } endpoint ? builder.WithEndpoint(endpoint) : builder).Build();
-        });
+            new DockerClientBuilder().WithEndpoint(Endpoint(provider)).WithTimeout(Timeout.InfiniteTimeSpan).Build());
+        services.AddSingleton(provider => new DockerLogs(DockerLogs.CreateClient(Endpoint(provider))));
         services.AddSingleton<IContainerRuntime, DockerContainerRuntime>();
 
         services.AddOptions<UpdaterOptions>()
@@ -49,4 +47,7 @@ public static class InfrastructureServiceCollectionExtensions
 
         return services;
     }
+
+    private static Uri Endpoint(IServiceProvider provider) =>
+        provider.GetRequiredService<IOptions<DockerOptions>>().Value.Endpoint ?? DockerOptions.LocalSocket;
 }

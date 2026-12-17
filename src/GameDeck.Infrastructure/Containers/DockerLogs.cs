@@ -1,0 +1,87 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using Docker.DotNet;
+
+namespace GameDeck.Infrastructure.Containers;
+
+/// <summary>
+/// Reads a container's log with a request of its own. Docker.DotNet first inspects the
+/// container, to learn whether it writes to a terminal, and inspecting shows the container's
+/// environment variables, which the socket proxy keeps from the panel. Docker tells the same
+/// in the type of the log's response.
+/// </summary>
+internal sealed class DockerLogs(HttpClient http)
+{
+    // A container with a terminal writes one stream as it is; Docker frames stdout and
+    // stderr of the others. Docker 23 and later say which; older ones frame both alike.
+    private const string Raw = "application/vnd.docker.raw-stream";
+
+    /// <summary>
+    /// The container's last <paramref name="tail"/> lines, then each new one, until it
+    /// stops; or null if there is no container with this ID.
+    /// </summary>
+    public async Task<MultiplexedStream?> FollowAsync(string id, int tail, CancellationToken cancellationToken)
+    {
+        var path = string.Create(
+            CultureInfo.InvariantCulture,
+            $"containers/{Uri.EscapeDataString(id)}/logs?stdout=1&stderr=1&follow=1&tail={tail}");
+        var response = await http.GetAsync(new Uri(path, UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            response.Dispose();
+            return null;
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var status = response.StatusCode;
+            var message = await response.Content.ReadAsStringAsync(cancellationToken);
+            response.Dispose();
+            throw new HttpRequestException($"Docker answered {(int)status} to reading a container's log: {message.Trim()}", null, status);
+        }
+
+        // Closing the stream closes the response.
+        var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        return new MultiplexedStream(stream, multiplexed: response.Content.Headers.ContentType?.MediaType != Raw);
+    }
+
+    /// <summary>A client for Docker's API at <c>unix://</c> or <c>tcp://</c>, which waits as long as a log goes on.</summary>
+    public static HttpClient CreateClient(Uri endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+
+#pragma warning disable CA2000 // The client owns its handler.
+        return endpoint.Scheme switch
+        {
+            "unix" => new HttpClient(new SocketsHttpHandler { ConnectCallback = (_, cancellationToken) => ConnectAsync(endpoint.AbsolutePath, cancellationToken) })
+            {
+                // Any host will do: the socket is the address.
+                BaseAddress = new Uri("http://docker/"),
+                Timeout = Timeout.InfiniteTimeSpan,
+            },
+            "tcp" => new HttpClient
+            {
+                BaseAddress = new UriBuilder(Uri.UriSchemeHttp, endpoint.Host, endpoint.Port).Uri,
+                Timeout = Timeout.InfiniteTimeSpan,
+            },
+            _ => throw new NotSupportedException($"The panel reaches Docker at unix:// or tcp:// only, not at {endpoint}."),
+        };
+#pragma warning restore CA2000
+    }
+
+    private static async ValueTask<Stream> ConnectAsync(string path, CancellationToken cancellationToken)
+    {
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), cancellationToken);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+}

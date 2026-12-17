@@ -9,8 +9,12 @@ using GameDeck.Core.Containers;
 
 namespace GameDeck.Infrastructure.Containers;
 
-/// <summary>The containers of the Docker daemon the panel runs next to.</summary>
-internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider time) : IContainerRuntime
+/// <summary>
+/// The containers of the Docker daemon the panel runs next to. It finds them only through
+/// Docker's list of containers, never by inspecting one, which would show its settings,
+/// environment variables included: the socket proxy does not let the panel inspect.
+/// </summary>
+internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs logs, TimeProvider time) : IContainerRuntime
 {
     private const string ComposeProjectLabel = "com.docker.compose.project";
     private const string ComposeConfigFilesLabel = "com.docker.compose.project.config_files";
@@ -25,17 +29,7 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
             new ContainersListParameters { All = true },
             cancellationToken);
 
-        return
-        [
-            .. containers
-                .Select(container => new ContainerInfo(
-                    Bare(container.Names?.FirstOrDefault() ?? container.ID),
-                    container.Image,
-                    ParseState(container.State),
-                    Label(container.Labels, ComposeProjectLabel),
-                    Label(container.Labels, ComposeConfigFilesLabel)))
-                .OrderBy(container => container.Name, StringComparer.Ordinal),
-        ];
+        return [.. containers.Select(Info).OrderBy(container => container.Name, StringComparer.Ordinal)];
     }
 
     public Task<Result> StartAsync(string name, CancellationToken cancellationToken = default) =>
@@ -55,23 +49,11 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
     {
         ArgumentOutOfRangeException.ThrowIfNegative(tail);
 
-        if (await FindAsync(name, cancellationToken) is not { } id)
-        {
-            return ContainerErrors.NotFound(name);
-        }
-
-        var output = await docker.Containers.GetContainerLogsAsync(
-            id,
-            new ContainerLogsParameters
-            {
-                ShowStdout = true,
-                ShowStderr = true,
-                Follow = true,
-                Tail = tail.ToString(CultureInfo.InvariantCulture),
-            },
-            cancellationToken);
-
-        return Result.Success(ReadLinesAsync(output, cancellationToken));
+        // Removed in the meantime, the container has no log either.
+        return await FindAsync(name, cancellationToken) is { } container
+            && await logs.FollowAsync(container.ID, tail, cancellationToken) is { } output
+            ? Result.Success(ReadLinesAsync(output, cancellationToken))
+            : ContainerErrors.NotFound(name);
     }
 
     public async Task<MemorySize> GetHostMemoryAsync(CancellationToken cancellationToken = default) =>
@@ -139,7 +121,7 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
                     changes.TryWrite(new ContainerChange(Bare(oldName), null));
                 }
 
-                var container = message.Action == "destroy" ? null : await InspectAsync(id, cancellationToken);
+                var container = message.Action == "destroy" ? null : await FindByIdAsync(id, cancellationToken);
                 changes.TryWrite(new ContainerChange(Bare(name), container));
             }
 
@@ -152,36 +134,35 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
         }
     }
 
-    /// <summary>The container as it is now, or null if it is gone already.</summary>
-    private async Task<ContainerInfo?> InspectAsync(string id, CancellationToken cancellationToken)
+    /// <summary>The container with this ID as it is now, or null if it is gone already.</summary>
+    private async Task<ContainerInfo?> FindByIdAsync(string id, CancellationToken cancellationToken)
     {
-        try
-        {
-            var container = await docker.Containers.InspectContainerAsync(id, cancellationToken);
-            return new ContainerInfo(
-                Bare(container.Name),
-                container.Config?.Image ?? string.Empty,
-                ParseState(container.State?.Status),
-                Label(container.Config?.Labels, ComposeProjectLabel),
-                Label(container.Config?.Labels, ComposeConfigFilesLabel));
-        }
-        catch (DockerContainerNotFoundException)
-        {
-            return null;
-        }
+        // Docker matches the start of an ID; the whole one names exactly one container.
+        var containers = await docker.Containers.ListContainersAsync(
+            new ContainersListParameters
+            {
+                All = true,
+                Filters = new Dictionary<string, IDictionary<string, bool>>
+                {
+                    ["id"] = new Dictionary<string, bool> { [id] = true },
+                },
+            },
+            cancellationToken);
+
+        return containers.FirstOrDefault(container => container.ID == id) is { } found ? Info(found) : null;
     }
 
     /// <summary>Runs an operation on the container with exactly this name.</summary>
     private async Task<Result> WithContainerAsync(string name, Func<string, Task> operation, CancellationToken cancellationToken)
     {
-        if (await FindAsync(name, cancellationToken) is not { } id)
+        if (await FindAsync(name, cancellationToken) is not { } container)
         {
             return ContainerErrors.NotFound(name);
         }
 
         try
         {
-            await operation(id);
+            await operation(container.ID);
             return Result.Success();
         }
         catch (DockerContainerNotFoundException)
@@ -191,24 +172,23 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, TimeProvider 
         }
     }
 
-    /// <summary>The ID of the container with exactly this name, or null if there is none.</summary>
-    private async Task<string?> FindAsync(string name, CancellationToken cancellationToken)
+    /// <summary>The container with exactly this name, or null if there is none.</summary>
+    private async Task<ContainerListResponse?> FindAsync(string name, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
-        try
-        {
-            // Docker also takes an ID, or just the start of one, where a name goes. Without
-            // this check, a missing server's container name could start another container
-            // whose ID happens to begin with it.
-            var container = await docker.Containers.InspectContainerAsync(name, cancellationToken);
-            return container.Name == "/" + name ? container.ID : null;
-        }
-        catch (DockerContainerNotFoundException)
-        {
-            return null;
-        }
+        // By the whole name, from all of them: Docker's name filter is a pattern that also
+        // matches part of a name, and an ID, or the start of one, is no name at all.
+        var containers = await docker.Containers.ListContainersAsync(new ContainersListParameters { All = true }, cancellationToken);
+        return containers.FirstOrDefault(container => container.Names?.Contains("/" + name, StringComparer.Ordinal) == true);
     }
+
+    private static ContainerInfo Info(ContainerListResponse container) => new(
+        Bare(container.Names?.FirstOrDefault() ?? container.ID),
+        container.Image,
+        ParseState(container.State),
+        Label(container.Labels, ComposeProjectLabel),
+        Label(container.Labels, ComposeConfigFilesLabel));
 
     /// <summary>
     /// Splits Docker's log stream into lines. Stdout and stderr arrive in chunks that can
