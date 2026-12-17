@@ -1,9 +1,12 @@
 using System.Net;
 using System.Text.Json;
 using GameDeck.Core.Accounts;
+using GameDeck.Core.Servers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyModel;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace GameDeck.Web.Tests;
 
@@ -94,6 +97,14 @@ public sealed class WebHostTests : IAsyncLifetime
         await using var restarted = await _panel.RestartAsync();
 
         restarted.Logs.GetSnapshot().ShouldNotContain(record => record.Message.Contains("setup code", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Stopping_lets_running_server_operations_finish()
+    {
+        using var client = _panel.CreateClient();
+
+        _panel.Services.GetRequiredService<IOptions<HostOptions>>().Value.ShutdownTimeout.ShouldBe(ServerOperations.DrainTime);
     }
 
     [Fact]

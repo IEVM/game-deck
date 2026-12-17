@@ -1,4 +1,5 @@
 using GameDeck.Core;
+using GameDeck.Core.Servers;
 using GameDeck.Infrastructure;
 using GameDeck.Persistence;
 using GameDeck.Ui;
@@ -33,6 +34,10 @@ builder.Services
     .AddUi();
 
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
+
+// Stopping, for an update or a restart, the panel lets running server operations finish
+// first, for this long at most. compose.yaml gives it longer before Docker kills it.
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ServerOperations.DrainTime);
 
 var app = builder.Build();
 await app.Services.MigrateDatabaseAsync();
