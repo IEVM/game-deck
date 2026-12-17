@@ -135,8 +135,9 @@ public sealed class ServerControlTests : IAsyncLifetime
         await WithAsync(control => control.StopAsync(_owner, server.Id, Cancellation));
         Volatile.Read(ref told).ShouldBe(1);
 
+        // Pages hear once the operation has ended, just after it no longer shows.
         await SavedAndFinishedAsync(server);
-        Volatile.Read(ref told).ShouldBe(2);
+        await Eventually.TrueAsync(() => Volatile.Read(ref told) == 2);
     }
 
     [Fact]
