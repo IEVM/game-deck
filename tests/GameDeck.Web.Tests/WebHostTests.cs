@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using GameDeck.Core.Accounts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyModel;
@@ -25,6 +26,36 @@ public sealed class WebHostTests : IAsyncLifetime
         page.Status.ShouldBe(HttpStatusCode.OK);
         page.Document.Title.ShouldBe("Sign in · GameDeck");
         page.Document.QuerySelector(".environment-banner").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_page_that_sends_the_visitor_elsewhere_sends_nothing_else()
+    {
+        using var client = _panel.CreateClientWithoutRedirects();
+
+        // A fresh panel has no owner to sign in yet.
+        using var response = await client.GetAsync(new Uri("/account/sign-in", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        response.Headers.Location!.AbsolutePath.ShouldBe("/account/setup");
+        // Only Blazor's markers come along, such as its encrypted component state, not the page.
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        body.ShouldNotContain("<html", Case.Insensitive);
+        body.ShouldNotContain("Sign in");
+    }
+
+    [Fact]
+    public void The_host_stops_rendering_a_page_that_sends_the_visitor_elsewhere()
+    {
+        // Unless this switch is on, NavigateTo ends server rendering; with it, the page
+        // renders on and goes out with the redirect. It is in the host's runtime config, and
+        // tests run under their own, so this reads the one the host runs with.
+        var path = Path.ChangeExtension(typeof(Program).Assembly.Location, ".runtimeconfig.json");
+        using var config = JsonDocument.Parse(File.ReadAllText(path));
+
+        config.RootElement.GetProperty("runtimeOptions").GetProperty("configProperties").EnumerateObject()
+            .Select(property => property.Name)
+            .ShouldNotContain("Microsoft.AspNetCore.Components.Endpoints.NavigationManager.DisableThrowNavigationException");
     }
 
     [Fact]

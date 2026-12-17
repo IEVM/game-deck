@@ -1,9 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <PropertyGroup>
-    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\GameDeck.Core\GameDeck.Core.csproj" />
     <ProjectReference Include="..\GameDeck.Persistence\GameDeck.Persistence.csproj" />
