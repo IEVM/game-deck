@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs deploy/compose.yaml as a host runs it, with the panel's image given, and checks
 # that the panel comes up healthy and reaches Docker through the proxy, that its redirects
-# stay on HTTPS behind tailscale serve, that its pages get their scripts, and that nothing
-# but the panel may use the proxy.
+# stay on HTTPS behind tailscale serve, that its pages get their scripts, that each container
+# is labelled as part of GameDeck, and that nothing but the panel may use the proxy.
 #
 # usage: test-compose.sh <image>
 set -euo pipefail
@@ -52,6 +52,12 @@ export DOCKER_GID
 
 "${compose[@]}" up --detach --quiet-pull --wait --wait-timeout 120 \
   || fail "The panel and the proxy did not both become healthy."
+
+# Each container says which part of GameDeck it is, so the panel leaves it alone.
+for service in panel docker-proxy updater; do
+  role=$(docker container inspect --format '{{index .Config.Labels "gamedeck.role"}}' "$("${compose[@]}" ps --quiet "$service")")
+  [ "$role" = "$service" ] || fail "The $service container is labelled as GameDeck's '$role'."
+done
 
 port=$("${compose[@]}" port panel 8080 | sed 's/.*://')
 health=$(curl --fail --silent --show-error "http://127.0.0.1:$port/health")

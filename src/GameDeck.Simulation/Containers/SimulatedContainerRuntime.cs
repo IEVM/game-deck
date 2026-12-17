@@ -54,7 +54,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
             }
 
             var entry = new Entry(
-                new ContainerInfo(container.Name, container.Image, container.State, container.ComposeProject, container.ComposeConfigFiles),
+                new ContainerInfo(container.Name, container.Image, container.State, container.ComposeProject, container.ComposeConfigFiles, container.IsPartOfGameDeck),
                 container.StopDuration);
             _containers.Add(container.Name, entry);
             Report(container.Name, entry.Info);
@@ -148,6 +148,11 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
                 return Task.FromResult<Result>(ContainerErrors.NotFound(name));
             }
 
+            if (entry.Info.IsPartOfGameDeck)
+            {
+                return Task.FromResult<Result>(ContainerErrors.PartOfGameDeck(name));
+            }
+
             if (entry.Info.State != ContainerState.Running)
             {
                 SetState(entry, ContainerState.Running);
@@ -167,6 +172,11 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
             if (!_containers.TryGetValue(name, out var entry))
             {
                 return ContainerErrors.NotFound(name);
+            }
+
+            if (entry.Info.IsPartOfGameDeck)
+            {
+                return ContainerErrors.PartOfGameDeck(name);
             }
 
             if (entry.Info.State != ContainerState.Running)
@@ -212,6 +222,11 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
             if (!_containers.TryGetValue(name, out var entry))
             {
                 return Task.FromResult<Result<IAsyncEnumerable<string>>>(ContainerErrors.NotFound(name));
+            }
+
+            if (entry.Info.IsPartOfGameDeck)
+            {
+                return Task.FromResult<Result<IAsyncEnumerable<string>>>(ContainerErrors.PartOfGameDeck(name));
             }
 
             foreach (var line in entry.Log.TakeLast(tail))

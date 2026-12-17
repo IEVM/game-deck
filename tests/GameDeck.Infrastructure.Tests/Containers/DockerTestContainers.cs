@@ -47,12 +47,14 @@ internal sealed class DockerTestContainers : IAsyncDisposable
     /// <param name="composeProject">The Compose project to label it with, if any.</param>
     /// <param name="stopDuration">How long it takes to exit once asked to stop, like a game saving.</param>
     /// <param name="terminal">Whether it gets a terminal, as Compose's <c>tty: true</c> gives, which many game images ask for.</param>
+    /// <param name="partOfGameDeck">Whether it is labelled as one of GameDeck's own containers, as deploy/compose.yaml labels them.</param>
     /// <param name="cancellationToken">Cancels the creation.</param>
     public async Task<(string Name, string Id)> CreateAsync(
         bool running,
         string? composeProject = null,
         TimeSpan stopDuration = default,
         bool terminal = false,
+        bool partOfGameDeck = false,
         CancellationToken cancellationToken = default)
     {
         await PullImageOnceAsync(cancellationToken);
@@ -62,6 +64,11 @@ internal sealed class DockerTestContainers : IAsyncDisposable
         if (composeProject is not null)
         {
             labels["com.docker.compose.project"] = composeProject;
+        }
+
+        if (partOfGameDeck)
+        {
+            labels["gamedeck.role"] = "test";
         }
 
         var saving = (int)Math.Ceiling(stopDuration.TotalSeconds);

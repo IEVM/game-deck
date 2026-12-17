@@ -13,7 +13,7 @@ public sealed class SimulatedContainerRuntimeContractTests : ContainerRuntimeCon
 
     protected override string Image => "gamedeck/simulated-game:1";
 
-    protected override Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default)
+    protected override Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default, bool partOfGameDeck = false)
     {
         var name = $"gamedeck-test-{Guid.NewGuid():N}";
         _runtime.Add(new SimulatedContainer(name, Image)
@@ -21,6 +21,7 @@ public sealed class SimulatedContainerRuntimeContractTests : ContainerRuntimeCon
             State = running ? ContainerState.Running : ContainerState.Exited,
             ComposeProject = composeProject,
             StopDuration = stopDuration,
+            IsPartOfGameDeck = partOfGameDeck,
         });
         return Task.FromResult(name);
     }

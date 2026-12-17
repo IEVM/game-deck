@@ -13,8 +13,8 @@ public abstract class DockerContainerRuntimeContract(Uri? endpoint) : ContainerR
 
     protected override string Image => DockerTestContainers.Image;
 
-    protected override async Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default) =>
-        (await _containers.CreateAsync(running, composeProject, stopDuration, cancellationToken: Cancellation)).Name;
+    protected override async Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default, bool partOfGameDeck = false) =>
+        (await _containers.CreateAsync(running, composeProject, stopDuration, partOfGameDeck: partOfGameDeck, cancellationToken: Cancellation)).Name;
 
     protected override Task WriteLogAsync(string name, string line) => _containers.WriteLogAsync(name, line, cancellationToken: Cancellation);
 
