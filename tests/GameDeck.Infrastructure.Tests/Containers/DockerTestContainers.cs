@@ -48,6 +48,7 @@ internal sealed class DockerTestContainers : IAsyncDisposable
     /// <param name="stopDuration">How long it takes to exit once asked to stop, like a game saving.</param>
     /// <param name="terminal">Whether it gets a terminal, as Compose's <c>tty: true</c> gives, which many game images ask for.</param>
     /// <param name="partOfGameDeck">Whether it is labelled as one of GameDeck's own containers, as deploy/compose.yaml labels them.</param>
+    /// <param name="cpuLimit">The cores it may use at most, as Compose's <c>cpus:</c> sets; null for no limit.</param>
     /// <param name="cancellationToken">Cancels the creation.</param>
     public async Task<(string Name, string Id)> CreateAsync(
         bool running,
@@ -55,6 +56,7 @@ internal sealed class DockerTestContainers : IAsyncDisposable
         TimeSpan stopDuration = default,
         bool terminal = false,
         bool partOfGameDeck = false,
+        double? cpuLimit = null,
         CancellationToken cancellationToken = default)
     {
         await PullImageOnceAsync(cancellationToken);
@@ -85,7 +87,11 @@ internal sealed class DockerTestContainers : IAsyncDisposable
                 Tty = terminal,
 
                 // An init process passes the stop signal on, so a plain sleep stops at once.
-                HostConfig = new HostConfig { Init = true },
+                HostConfig = new HostConfig
+                {
+                    Init = true,
+                    NanoCPUs = cpuLimit is { } cores ? (long)(cores * 1_000_000_000) : 0,
+                },
             },
             cancellationToken);
         _createdIds.Add(created.ID);
@@ -107,12 +113,25 @@ internal sealed class DockerTestContainers : IAsyncDisposable
     public async Task WriteLogAsync(string name, string line, bool lineBreak = true, CancellationToken cancellationToken = default)
     {
         // Written to the output of the container's first process, which is what Docker logs.
+        await RunAsync(name, ["sh", "-c", (lineBreak ? "echo \"$0\"" : "printf %s \"$0\"") + " > /proc/1/fd/1", line], cancellationToken);
+    }
+
+    /// <summary>Keeps one core busy in a running container for a while, as a game under load would.</summary>
+    /// <param name="name">The container.</param>
+    /// <param name="duration">For how long, in whole seconds.</param>
+    /// <param name="cancellationToken">Cancels the waiting.</param>
+    public Task KeepBusyAsync(string name, TimeSpan duration, CancellationToken cancellationToken = default) =>
+        RunAsync(name, ["timeout", $"{(int)duration.TotalSeconds}", "sh", "-c", "while :; do :; done"], cancellationToken);
+
+    /// <summary>Runs a command in a running container and waits until it ends.</summary>
+    private async Task RunAsync(string name, IList<string> command, CancellationToken cancellationToken)
+    {
         var exec = await Docker.Exec.CreateContainerExecAsync(
             name,
-            new ContainerExecCreateParameters { Cmd = ["sh", "-c", (lineBreak ? "echo \"$0\"" : "printf %s \"$0\"") + " > /proc/1/fd/1", line], AttachStdout = true },
+            new ContainerExecCreateParameters { Cmd = command, AttachStdout = true },
             cancellationToken);
 
-        // Reading the exec's own output to its end waits until the line is written.
+        // Reading the exec's own output to its end waits until the command ends.
         using var output = await Docker.Exec.StartContainerExecAsync(exec.ID, new ContainerExecStartParameters(), cancellationToken);
         await output.ReadOutputToEndAsync(cancellationToken);
     }
