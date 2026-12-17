@@ -21,6 +21,7 @@ Every green `main` is a release ([ADR 6](0006-releases-and-running-on-the-host.m
 ## Consequences
 
 - Whoever can write to `requests/` in the `updates` volume, the panel included, can ask for an update, but only to a newer release this repository built from `main`. The worst a request can do is install a newer release before the owner chose to.
+- The check runs with the real cosign twice in CI, with `updater.sh verify` in the updater's image and restricted as the update container is: on every change, against the newest release, so a change to the updater or a new cosign image that no longer accepts GameDeck's releases fails before it ships; and in the release job, against the new image, before it is tagged `latest` and released. The updater's own test decides with a stand-in for cosign.
 - The identity is fixed in `updater.sh`: a fork, a renamed repository or a changed workflow file needs a new updater, installed by running the new release's `install.sh` by hand.
 - The panel is down while it is backed up and while the new release starts, usually under a minute. Rolling back throws away only what the failed release changed. Going back to a backup by hand throws away what changed since it was made, but first backs up the data as it is.
 - Backups take space in the `updates` volume, three copies of the panel's data, which is small (accounts, settings and the activity log), and going back needs the same again beside the data. They are not the game servers' backups.
