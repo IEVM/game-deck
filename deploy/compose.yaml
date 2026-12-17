@@ -14,6 +14,10 @@ services:
   panel:
     image: ${GAMEDECK_IMAGE:-ghcr.io/ievm/game-deck:latest}
     restart: unless-stopped
+    # Marks GameDeck's own containers, which the panel never adds as servers, starts,
+    # stops or reads. The updater's update containers take its labels.
+    labels:
+      gamedeck.role: panel
     depends_on:
       docker-proxy:
         condition: service_healthy
@@ -49,6 +53,8 @@ services:
   docker-proxy:
     image: ghcr.io/wollomatic/socket-proxy:1.14.0@sha256:b9e5b7e320287ea329229c9cbe9c2f78492befe408c4510c6c76cd897696fa88
     restart: unless-stopped
+    labels:
+      gamedeck.role: docker-proxy
     user: "65534:${DOCKER_GID:?Set DOCKER_GID in .env, see the top of this file}"
     env_file: socket-proxy.env
     environment:
@@ -82,6 +88,8 @@ services:
   updater:
     image: docker:29-cli@sha256:58be15472bcf1c174d3aac1364b098f164c27a27649ab8768cacc0193acae3af
     restart: unless-stopped
+    labels:
+      gamedeck.role: updater
     entrypoint: ["sh", "${GAMEDECK_DIR:?Set GAMEDECK_DIR in .env, see the top of this file}/updater.sh", "watch"]
     environment:
       GAMEDECK_DIR: ${GAMEDECK_DIR}

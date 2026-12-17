@@ -19,6 +19,9 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
     private const string ComposeProjectLabel = "com.docker.compose.project";
     private const string ComposeConfigFilesLabel = "com.docker.compose.project.config_files";
 
+    // On GameDeck's own containers, in deploy/compose.yaml, saying which part each is.
+    private const string GameDeckRoleLabel = "gamedeck.role";
+
     // Only events that can change what ContainerInfo shows. Health checks alone cause an
     // exec event every few seconds per container, which the panel does not need.
     private static readonly string[] _stateEvents = ["create", "start", "die", "pause", "unpause", "destroy", "rename"];
@@ -49,9 +52,18 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
     {
         ArgumentOutOfRangeException.ThrowIfNegative(tail);
 
+        if (await FindAsync(name, cancellationToken) is not { } container)
+        {
+            return ContainerErrors.NotFound(name);
+        }
+
+        if (IsPartOfGameDeck(container))
+        {
+            return ContainerErrors.PartOfGameDeck(name);
+        }
+
         // Removed in the meantime, the container has no log either.
-        return await FindAsync(name, cancellationToken) is { } container
-            && await logs.FollowAsync(container.ID, tail, cancellationToken) is { } output
+        return await logs.FollowAsync(container.ID, tail, cancellationToken) is { } output
             ? Result.Success(ReadLinesAsync(output, cancellationToken))
             : ContainerErrors.NotFound(name);
     }
@@ -160,6 +172,11 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
             return ContainerErrors.NotFound(name);
         }
 
+        if (IsPartOfGameDeck(container))
+        {
+            return ContainerErrors.PartOfGameDeck(name);
+        }
+
         try
         {
             await operation(container.ID);
@@ -188,7 +205,11 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
         container.Image,
         ParseState(container.State),
         Label(container.Labels, ComposeProjectLabel),
-        Label(container.Labels, ComposeConfigFilesLabel));
+        Label(container.Labels, ComposeConfigFilesLabel),
+        IsPartOfGameDeck(container));
+
+    private static bool IsPartOfGameDeck(ContainerListResponse container) =>
+        container.Labels?.ContainsKey(GameDeckRoleLabel) == true;
 
     /// <summary>
     /// Splits Docker's log stream into lines. Stdout and stderr arrive in chunks that can

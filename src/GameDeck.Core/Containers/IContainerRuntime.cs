@@ -4,7 +4,9 @@ namespace GameDeck.Core.Containers;
 /// The containers on the host, shaped by what the panel needs rather than by Docker's API.
 /// Containers are named by Docker's container name. Docker stands behind this in
 /// production and a simulation in the playground and in tests; both pass the same
-/// contract tests.
+/// contract tests. Neither starts, stops, restarts or reads the log of one of GameDeck's
+/// own containers (<see cref="ContainerInfo.IsPartOfGameDeck"/>): each answers
+/// <see cref="ContainerErrors.PartOfGameDeck"/> instead.
 /// </summary>
 public interface IContainerRuntime
 {

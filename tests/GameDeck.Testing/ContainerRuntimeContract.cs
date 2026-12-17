@@ -29,7 +29,8 @@ public abstract class ContainerRuntimeContract
     /// <param name="running">Whether it is running.</param>
     /// <param name="composeProject">The Compose project to label it with, if any.</param>
     /// <param name="stopDuration">How long it takes to stop, like a game saving its world.</param>
-    protected abstract Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default);
+    /// <param name="partOfGameDeck">Whether it is marked as one of GameDeck's own containers.</param>
+    protected abstract Task<string> CreateContainerAsync(bool running, string? composeProject = null, TimeSpan stopDuration = default, bool partOfGameDeck = false);
 
     /// <summary>Removes a container, as <c>docker rm --force</c> would.</summary>
     protected abstract Task RemoveContainerAsync(string name);
@@ -42,11 +43,28 @@ public abstract class ContainerRuntimeContract
     {
         var running = await CreateContainerAsync(running: true, composeProject: "gamedeck-test");
         var exited = await CreateContainerAsync(running: false);
+        var own = await CreateContainerAsync(running: true, partOfGameDeck: true);
 
         var containers = await Runtime.ListAsync(Cancellation);
 
         containers.ShouldContain(new ContainerInfo(running, Image, ContainerState.Running, "gamedeck-test"));
         containers.ShouldContain(new ContainerInfo(exited, Image, ContainerState.Exited));
+        containers.ShouldContain(new ContainerInfo(own, Image, ContainerState.Running, IsPartOfGameDeck: true));
+    }
+
+    [Fact]
+    public async Task Never_starts_stops_restarts_or_reads_GameDecks_own_containers()
+    {
+        var running = await CreateContainerAsync(running: true, partOfGameDeck: true);
+        var exited = await CreateContainerAsync(running: false, partOfGameDeck: true);
+
+        (await Runtime.StopAsync(running, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
+        (await Runtime.RestartAsync(running, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
+        (await Runtime.FollowLogsAsync(running, tail: 10, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
+        (await Runtime.StartAsync(exited, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(exited));
+
+        (await StateOfAsync(running)).ShouldBe(ContainerState.Running);
+        (await StateOfAsync(exited)).ShouldBe(ContainerState.Exited);
     }
 
     [Fact]
