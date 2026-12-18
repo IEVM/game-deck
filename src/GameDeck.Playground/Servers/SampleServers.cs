@@ -15,7 +15,8 @@ namespace GameDeck.Playground.Servers;
 /// whose container is gone, and a container that is not a server. The sample friend may do
 /// a little more with some servers than with others. The host has 32 GiB, and with
 /// Minecraft and Enshrouded running, Palworld does not fit; Valheim would, but shares the
-/// exclusive group Survival with Enshrouded.
+/// exclusive group Survival with Enshrouded. Each game uses about what it would on a real
+/// host, and Enshrouded is held to 2 cores, which it wants more of.
 /// </summary>
 internal static class SampleServers
 {
@@ -27,21 +28,41 @@ internal static class SampleServers
             State = ContainerState.Running,
             ComposeProject = "minecraft",
             ComposeConfigFiles = "/srv/minecraft/compose.yaml",
+            Memory = MemorySize.FromGibibytes(4.5m),
+            Cpu = 1.2,
         });
-        containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));
-        containers.Add(new SimulatedContainer("palworld", "thijsvanloef/palworld-server-docker"));
+        containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server")
+        {
+            Memory = MemorySize.FromGibibytes(3),
+            Cpu = 1,
+        });
+        containers.Add(new SimulatedContainer("palworld", "thijsvanloef/palworld-server-docker")
+        {
+            Memory = MemorySize.FromGibibytes(10),
+            Cpu = 2,
+        });
         containers.Add(new SimulatedContainer("enshrouded", "sknnr/enshrouded-dedicated-server")
         {
             State = ContainerState.Running,
             StopDuration = TimeSpan.FromSeconds(20),
+            Memory = MemorySize.FromGibibytes(12),
+            Cpu = 2.5,
+            CpuLimit = 2,
         });
-        containers.Add(new SimulatedContainer("jellyfin", "jellyfin/jellyfin") { State = ContainerState.Running });
+        containers.Add(new SimulatedContainer("jellyfin", "jellyfin/jellyfin")
+        {
+            State = ContainerState.Running,
+            Memory = MemorySize.FromGibibytes(1.5m),
+            Cpu = 0.3,
+        });
         // Not offered as a server: the panel leaves its own containers alone.
         containers.Add(new SimulatedContainer("gamedeck-panel-1", "ghcr.io/ievm/game-deck:latest")
         {
             State = ContainerState.Running,
             ComposeProject = "gamedeck",
             IsPartOfGameDeck = true,
+            Memory = MemorySize.FromMebibytes(256),
+            Cpu = 0.05,
         });
 
         foreach (var line in (string[])[
