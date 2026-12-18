@@ -24,6 +24,7 @@ public sealed record UsageSample(
 /// <param name="Memory">The RAM the host has.</param>
 /// <param name="MemoryUsed">The RAM in use, without what the kernel can drop at once.</param>
 /// <param name="SwapUsed">The swap in use.</param>
+/// <param name="Cores">The CPU cores the host has.</param>
 /// <param name="CpuPercent">How busy its cores were: 100 when all of them were.</param>
 /// <param name="CpuWaitPercent">Of the time, how much at least one task waited for a core; null where the kernel does not count it.</param>
 /// <param name="MemoryWaitPercent">Of the time, how much at least one task waited for memory; null where the kernel does not count it.</param>
@@ -32,6 +33,7 @@ public sealed record HostSample(
     MemorySize Memory,
     MemorySize MemoryUsed,
     MemorySize SwapUsed,
+    int Cores,
     double? CpuPercent,
     double? CpuWaitPercent,
     double? MemoryWaitPercent,

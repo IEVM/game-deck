@@ -21,6 +21,7 @@ public static class UsageRates
             now.Memory,
             now.MemoryUsed,
             now.SwapUsed,
+            now.Cores,
             cpu,
             ShareOf(elapsed, before?.CpuWait, now.CpuWait),
             ShareOf(elapsed, before?.MemoryWait, now.MemoryWait),
