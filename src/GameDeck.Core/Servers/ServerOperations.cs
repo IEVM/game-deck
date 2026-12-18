@@ -135,7 +135,14 @@ public sealed partial class ServerOperations(
     }
 
     /// <summary>Begins the operation unless one is running on the server already.</summary>
-    internal Result Begin(Server server, ServerOperation operation, User requestedBy, string? note = null)
+    internal Result Begin(Server server, ServerOperation operation, User requestedBy, string? note = null) =>
+        BeginFollowed(server, operation, requestedBy, note) is { Succeeded: false } refused ? refused.Error : Result.Success();
+
+    /// <summary>
+    /// Begins the operation like <see cref="Begin"/>; once begun, returns a task that ends
+    /// when the operation has, with how it went.
+    /// </summary>
+    internal Result<Task<Result>> BeginFollowed(Server server, ServerOperation operation, User requestedBy, string? note = null)
     {
         var status = new ServerOperationStatus(operation, requestedBy.UserName ?? string.Empty, time.GetUtcNow());
         lock (_lock)
@@ -159,15 +166,14 @@ public sealed partial class ServerOperations(
 
         RaiseChanged();
 
-        // Not awaited: it goes on after the request that began it has ended. RunAsync
-        // handles every failure itself.
-        _ = RunAsync(server, status, requestedBy, note);
-        return Result.Success();
+        // It goes on after the request that began it has ended. RunAsync handles every
+        // failure itself.
+        return RunAsync(server, status, requestedBy, note);
     }
 
     public void Dispose() => _admitting.Dispose();
 
-    private async Task RunAsync(Server server, ServerOperationStatus status, User requestedBy, string? note)
+    private async Task<Result> RunAsync(Server server, ServerOperationStatus status, User requestedBy, string? note)
     {
         // Yields first, so the caller gets its answer before any work is done.
         await Task.Yield();
@@ -205,6 +211,7 @@ public sealed partial class ServerOperations(
         }
 
         RaiseChanged();
+        return result;
     }
 
     private int Running() => _statuses.Values.Count(status => status.IsRunning);
