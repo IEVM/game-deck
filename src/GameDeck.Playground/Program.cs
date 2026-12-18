@@ -4,6 +4,7 @@ using GameDeck.Playground.Accounts;
 using GameDeck.Playground.Components;
 using GameDeck.Playground.Servers;
 using GameDeck.Playground.Updates;
+using GameDeck.Playground.Usage;
 using GameDeck.Simulation;
 using GameDeck.Ui;
 using MudBlazor;
@@ -41,6 +42,7 @@ var app = builder.Build();
 await app.Services.MigrateDatabaseAsync();
 await SampleAccounts.CreateAsync(app.Services);
 await SampleServers.CreateAsync(app.Services);
+await SampleHistory.CreateAsync(app.Services);
 
 app.UseAutomaticSignIn();
 app.UseUi();
