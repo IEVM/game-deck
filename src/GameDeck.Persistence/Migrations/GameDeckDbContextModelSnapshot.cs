@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216125725_AddUpdateSchedule";
+    public override string LastMigrationId => "20261218143832_AddUsageHistory";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -240,6 +240,45 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("GameDeck.Persistence.Usage.StoredUsageMinute", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<double?>("CpuAverage")
+                    .HasColumnType("REAL");
+
+                b.Property<double?>("CpuPeak")
+                    .HasColumnType("REAL");
+
+                b.Property<double?>("CpuSeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<double>("MemoryAverage")
+                    .HasColumnType("REAL");
+
+                b.Property<double>("MemoryPeak")
+                    .HasColumnType("REAL");
+
+                b.Property<double>("MemorySeconds")
+                    .HasColumnType("REAL");
+
+                b.Property<long>("Minute")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid?>("ServerId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Minute");
+
+                b.HasIndex("ServerId");
+
+                b.ToTable("UsageMinutes");
+            });
+
         modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
             {
                 b.Property<int>("Id")
@@ -326,6 +365,14 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ServerId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Usage.StoredUsageMinute", b =>
+            {
+                b.HasOne("GameDeck.Core.Servers.Server", null)
+                    .WithMany()
+                    .HasForeignKey("ServerId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>

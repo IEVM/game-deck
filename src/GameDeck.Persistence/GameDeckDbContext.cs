@@ -7,6 +7,7 @@ using GameDeck.Persistence.Activity;
 using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Servers;
 using GameDeck.Persistence.Updates;
+using GameDeck.Persistence.Usage;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +17,8 @@ namespace GameDeck.Persistence;
 
 /// <summary>
 /// The panel's database: Identity's account tables, the servers, who may do what with
-/// them and the RAM kept back from them, the activity log, and the keys that protect sign-in cookies. Create one per
+/// them and the RAM kept back from them, the activity log, the history of what the host and
+/// the servers used, and the keys that protect sign-in cookies. Create one per
 /// operation through <see cref="IDbContextFactory{TContext}"/>; never hold one for a
 /// page's lifetime.
 /// </summary>
@@ -32,6 +34,8 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
     internal DbSet<StoredUpdateSchedule> UpdateSchedule => Set<StoredUpdateSchedule>();
 
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
+
+    internal DbSet<StoredUsageMinute> UsageMinutes => Set<StoredUsageMinute>();
 
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
@@ -58,5 +62,6 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new StoredCapacityLimitsConfiguration());
         builder.ApplyConfiguration(new StoredUpdateScheduleConfiguration());
         builder.ApplyConfiguration(new ActivityEntryConfiguration());
+        builder.ApplyConfiguration(new StoredUsageMinuteConfiguration());
     }
 }
