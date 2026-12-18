@@ -1,6 +1,7 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
 using GameDeck.Core.Capacity;
+using GameDeck.Core.Combinations;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
@@ -41,6 +42,8 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<ServerAccess>();
         services.AddScoped<ServerCapacity>();
         services.AddSingleton<BaselineMeasurement>();
+        services.AddScoped<ServerCombinations>();
+        services.AddSingleton<CombinationSwitcher>();
         services.AddSingleton<ServerOperations>();
         services.AddHostedService<ServerOperationsService>();
 

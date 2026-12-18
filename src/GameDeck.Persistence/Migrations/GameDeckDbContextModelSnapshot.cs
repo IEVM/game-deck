@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218155831_MeasureBaseline";
+    public override string LastMigrationId => "20261218170241_AddCombinations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -203,6 +203,40 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("GameDeck.Persistence.Combinations.StoredCombination", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("Combinations");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Combinations.StoredCombinationServer", b =>
+            {
+                b.Property<Guid>("CombinationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("ServerId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("CombinationId", "ServerId");
+
+                b.HasIndex("ServerId");
+
+                b.ToTable("CombinationServers");
+            });
+
         modelBuilder.Entity("GameDeck.Persistence.Servers.ServerPermissionGrant", b =>
             {
                 b.Property<Guid>("UserId")
@@ -372,6 +406,21 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UserTokens");
             });
 
+        modelBuilder.Entity("GameDeck.Persistence.Combinations.StoredCombinationServer", b =>
+            {
+                b.HasOne("GameDeck.Persistence.Combinations.StoredCombination", null)
+                    .WithMany("Servers")
+                    .HasForeignKey("CombinationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("GameDeck.Core.Servers.Server", null)
+                    .WithMany()
+                    .HasForeignKey("ServerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("GameDeck.Persistence.Servers.ServerPermissionGrant", b =>
             {
                 b.HasOne("GameDeck.Core.Servers.Server", null)
@@ -414,6 +463,11 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Combinations.StoredCombination", b =>
+            {
+                b.Navigation("Servers");
             });
 #pragma warning restore 612, 618
     }

@@ -1,10 +1,12 @@
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Combinations;
 using GameDeck.Core.Servers;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
 using GameDeck.Persistence.Capacity;
+using GameDeck.Persistence.Combinations;
 using GameDeck.Persistence.Servers;
 using GameDeck.Persistence.Updates;
 using GameDeck.Persistence.Usage;
@@ -17,7 +19,7 @@ namespace GameDeck.Persistence;
 
 /// <summary>
 /// The panel's database: Identity's account tables, the servers, who may do what with
-/// them and the RAM kept back from them, the activity log, the history of what the host and
+/// them, the RAM kept back from them and the quick combinations of them, the activity log, the history of what the host and
 /// the servers used, and the keys that protect sign-in cookies. Create one per
 /// operation through <see cref="IDbContextFactory{TContext}"/>; never hold one for a
 /// page's lifetime.
@@ -37,6 +39,8 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
 
     internal DbSet<StoredUsageMinute> UsageMinutes => Set<StoredUsageMinute>();
 
+    internal DbSet<StoredCombination> Combinations => Set<StoredCombination>();
+
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -48,6 +52,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<DateTimeOffsetToBinaryConverter>();
         configurationBuilder.Properties<UserId>().HaveConversion<UserIdConverter>();
         configurationBuilder.Properties<ServerId>().HaveConversion<ServerIdConverter>();
+        configurationBuilder.Properties<CombinationId>().HaveConversion<CombinationIdConverter>();
         configurationBuilder.Properties<MemorySize>().HaveConversion<MemorySizeConverter>();
     }
 
@@ -63,5 +68,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new StoredUpdateScheduleConfiguration());
         builder.ApplyConfiguration(new ActivityEntryConfiguration());
         builder.ApplyConfiguration(new StoredUsageMinuteConfiguration());
+        builder.ApplyConfiguration(new StoredCombinationConfiguration());
+        builder.ApplyConfiguration(new StoredCombinationServerConfiguration());
     }
 }

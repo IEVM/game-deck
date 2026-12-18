@@ -339,7 +339,7 @@ What the host and each server use, live and over the last 30 days, and the RAM p
 2. live numbers and charts on the Servers page, for everyone signed in, with MudBlazor's charts;
 3. history: a summary of each minute, its average weighted by the time each reading covers and its peak, kept in SQLite for 30 days, and charts over the last hour, day, week and 30 days, their averages or their peaks, from minutes combined the same way;
 4. the RAM plan measured: the baseline of everything that is not a server taken from the host's readings, what it used in 99 of 100 minutes of the last 7 days unless the owner sets it, and each server's peak of the last 30 days shown next to its "plan for" value;
-5. quick combinations: servers the owner groups to switch on together, which stops the others first, then starts the group.
+5. quick combinations: servers the owner groups to switch on together, which stops every other server first, waits until they have stopped, then starts the group; anyone may switch who may stop and start those servers, and the owner even beyond the planned RAM.
 
 ### Step 4: Game catalog, backups, game actions and scheduler
 
