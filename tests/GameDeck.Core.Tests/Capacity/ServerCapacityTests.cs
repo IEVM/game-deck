@@ -2,6 +2,7 @@ using GameDeck.Core.Activity;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
+using GameDeck.Core.Usage;
 using GameDeck.Simulation.Containers;
 using GameDeck.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -193,8 +194,8 @@ public sealed partial class ServerCapacityTests : IAsyncLifetime
     [Fact]
     public async Task The_owner_sets_the_limits_and_each_change_is_logged()
     {
-        var first = new CapacityLimits(Gib(3), Gib(1));
-        var second = new CapacityLimits(MemorySize.FromMebibytes(2560), MemorySize.Zero);
+        var first = new CapacityLimits(BaselineMode.Set, Gib(3), Gib(1));
+        var second = new CapacityLimits(BaselineMode.Measured, MemorySize.FromMebibytes(2560), MemorySize.Zero);
 
         foreach (var limits in (CapacityLimits[])[first, second, second])
         {
@@ -203,7 +204,7 @@ public sealed partial class ServerCapacityTests : IAsyncLifetime
 
         (await LimitsAsync()).ShouldBe(second);
         var changes = (await ActivityAsync()).Where(entry => entry.Action == ActivityAction.CapacityLimitsChanged);
-        changes.Select(entry => entry.Details).ShouldBe(["baseline 2.5 GiB, reserve 0 MiB", "baseline 3 GiB, reserve 1 GiB"]);
+        changes.Select(entry => entry.Details).ShouldBe(["baseline measured, 2.5 GiB until it is, reserve 0 MiB", "baseline 3 GiB, reserve 1 GiB"]);
     }
 
     [Fact]
@@ -222,9 +223,55 @@ public sealed partial class ServerCapacityTests : IAsyncLifetime
     [InlineData(0, 1025)]
     public async Task Limits_below_nothing_or_beyond_1024_GiB_are_refused(int baseline, int reserve)
     {
-        var limits = new CapacityLimits(Gib(baseline), Gib(reserve));
+        var limits = new CapacityLimits(BaselineMode.Set, Gib(baseline), Gib(reserve));
 
         (await WithAsync(capacity => capacity.SetLimitsAsync(_owner, limits, Cancellation))).Error.ShouldBe(CapacityErrors.InvalidLimits);
+    }
+
+    [Fact]
+    public async Task A_baseline_neither_measured_nor_set_is_refused()
+    {
+        var limits = CapacityLimits.Default with { Mode = (BaselineMode)2 };
+
+        (await WithAsync(capacity => capacity.SetLimitsAsync(_owner, limits, Cancellation))).Error.ShouldBe(CapacityErrors.InvalidLimits);
+    }
+
+    [Fact]
+    public async Task The_measured_baseline_replaces_the_owners_once_there_is_one()
+    {
+        await AdoptAsync("Minecraft", ContainerState.Running, plan: 8);
+        var valheim = await AdoptAsync("Valheim", ContainerState.Exited, plan: 3);
+
+        var guessed = (await WithAsync(capacity => capacity.ForecastAsync(_owner, Cancellation))).Value;
+        guessed.IsBaselineMeasured.ShouldBeFalse();
+        guessed.Baseline.ShouldBe(Gib(4));
+        (await ControlAsync(control => control.StartAsync(_owner, valheim.Id, Cancellation))).Error.ShouldBe(CapacityErrors.Exceeded("Valheim", Gib(3), Gib(2)));
+
+        // Everything that is not a server used 3 GiB for the last hour; the measurement
+        // holds until the minute ends.
+        await MeasureAsync(Gib(3));
+        _services.Time.Advance(TimeSpan.FromMinutes(1));
+
+        var measured = (await WithAsync(capacity => capacity.ForecastAsync(_owner, Cancellation))).Value;
+        measured.IsBaselineMeasured.ShouldBeTrue();
+        measured.Baseline.ShouldBe(Gib(3));
+        measured.Free.ShouldBe(Gib(3));
+        (await ControlAsync(control => control.StartAsync(_owner, valheim.Id, Cancellation))).Succeeded.ShouldBeTrue();
+        await FinishedAsync(valheim);
+    }
+
+    [Fact]
+    public async Task The_owners_baseline_counts_while_set_with_the_measurement_beside_it()
+    {
+        await MeasureAsync(Gib(3));
+        (await WithAsync(capacity => capacity.SetLimitsAsync(_owner, new CapacityLimits(BaselineMode.Set, Gib(5), Gib(2)), Cancellation))).Succeeded.ShouldBeTrue();
+
+        var forecast = (await WithAsync(capacity => capacity.ForecastAsync(_owner, Cancellation))).Value;
+
+        forecast.IsBaselineMeasured.ShouldBeFalse();
+        forecast.Baseline.ShouldBe(Gib(5));
+        forecast.MeasuredBaseline.ShouldBe(Gib(3));
+        forecast.ForServers.ShouldBe(Gib(9));
     }
 
     [Fact]
@@ -278,6 +325,16 @@ public sealed partial class ServerCapacityTests : IAsyncLifetime
     }
 
     private static MemorySize Gib(int gibibytes) => MemorySize.FromGibibytes(gibibytes);
+
+    /// <summary>Keeps an hour of minutes in which everything that is not a server used that much.</summary>
+    private Task MeasureAsync(MemorySize rest)
+    {
+        var now = _services.Time.GetUtcNow();
+        var figure = new UsageFigure(rest.Bytes, rest.Bytes, TimeSpan.FromMinutes(1));
+        return _services.Provider.GetRequiredService<IUsageHistory>().AddAsync(
+            [.. Enumerable.Range(1, BaselineMeasurement.LeastMinutes).Select(minute => new UsageMinute(now.AddMinutes(-minute), null, figure, null, figure))],
+            Cancellation);
+    }
 
     private ServerOperations Operations => _services.Provider.GetRequiredService<ServerOperations>();
 

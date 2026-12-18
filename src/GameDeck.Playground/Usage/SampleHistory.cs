@@ -8,8 +8,9 @@ namespace GameDeck.Playground.Usage;
 /// Thirty days of made-up usage history before the playground starts, so its history charts
 /// have something to show. Minecraft runs all along, busiest in the evenings; Valheim ran
 /// until three days ago, when Enshrouded, which shares its exclusive group, took over;
-/// Palworld had a weekend. The panel was stopped for two hours five days ago, which the
-/// charts show as a gap. Only a minute for each step of the ranges is made up, which is
+/// Palworld had a weekend. Everything else on the host uses about 4.6 GiB, which the RAM
+/// plan measures as its baseline. The panel was stopped for two hours five days ago, which
+/// the charts show as a gap. Only a minute for each step of the ranges is made up, which is
 /// all a chart needs, as each step combines whatever minutes it has.
 /// </summary>
 internal static class SampleHistory
@@ -58,12 +59,14 @@ internal static class SampleHistory
                 minutes.Add(Minute(at, servers[container], gibibytes * jitter, cpu * jitter, spike));
             }
 
+            var rest = 4.6 * jitter;
             minutes.Add(Minute(
                 at,
                 null,
-                4.6 + running.Sum(each => each.Gibibytes) * jitter,
-                3 + running.Sum(each => each.Cpu) * jitter,
-                spike));
+                rest + (running.Sum(each => each.Gibibytes) * jitter),
+                3 + (running.Sum(each => each.Cpu) * jitter),
+                spike) with
+            { Rest = Memory(rest, spike) });
         }
 
         await history.AddAsync(minutes);
@@ -76,14 +79,16 @@ internal static class SampleHistory
         : ago <= UsageRange.Week.Length ? UsageRange.Week.Step
         : UsageRange.Month.Step;
 
-    private static UsageMinute Minute(DateTimeOffset at, ServerId? server, double gibibytes, double cpu, double spike)
+    private static UsageMinute Minute(DateTimeOffset at, ServerId? server, double gibibytes, double cpu, double spike) => new(
+        at,
+        server,
+        Memory(gibibytes, spike),
+        new UsageFigure(cpu, Math.Min(100, cpu * spike), TimeSpan.FromMinutes(1)));
+
+    // RAM rises less than CPU in a spike, and the host's stays within its 32 GiB.
+    private static UsageFigure Memory(double gibibytes, double spike)
     {
         var memory = MemorySize.FromGibibytes((decimal)gibibytes).Bytes;
-        return new UsageMinute(
-            at,
-            server,
-            // RAM rises less than CPU in a spike, and the host's stays within its 32 GiB.
-            new UsageFigure(memory, memory * Math.Min(spike, 1.1), TimeSpan.FromMinutes(1)),
-            new UsageFigure(cpu, Math.Min(100, cpu * spike), TimeSpan.FromMinutes(1)));
+        return new UsageFigure(memory, memory * Math.Min(spike, 1.1), TimeSpan.FromMinutes(1));
     }
 }

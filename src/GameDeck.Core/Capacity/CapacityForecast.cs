@@ -4,17 +4,28 @@ using GameDeck.Core.Servers;
 namespace GameDeck.Core.Capacity;
 
 /// <summary>
-/// What the host's RAM is planned for: the owner's baseline and reserve, and each server
-/// that is running or about to be, at its "plan for" value. It also tells which exclusive
-/// groups have a server running.
+/// What the host's RAM is planned for: the baseline, measured or the owner's, the owner's
+/// reserve, and each server that is running or about to be, at its "plan for" value. It
+/// also tells which exclusive groups have a server running.
 /// </summary>
 /// <param name="HostMemory">The host's RAM.</param>
-/// <param name="Limits">What is kept back from servers.</param>
+/// <param name="Limits">What the owner keeps back from servers.</param>
+/// <param name="MeasuredBaseline">The baseline as <see cref="BaselineMeasurement"/> measured it, if it has.</param>
 /// <param name="Servers">The servers that count: running, paused or restarting in Docker, or starting.</param>
-public sealed record CapacityForecast(MemorySize HostMemory, CapacityLimits Limits, IReadOnlyList<ServerSummary> Servers)
+public sealed record CapacityForecast(
+    MemorySize HostMemory,
+    CapacityLimits Limits,
+    MemorySize? MeasuredBaseline,
+    IReadOnlyList<ServerSummary> Servers)
 {
+    /// <summary>Whether the plan counts the measured baseline rather than the owner's.</summary>
+    public bool IsBaselineMeasured => Limits.Mode == BaselineMode.Measured && MeasuredBaseline is not null;
+
+    /// <summary>What the plan keeps back for the host and everything that is not a server.</summary>
+    public MemorySize Baseline => IsBaselineMeasured ? MeasuredBaseline!.Value : Limits.Baseline;
+
     /// <summary>The RAM left for servers once the baseline and the reserve are kept back.</summary>
-    public MemorySize ForServers => HostMemory - Limits.Baseline - Limits.Reserve;
+    public MemorySize ForServers => HostMemory - Baseline - Limits.Reserve;
 
     /// <summary>What the servers that count are planned to use.</summary>
     public MemorySize Planned => Servers.Aggregate(MemorySize.Zero, (sum, server) => sum + server.MemoryToPlanFor);
@@ -33,6 +44,7 @@ public sealed record CapacityForecast(MemorySize HostMemory, CapacityLimits Limi
     internal static CapacityForecast Of(
         MemorySize hostMemory,
         CapacityLimits limits,
+        MemorySize? measuredBaseline,
         IEnumerable<ServerSummary> servers,
         IEnumerable<ContainerInfo> containers,
         IReadOnlySet<ServerId> starting)
@@ -46,6 +58,7 @@ public sealed record CapacityForecast(MemorySize HostMemory, CapacityLimits Limi
         return new CapacityForecast(
             hostMemory,
             limits,
+            measuredBaseline,
             [.. servers.Where(server => starting.Contains(server.Id) || active.Contains(server.ContainerName))]);
     }
 }

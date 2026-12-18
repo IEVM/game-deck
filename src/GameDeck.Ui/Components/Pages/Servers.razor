@@ -362,6 +362,7 @@ else
         var dialog = await Dialogs.ShowAsync<CapacityLimitsDialog>("RAM kept back from servers", new DialogParameters<CapacityLimitsDialog>
         {
             { dialog => dialog.Limits, forecast.Limits },
+            { dialog => dialog.Measured, forecast.MeasuredBaseline },
             { dialog => dialog.Save, limits => ScopedServices.GetRequiredService<ServerCapacity>().SetLimitsAsync(_actor, limits) },
         });
 

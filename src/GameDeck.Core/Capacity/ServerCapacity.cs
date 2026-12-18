@@ -8,14 +8,15 @@ using Microsoft.Extensions.Logging;
 namespace GameDeck.Core.Capacity;
 
 /// <summary>
-/// Plans the host's RAM: the owner keeps some back for the host and as a reserve, and says
-/// how much each server needs. A start that would need more than is free is refused, unless
+/// Plans the host's RAM: some is kept back for the host, measured or as the owner says, and
+/// as a reserve, and the owner says how much each server needs. A start that would need more than is free is refused, unless
 /// the owner starts it anyway. Everyone signed in sees the forecast.
 /// </summary>
 public sealed partial class ServerCapacity(
     UserManager<User> users,
     IServerStore servers,
     ICapacityLimitsStore limits,
+    BaselineMeasurement baseline,
     IContainerRuntime runtime,
     ServerOperations operations,
     IActivityLog activity,
@@ -43,7 +44,7 @@ public sealed partial class ServerCapacity(
             return ServerErrors.OwnerOnly;
         }
 
-        if (!IsBetween(changed.Baseline, MemorySize.Zero, CapacityLimits.Most) || !IsBetween(changed.Reserve, MemorySize.Zero, CapacityLimits.Most))
+        if (!Enum.IsDefined(changed.Mode) || !IsBetween(changed.Baseline, MemorySize.Zero, CapacityLimits.Most) || !IsBetween(changed.Reserve, MemorySize.Zero, CapacityLimits.Most))
         {
             return CapacityErrors.InvalidLimits;
         }
@@ -192,7 +193,13 @@ public sealed partial class ServerCapacity(
         }
 
         var current = await limits.FindAsync(cancellationToken) ?? CapacityLimits.Default;
-        return CapacityForecast.Of(hostMemory, current, await servers.ListAsync(cancellationToken), containers, starting);
+        return CapacityForecast.Of(
+            hostMemory,
+            current,
+            await baseline.ReadAsync(cancellationToken),
+            await servers.ListAsync(cancellationToken),
+            containers,
+            starting);
     }
 
     private static bool IsBetween(MemorySize memory, MemorySize least, MemorySize most) =>

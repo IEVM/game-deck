@@ -12,5 +12,6 @@ internal sealed class StoredCapacityLimitsConfiguration : IEntityTypeConfigurati
 
         // Always the one row, never numbered by the database.
         builder.Property(limits => limits.Id).ValueGeneratedNever();
+        builder.Property(limits => limits.Mode).HasConversion<string>().HasMaxLength(16);
     }
 }

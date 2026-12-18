@@ -1,7 +1,8 @@
 @using System.Globalization
 @* The host's RAM and what it is planned for, as a bar and in words: what is kept back,
-   what each running or starting server is planned to use, and what is left. It is a
-   plan, not a measurement, and says so. *@
+   for the host as measured or set and as a reserve, what each running or starting server
+   is planned to use, and what is left. The servers' part is a plan, not a measurement,
+   and it says so. *@
 
 <MudPaper Outlined="true" Class="gd-card pa-5" Style="height: 100%;" data-capacity>
     <div class="d-flex align-center justify-space-between gap-2">
@@ -18,12 +19,12 @@
     }
     else
     {
-        var whole = Max(forecast.HostMemory, forecast.Limits.Baseline + forecast.Limits.Reserve + forecast.Planned);
+        var whole = Max(forecast.HostMemory, forecast.Baseline + forecast.Limits.Reserve + forecast.Planned);
         var summary = Summary(forecast);
         <MudText Class="mt-1" Color="forecast.Free < MemorySize.Zero ? Color.Error : Color.Inherit" data-summary>@summary</MudText>
 
         <div class="gd-capacity-bar mt-3" role="img" aria-label="@summary">
-            <span class="gd-capacity-baseline" style="@Width(forecast.Limits.Baseline, whole)"></span>
+            <span class="gd-capacity-baseline" style="@Width(forecast.Baseline, whole)"></span>
             <span class="gd-capacity-reserve" style="@Width(forecast.Limits.Reserve, whole)"></span>
             @foreach (var server in forecast.Servers)
             {
@@ -32,7 +33,7 @@
         </div>
 
         <ul class="gd-legend mt-3">
-            <li data-part="baseline"><span class="gd-swatch gd-capacity-baseline"></span>Host and other services <strong>@forecast.Limits.Baseline</strong></li>
+            <li data-part="baseline"><span class="gd-swatch gd-capacity-baseline"></span>Host and other services@(BaselineNote(forecast)) <strong>@forecast.Baseline</strong></li>
             <li data-part="reserve"><span class="gd-swatch gd-capacity-reserve"></span>Reserve <strong>@forecast.Limits.Reserve</strong></li>
             @foreach (var server in forecast.Servers)
             {
@@ -68,6 +69,11 @@
         var free when free == MemorySize.Zero => $"None of the host's {forecast.HostMemory} left to plan for servers",
         var free => $"{MemorySize.Zero - free} more planned than the host's {forecast.HostMemory}",
     };
+
+    private static string BaselineNote(CapacityForecast forecast) =>
+        forecast.IsBaselineMeasured ? ", measured"
+        : forecast.Limits.Mode == BaselineMode.Measured ? ", until measured"
+        : "";
 
     private static MemorySize Max(MemorySize first, MemorySize second) => first >= second ? first : second;
 

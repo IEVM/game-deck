@@ -9,7 +9,7 @@ internal sealed class CapacityLimitsStore(IDbContextFactory<GameDeckDbContext> c
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         return await context.CapacityLimits
-            .Select(limits => new CapacityLimits(limits.Baseline, limits.Reserve))
+            .Select(limits => new CapacityLimits(limits.Mode, limits.Baseline, limits.Reserve))
             .SingleOrDefaultAsync(cancellationToken);
     }
 
@@ -20,12 +20,13 @@ internal sealed class CapacityLimitsStore(IDbContextFactory<GameDeckDbContext> c
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         if (await context.CapacityLimits.FindAsync([StoredCapacityLimits.OnlyId], cancellationToken) is { } stored)
         {
+            stored.Mode = limits.Mode;
             stored.Baseline = limits.Baseline;
             stored.Reserve = limits.Reserve;
         }
         else
         {
-            context.CapacityLimits.Add(new StoredCapacityLimits(limits.Baseline, limits.Reserve));
+            context.CapacityLimits.Add(new StoredCapacityLimits(limits.Mode, limits.Baseline, limits.Reserve));
         }
 
         await context.SaveChangesAsync(cancellationToken);

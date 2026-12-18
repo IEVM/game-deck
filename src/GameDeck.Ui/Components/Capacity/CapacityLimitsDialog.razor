@@ -1,4 +1,6 @@
-@* Asks the owner for the RAM kept back from servers. It stays open until the amounts are
+@* Asks the owner for the RAM kept back from servers: whether the baseline is measured or
+   set, the amount set, and the reserve. While the baseline is measured, the amount set
+   is asked for only until there is a measurement. It stays open until the amounts are
    accepted, showing why they were not. *@
 
 <MudDialog>
@@ -7,10 +9,29 @@
             <MudText Class="gd-muted mb-4">
                 Servers may start as long as what they are planned for fits in the host's RAM, less what is kept back here.
             </MudText>
-            <MudNumericField T="decimal?" @bind-Value="_baseline" Label="Host and other services" Variant="Variant.Outlined" Immediate="true"
-                             Step="MemoryInput.Step" Min="0m" Max="MemoryInput.MostGibibytes" Adornment="Adornment.End" AdornmentText="GiB"
-                             HelperText="The system, the panel, and every container that is not a server." data-field="baseline"
-                             Error="Problem(_baseline) is not null" ErrorText="@Problem(_baseline)" />
+            <MudText Typo="Typo.subtitle2">Host and other services</MudText>
+            <MudText Typo="Typo.body2" Class="gd-muted">The system, the panel, and every container that is not a server.</MudText>
+            <MudRadioGroup T="BaselineMode" @bind-Value="_mode" data-field="mode" aria-label="Host and other services">
+                <MudRadio Value="BaselineMode.Measured" Color="Color.Primary" data-mode="measured">Measure it</MudRadio>
+                <MudRadio Value="BaselineMode.Set" Color="Color.Primary" data-mode="set">Set it</MudRadio>
+            </MudRadioGroup>
+            <MudText Typo="Typo.body2" Class="gd-muted" data-measured>
+                @if (Measured is { } measured)
+                {
+                    @($"Measured: {measured}, what they used in {BaselineMeasurement.Percentile} of 100 minutes of the last {BaselineMeasurement.Window.Days} days.")
+                }
+                else
+                {
+                    @("Not measured yet: that takes an hour of readings.")
+                }
+            </MudText>
+            @if (AsksBaseline)
+            {
+                <MudNumericField T="decimal?" @bind-Value="_baseline" Label="Amount" Variant="Variant.Outlined" Immediate="true"
+                                 Step="MemoryInput.Step" Min="0m" Max="MemoryInput.MostGibibytes" Adornment="Adornment.End" AdornmentText="GiB"
+                                 HelperText="@(_mode == BaselineMode.Measured ? "Counts until it is measured." : null)" Class="mt-4" data-field="baseline"
+                                 Error="Problem(_baseline) is not null" ErrorText="@Problem(_baseline)" />
+            }
             <MudNumericField T="decimal?" @bind-Value="_reserve" Label="Reserve" Variant="Variant.Outlined" Immediate="true"
                              Step="MemoryInput.Step" Min="0m" Max="MemoryInput.MostGibibytes" Adornment="Adornment.End" AdornmentText="GiB"
                              HelperText="A margin for servers that use more than planned." Class="mt-4" data-field="reserve"
@@ -24,12 +45,13 @@
     <DialogActions>
         <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
         <MudButton ButtonType="ButtonType.Submit" form="@_formId" Variant="Variant.Filled" Color="Color.Primary"
-                   Disabled="Problem(_baseline) is not null || Problem(_reserve) is not null || _busy">Save</MudButton>
+                   Disabled="BaselineProblem is not null || Problem(_reserve) is not null || _busy">Save</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     private readonly string _formId = $"capacity-limits-{Guid.NewGuid():N}";
+    private BaselineMode _mode;
     private decimal? _baseline;
     private decimal? _reserve;
     private string? _error;
@@ -42,15 +64,25 @@
     [Parameter, EditorRequired]
     public CapacityLimits Limits { get; set; } = default!;
 
+    /// <summary>The baseline as measured, if it has been.</summary>
+    [Parameter]
+    public MemorySize? Measured { get; set; }
+
     /// <summary>Saves the limits; the dialog closes once this succeeds.</summary>
     [Parameter, EditorRequired]
     public Func<CapacityLimits, Task<Result>> Save { get; set; } = default!;
 
     protected override void OnInitialized()
     {
+        _mode = Limits.Mode;
         _baseline = Limits.Baseline.Gibibytes;
         _reserve = Limits.Reserve.Gibibytes;
     }
+
+    // Once measured, the amount set only counts when the owner chooses it again.
+    private bool AsksBaseline => _mode == BaselineMode.Set || Measured is null;
+
+    private string? BaselineProblem => AsksBaseline ? Problem(_baseline) : null;
 
     // Both are needed; nothing kept back is 0, not empty.
     private static string? Problem(decimal? gibibytes) =>
@@ -58,15 +90,17 @@
 
     private async Task SaveAsync()
     {
-        if (_baseline is not { } baseline || _reserve is not { } reserve || Problem(baseline) is not null || Problem(reserve) is not null)
+        if (BaselineProblem is not null || _reserve is not { } reserve || Problem(reserve) is not null)
         {
             return;
         }
 
+        // An amount not asked for stays as it was.
+        var baseline = AsksBaseline ? MemorySize.FromGibibytes(_baseline!.Value) : Limits.Baseline;
         _busy = true;
         try
         {
-            var saved = await Save(new CapacityLimits(MemorySize.FromGibibytes(baseline), MemorySize.FromGibibytes(reserve)));
+            var saved = await Save(new CapacityLimits(_mode, baseline, MemorySize.FromGibibytes(reserve)));
             _error = saved.Error?.Message;
             if (saved.Succeeded)
             {
