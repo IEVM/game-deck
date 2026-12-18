@@ -38,6 +38,7 @@ public sealed class UsageRatesTests
             MemorySize.FromGibibytes(32),
             MemorySize.FromGibibytes(21),
             MemorySize.FromMebibytes(256),
+            Cores: 8,
             CpuPercent: 25,
             CpuWaitPercent: 10,
             MemoryWaitPercent: 50,

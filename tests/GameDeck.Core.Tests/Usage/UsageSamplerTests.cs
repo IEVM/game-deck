@@ -127,6 +127,7 @@ public sealed class UsageSamplerTests : IAsyncLifetime
             SimulatedContainerRuntime.DefaultHostMemory,
             SimulatedHost.SystemMemory + MemorySize.FromGibibytes(7),
             MemorySize.Zero,
+            SimulatedHost.DefaultCores,
             CpuPercent: 31.25,
             CpuWaitPercent: 0,
             MemoryWaitPercent: 0,
