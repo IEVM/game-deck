@@ -5,6 +5,7 @@
 @inherits OwningComponentBase<ServerManagement>
 @inject ContainerMonitor Containers
 @inject ServerOperations Operations
+@inject UsageSampler Sampler
 @inject IDialogService Dialogs
 @inject IServiceScopeFactory ScopeFactory
 
@@ -28,7 +29,14 @@
 
 @if (_servers is not null)
 {
-    <CapacityCard Forecast="_forecast" Error="@_forecastError" IsOwner="_isOwner" OnEdit="EditLimitsAsync" />
+    <MudGrid Spacing="3" Class="mb-6">
+        <MudItem xs="12" md="6">
+            <CapacityCard Forecast="_forecast" Error="@_forecastError" IsOwner="_isOwner" OnEdit="EditLimitsAsync" />
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <UsageCard Sample="_usage" />
+        </MudItem>
+    </MudGrid>
 }
 
 @if (_servers is null)
@@ -74,6 +82,24 @@ else
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="ColourOf(state)" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@Describe(state)</MudChip>
                         }
                     </div>
+                    @if (_usage?.Servers.GetValueOrDefault(server.Id) is { } used)
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-3" data-used>
+                            Uses @used.Memory@(used.CpuPercent is { } cpu ? $" and {UsageText.Percent(cpu)} of the CPU" : "")
+                        </MudText>
+                        @if (used.Memory > server.MemoryToPlanFor)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block" data-over-plan>
+                                More than the @server.MemoryToPlanFor it is planned for.
+                            </MudText>
+                        }
+                        @if (used.ThrottledPercent is > 0 and var throttled)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block" data-throttled>
+                                Its CPU limit held it back @UsageText.Percent(throttled) of the time.
+                            </MudText>
+                        }
+                    }
                     @if (own)
                     {
                         <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3" data-own>
@@ -182,6 +208,8 @@ else
     private bool _isOwner;
     private IReadOnlyDictionary<ServerId, ServerPermissions> _permissions = new Dictionary<ServerId, ServerPermissions>();
     private Actor _actor = Actor.Anonymous;
+    private UsageSample? _usage;
+    private IDisposable? _watching;
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
@@ -192,6 +220,11 @@ else
         // already knows them, on every change. The forecast is asked for again on each.
         Containers.Changed += OnChanged;
         Operations.Changed += OnChanged;
+
+        // Samples come more often while the page is open, and each is shown as it comes.
+        _watching = Sampler.Watch();
+        Sampler.Sampled += OnSampled;
+        _usage = Sampler.Recent.LastOrDefault();
 
         var user = (await AuthenticationState).User;
         _actor = user.ToActor();
@@ -440,6 +473,12 @@ else
         StateHasChanged();
     });
 
+    private void OnSampled(object? sender, EventArgs e) => _ = InvokeAsync(() =>
+    {
+        _usage = Sampler.Recent.LastOrDefault();
+        StateHasChanged();
+    });
+
     private static string Describe(ServerState state) => state switch
     {
         ServerState.Running => "Running",
@@ -464,6 +503,8 @@ else
         {
             Containers.Changed -= OnChanged;
             Operations.Changed -= OnChanged;
+            Sampler.Sampled -= OnSampled;
+            _watching?.Dispose();
         }
 
         base.Dispose(disposing);

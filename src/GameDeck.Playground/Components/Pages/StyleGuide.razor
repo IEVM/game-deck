@@ -1,4 +1,8 @@
 @page "/styleguide"
+@using GameDeck.Core
+@using GameDeck.Core.Servers
+@using GameDeck.Core.Usage
+@using GameDeck.Ui.Components.Usage
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
 
@@ -110,6 +114,16 @@
     Enshrouded is CPU-intensive; the N100 may struggle even if RAM fits.
 </MudAlert>
 
+<div class="gd-label mb-3">Usage now: a calm host, and one under strain</div>
+<MudGrid Spacing="3" Class="mb-10">
+    <MudItem xs="12" md="6">
+        <UsageCard Sample="Calm" />
+    </MudItem>
+    <MudItem xs="12" md="6">
+        <UsageCard Sample="Strained" />
+    </MudItem>
+</MudGrid>
+
 <MudText Typo="Typo.overline" Class="gd-eyebrow">03 / Building blocks</MudText>
 <MudText Typo="Typo.h5" HtmlTag="h2" Class="mb-4" Style="font-weight: 700;">Components</MudText>
 
@@ -186,6 +200,18 @@
         new("Enshrouded · 8.0 GiB", 25.5, "#d95926"),
         new("Jellyfin · 1.3 GiB", 4.0, "#199e70"),
     ];
+
+    private static readonly UsageSample Calm = new(
+        DateTimeOffset.UnixEpoch,
+        new HostSample(MemorySize.FromGibibytes(32), MemorySize.FromGibibytes(14.2m), MemorySize.Zero, Cores: 8, CpuPercent: 31.4, CpuWaitPercent: 0.4, MemoryWaitPercent: 0, Load: 2.6),
+        ServersRead: true,
+        new Dictionary<ServerId, ServerSample>());
+
+    private static readonly UsageSample Strained = new(
+        DateTimeOffset.UnixEpoch,
+        new HostSample(MemorySize.FromGibibytes(32), MemorySize.FromGibibytes(31.6m), MemorySize.FromGibibytes(2.1m), Cores: 8, CpuPercent: 96, CpuWaitPercent: 18.2, MemoryWaitPercent: 6.5, Load: 11.4),
+        ServersRead: false,
+        new Dictionary<ServerId, ServerSample>());
 
     private void Start(Server server) =>
         Snackbar.Add($"{server.Name} would start now (sample data)", Severity.Info);

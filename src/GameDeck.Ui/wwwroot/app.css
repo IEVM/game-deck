@@ -473,6 +473,25 @@
     font-weight: 600;
 }
 
+/* Figures side by side, each a small caption over its value: the usage card's. */
+.gd-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 32px;
+    margin: 0;
+}
+
+.gd-stats dd {
+    margin: 2px 0 0;
+    font-size: 1.25rem;
+    font-weight: 650;
+}
+
+.gd-stats dd .gd-muted {
+    font-size: 0.875rem;
+    font-weight: 400;
+}
+
 .gd-capacity-swatch {
     display: inline-block;
     width: 10px;

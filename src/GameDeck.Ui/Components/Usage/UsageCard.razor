@@ -1,0 +1,72 @@
+@* What the whole host uses now, from the sampler's latest sample: RAM and swap, how busy
+   its cores are, the load, and how often tasks had to wait for a core or for memory,
+   which is what makes a game lag. *@
+
+<MudPaper Outlined="true" Class="gd-card pa-5" Style="height: 100%;" data-usage>
+    <MudText Typo="Typo.h6" HtmlTag="h2">Usage now</MudText>
+
+    @if (Sample is null)
+    {
+        <MudText Class="gd-muted mt-1">Measuring…</MudText>
+    }
+    else if (Sample.Host is not { } host)
+    {
+        <MudText Class="gd-muted mt-1" data-unread>The panel could not read what the host uses. It keeps trying.</MudText>
+    }
+    else
+    {
+        <dl class="gd-stats mt-3">
+            <div data-stat="memory">
+                <dt class="gd-label">RAM</dt>
+                <dd>@host.MemoryUsed <span class="gd-muted">of @host.Memory</span></dd>
+            </div>
+            <div data-stat="cpu">
+                <dt class="gd-label">CPU</dt>
+                <dd>@(host.CpuPercent is { } cpu ? UsageText.Percent(cpu) : "…") <span class="gd-muted">of @host.Cores cores</span></dd>
+            </div>
+            <div data-stat="load">
+                <dt class="gd-label">Load</dt>
+                <dd>@UsageText.Load(host.Load)</dd>
+            </div>
+            @if (host.SwapUsed > MemorySize.Zero)
+            {
+                <div data-stat="swap">
+                    <dt class="gd-label">Swap</dt>
+                    <dd>@host.SwapUsed</dd>
+                </div>
+            }
+        </dl>
+
+        @if (Waits(host) is { } waits)
+        {
+            <MudText Typo="Typo.body2" Class="mt-3" Color="Strained(host) ? Color.Warning : Color.Inherit" data-waits>@waits</MudText>
+        }
+    }
+
+    @if (Sample is { ServersRead: false })
+    {
+        <MudText Typo="Typo.caption" Class="gd-muted d-block mt-2" data-servers-unread>
+            Docker cannot be asked, so what each server uses is not known.
+        </MudText>
+    }
+</MudPaper>
+
+@code {
+    /// <summary>Tasks waiting this share of the time or more is felt in games.</summary>
+    public const double StrainedPercent = 10;
+
+    /// <summary>The latest sample; null before the first.</summary>
+    [Parameter]
+    public UsageSample? Sample { get; set; }
+
+    private static string? Waits(HostSample host) => (host.CpuWaitPercent, host.MemoryWaitPercent) switch
+    {
+        ({ } cpu, { } memory) => $"Tasks waited for a core {UsageText.Percent(cpu)} of the time, and for memory {UsageText.Percent(memory)}.",
+        ({ } cpu, null) => $"Tasks waited for a core {UsageText.Percent(cpu)} of the time.",
+        (null, { } memory) => $"Tasks waited for memory {UsageText.Percent(memory)} of the time.",
+        _ => null,
+    };
+
+    private static bool Strained(HostSample host) =>
+        host.CpuWaitPercent >= StrainedPercent || host.MemoryWaitPercent >= StrainedPercent;
+}
