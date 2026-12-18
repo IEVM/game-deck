@@ -17,4 +17,26 @@ public sealed record UsageMinute(DateTimeOffset Minute, ServerId? Server, UsageF
 /// <param name="Average">The readings' average, weighted by the time each covers.</param>
 /// <param name="Peak">The highest reading.</param>
 /// <param name="Covered">The time the readings cover together.</param>
-public readonly record struct UsageFigure(double Average, double Peak, TimeSpan Covered);
+public readonly record struct UsageFigure(double Average, double Peak, TimeSpan Covered)
+{
+    /// <summary>
+    /// The figures of a longer stretch made of shorter ones, weighted by the time each
+    /// covers in turn; null if none covers any time.
+    /// </summary>
+    public static UsageFigure? Combine(IEnumerable<UsageFigure> figures)
+    {
+        ArgumentNullException.ThrowIfNull(figures);
+
+        double weighted = 0;
+        var peak = double.MinValue;
+        var covered = TimeSpan.Zero;
+        foreach (var figure in figures.Where(figure => figure.Covered > TimeSpan.Zero))
+        {
+            weighted += figure.Average * figure.Covered.TotalSeconds;
+            peak = Math.Max(peak, figure.Peak);
+            covered += figure.Covered;
+        }
+
+        return covered == TimeSpan.Zero ? null : new UsageFigure(weighted / covered.TotalSeconds, peak, covered);
+    }
+}
