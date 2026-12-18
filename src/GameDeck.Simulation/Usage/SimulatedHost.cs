@@ -8,7 +8,8 @@ namespace GameDeck.Simulation.Usage;
 /// The machine the <see cref="SimulatedContainerRuntime"/> runs on. Its RAM is the
 /// runtime's <see cref="SimulatedContainerRuntime.HostMemory"/>; what it uses is the
 /// system's share and what the running containers use. What did not fit is in swap, and
-/// counts as time waited for memory; CPU wanted beyond its cores as time waited for a core.
+/// counts as time waited for memory; CPU beyond its cores as time waited for a core. A
+/// container held to a CPU limit counts with what the limit lets it use.
 /// </summary>
 /// <remarks>
 /// Its counters grow at the rate seen when it is read, for the whole time since the reading
