@@ -124,9 +124,9 @@
     </MudItem>
 </MudGrid>
 
-<div class="gd-label mb-3">The last minutes: Valheim stopped for a while, and Docker missed a reading</div>
+<div class="gd-label mb-3">Usage over time: live, Valheim stopped for a while and Docker missed a reading; longer stretches from made-up history with a gap</div>
 <div class="mb-10">
-    <UsageChartsCard Samples="History" Servers="HistoryServers" />
+    <UsageChartsCard Samples="History" Servers="HistoryServers" History="MadeUpHistory" />
 </div>
 
 <MudText Typo="Typo.overline" Class="gd-eyebrow">03 / Building blocks</MudText>
@@ -249,6 +249,45 @@
             new HostSample(MemorySize.FromGibibytes(32), used, MemorySize.Zero, Cores: 8, busy, 0.5, 0, Load: busy / 12.5),
             ServersRead: index != 50,
             index == 50 ? new Dictionary<ServerId, ServerSample>() : servers);
+    }
+
+    /// <summary>Made-up history for the longer stretches, nothing kept for a while a third of the way in.</summary>
+    private static Task<IReadOnlyList<UsageStep>> MadeUpHistory(UsageRange range, CancellationToken cancellationToken)
+    {
+        var end = History[^1].At;
+        IReadOnlyList<UsageStep> steps = [.. Enumerable.Range(0, range.Steps).Select(index =>
+        {
+            var at = end - (range.Step * (range.Steps - index));
+            if (index / (range.Steps / 12) == 4)
+            {
+                return new UsageStep(at, null, new Dictionary<ServerId, UsageSummary>());
+            }
+
+            var wave = Math.Sin(index / 9.0);
+            var servers = new Dictionary<ServerId, UsageSummary>
+            {
+                [HistoryServers[0].Id] = MadeUp(5.6 + (0.6 * wave), 22 + (8 * wave)),
+                [HistoryServers[2].Id] = MadeUp(0.9, 2 + (2 * Math.Max(0, wave))),
+            };
+            if (index % 40 < 25)
+            {
+                servers[HistoryServers[1].Id] = MadeUp(3.1, 14 + (4 * Math.Cos(index / 5.0)));
+            }
+
+            var host = MadeUp(
+                4.6 + servers.Values.Sum(server => server.Memory.Average / (1024.0 * 1024 * 1024)),
+                6 + servers.Values.Sum(server => server.Cpu!.Value.Average));
+            return new UsageStep(at, host, servers);
+        })];
+        return Task.FromResult(steps);
+    }
+
+    private static UsageSummary MadeUp(double gibibytes, double cpu)
+    {
+        var memory = gibibytes * 1024 * 1024 * 1024;
+        return new UsageSummary(
+            new UsageFigure(memory, memory * 1.15, TimeSpan.FromMinutes(1)),
+            new UsageFigure(cpu, Math.Min(100, cpu * 1.6), TimeSpan.FromMinutes(1)));
     }
 
     private void Start(Server server) =>

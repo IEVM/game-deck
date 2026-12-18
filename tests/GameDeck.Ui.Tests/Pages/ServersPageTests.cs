@@ -204,7 +204,9 @@ public sealed partial class ServersPageTests : PageTests
         var page = Render<Servers>();
 
         page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Running"));
-        page.FindAll("button").ShouldBeEmpty();
+        // Only the choice of what the usage charts show, which changes nothing.
+        page.FindAll("button").ShouldNotBeEmpty();
+        page.FindAll("button").ShouldAllBe(button => button.Closest("[data-spans], [data-measures]") != null);
         page.FindAll("[data-server] a").ShouldBeEmpty();
         page.FindAll("[data-container]").ShouldBeEmpty();
     }

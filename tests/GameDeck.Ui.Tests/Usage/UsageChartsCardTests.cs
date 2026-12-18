@@ -3,23 +3,20 @@ using GameDeck.Core;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Usage;
 using GameDeck.Ui.Components.Usage;
+using GameDeck.Ui.Tests.Pages;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Time.Testing;
 using MudBlazor;
-using MudBlazor.Services;
 
 namespace GameDeck.Ui.Tests.Usage;
 
-public sealed class UsageChartsCardTests : BunitContext
+/// <summary>The usage charts, on the panel's own services, with its history.</summary>
+public sealed class UsageChartsCardTests : PageTests
 {
     private static readonly ServerSummary _minecraft = new(new ServerId(Guid.NewGuid()), "Minecraft", "minecraft", DateTimeOffset.UnixEpoch);
 
-    public UsageChartsCardTests()
-    {
-        Services.AddMudServices();
-        Services.AddSingleton<TimeProvider>(new FakeTimeProvider());
-        JSInterop.Mode = JSRuntimeMode.Loose;
-    }
+    private IUsageHistory History => Panel.Provider.GetRequiredService<IUsageHistory>();
+
+    private DateTimeOffset Now => Panel.Time.GetUtcNow();
 
     [Fact]
     public void Waits_for_a_second_sample_before_drawing()
@@ -35,7 +32,7 @@ public sealed class UsageChartsCardTests : BunitContext
     {
         var card = Show(Sample(0), Sample(1));
 
-        card.Find("[data-usage-charts] h2").TextContent.ShouldBe("Last 10 minutes");
+        card.Find("[data-usage-charts] h2").TextContent.ShouldBe("Usage over time");
         card.FindAll("[data-legend] [data-line]").Select(line => line.TextContent).ShouldBe(["Whole host", "Minecraft"]);
 
         var charts = card.FindComponents<MudChart<double>>();
@@ -73,10 +70,86 @@ public sealed class UsageChartsCardTests : BunitContext
         card.FindAll("[data-legend] [data-line]").Select(line => line.TextContent).ShouldBe(["Whole host", "Minecraft"]);
     }
 
-    private IRenderedComponent<UsageChartsCard> Show(params UsageSample[] samples) =>
+    [Fact]
+    public void Offers_average_or_peak_only_for_the_history()
+    {
+        var card = Show(Sample(0), Sample(1));
+
+        card.FindAll("[data-measures]").ShouldBeEmpty();
+        Choose(card, "[data-spans]", "1 h");
+        card.FindAll("[data-measures]").ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Shows_a_range_of_the_history_its_averages_or_peaks()
+    {
+        var minecraft = await AddServerAsync();
+        var minute = Now - TimeSpan.FromMinutes(10);
+        await History.AddAsync(
+        [
+            new UsageMinute(minute, null, Gib(8, 12), new UsageFigure(30, 90, TimeSpan.FromMinutes(1))),
+            new UsageMinute(minute, minecraft.Id, Gib(4, 6), null),
+        ], Cancellation);
+        var card = Show([minecraft], Sample(0), Sample(1));
+
+        Choose(card, "[data-spans]", "1 h");
+
+        card.WaitForAssertion(() => card.FindAll("[data-legend] [data-line]").Select(line => line.TextContent).ShouldBe(["Whole host", "Minecraft"]));
+        var memory = card.FindComponents<MudChart<double>>()[0].Instance;
+        // A point for every step; the host's area only where it was measured.
+        memory.ChartSeries[1].Data.Points.Count.ShouldBe(UsageRange.Hour.Steps);
+        Drawn(memory.ChartSeries[0]).ShouldBe([8]);
+        Drawn(memory.ChartSeries[1]).ShouldBe([4]);
+        Drawn(card.FindComponents<MudChart<double>>()[1].Instance.ChartSeries[0]).ShouldBe([30]);
+
+        Choose(card, "[data-measures]", "Peak");
+
+        memory = card.FindComponents<MudChart<double>>()[0].Instance;
+        Drawn(memory.ChartSeries[0]).ShouldBe([12]);
+        Drawn(memory.ChartSeries[1]).ShouldBe([6]);
+        Drawn(card.FindComponents<MudChart<double>>()[1].Instance.ChartSeries[0]).ShouldBe([90]);
+    }
+
+    [Fact]
+    public async Task Reads_the_history_again_once_a_step_has_passed()
+    {
+        var card = Show(Sample(0), Sample(1));
+        Choose(card, "[data-spans]", "1 h");
+        card.WaitForAssertion(() => card.Find("[data-charts-empty]").TextContent.ShouldBe(
+            "Nothing is kept for this stretch yet. The panel keeps each minute once it has ended."));
+
+        await History.AddAsync([new UsageMinute(Now, null, Gib(8, 8), null)], Cancellation);
+        Panel.Time.Advance(UsageRange.Hour.Step);
+
+        // As when the next sample comes.
+        card.Render(parameters => parameters.Add(chart => chart.Samples, [Sample(0), Sample(1), Sample(2)]));
+
+        card.WaitForAssertion(() => card.FindAll("[data-legend] [data-line]").Select(line => line.TextContent).ShouldBe(["Whole host"]));
+    }
+
+    private IRenderedComponent<UsageChartsCard> Show(params UsageSample[] samples) => Show([_minecraft], samples);
+
+    private IRenderedComponent<UsageChartsCard> Show(IReadOnlyList<ServerSummary> servers, params UsageSample[] samples) =>
         Render<UsageChartsCard>(parameters => parameters
             .Add(card => card.Samples, samples)
-            .Add(card => card.Servers, [_minecraft]));
+            .Add(card => card.Servers, servers));
+
+    private static void Choose(IRenderedComponent<UsageChartsCard> card, string group, string label) =>
+        card.FindAll($"{group} button").Single(button => button.TextContent.Trim() == label).Click();
+
+    /// <summary>The values of the points drawn, without the gaps.</summary>
+    private static double[] Drawn(ChartSeries<double> series) =>
+        [.. series.Data.Points.Where(point => point.HasValue).Select(point => point.Y)];
+
+    private static UsageFigure Gib(double average, double peak) =>
+        new(average * 1024 * 1024 * 1024, peak * 1024 * 1024 * 1024, TimeSpan.FromMinutes(1));
+
+    private async Task<ServerSummary> AddServerAsync()
+    {
+        var server = new Server(ServerId.New(), "Minecraft", "minecraft", Now);
+        await Panel.Provider.GetRequiredService<IServerStore>().AddAsync(server, Cancellation);
+        return ServerSummary.Of(server);
+    }
 
     private static UsageSample Sample(int index) => new(
         DateTimeOffset.UnixEpoch.AddSeconds(10 * index),
