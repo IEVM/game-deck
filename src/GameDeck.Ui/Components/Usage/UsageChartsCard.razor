@@ -1,16 +1,36 @@
-@* What the host and each server used over the last minutes, as the sampler kept it: RAM
-   up to all the host has, and CPU up to all its cores, so the height shows how full the
-   host was. The host is the filled area, each server a line. *@
+@* What the host and each server used over time: the last minutes live, or a range of the
+   history, its averages or its peaks. RAM up to all the host has and CPU up to all its
+   cores, so the height shows how full the host was. The host is the filled area, each
+   server a line. *@
 @using System.Globalization
 @using MudBlazor.Charts
+@implements IDisposable
 @inject TimeProvider Time
+@inject UsageHistoryReader Reader
 
 <MudPaper Outlined="true" Class="gd-card pa-5" data-usage-charts>
-    <MudText Typo="Typo.h6" HtmlTag="h2">Last @UsageSampler.Kept.TotalMinutes.ToString("0", CultureInfo.InvariantCulture) minutes</MudText>
+    <div class="d-flex flex-wrap align-center justify-space-between gap-3">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Usage over time</MudText>
+        <div class="d-flex flex-wrap gap-3">
+            @if (_span.Range is not null)
+            {
+                <MudToggleGroup T="UsageMeasure" Value="_measure" ValueChanged="Measure" Size="Size.Small" Color="Color.Primary" aria-label="Figure drawn" data-measures>
+                    <MudToggleItem Value="UsageMeasure.Average" Text="Average" />
+                    <MudToggleItem Value="UsageMeasure.Peak" Text="Peak" />
+                </MudToggleGroup>
+            }
+            <MudToggleGroup T="UsageSpan" Value="_span" ValueChanged="ShowAsync" Size="Size.Small" Color="Color.Primary" aria-label="Time shown" data-spans>
+                @foreach (var span in UsageSpan.All)
+                {
+                    <MudToggleItem Value="span" Text="@span.Label" />
+                }
+            </MudToggleGroup>
+        </div>
+    </div>
 
     @if (_lines is null)
     {
-        <MudText Class="gd-muted mt-1">The charts fill in as the panel measures.</MudText>
+        <MudText Class="gd-muted mt-3" data-charts-empty>@_waiting</MudText>
     }
     else
     {
@@ -18,7 +38,7 @@
             <MudItem xs="12" md="6">
                 <figure class="gd-chart" data-chart="memory">
                     <figcaption class="gd-label">RAM</figcaption>
-                    <MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="Series(_lines.Memory)" ChartOptions="Options(_lines.Memory, _lines.HostMemory, Memory)" Width="100%" Height="@Height" />
+                    <MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="Series(_lines.Memory)" ChartOptions="Options(_lines.Memory, HostMemory(), Memory)" Width="100%" Height="@Height" />
                 </figure>
             </MudItem>
             <MudItem xs="12" md="6">
@@ -42,9 +62,20 @@
 @code {
     private const string Height = "220px";
 
-    private UsageLines? _lines;
+    private readonly CancellationTokenSource _disposed = new();
+    private UsageSpan _span = UsageSpan.Live;
+    private UsageMeasure _measure = UsageMeasure.Average;
 
-    /// <summary>The samples to draw, oldest first.</summary>
+    // The history of _loadedSpan, read at _loadedAt; null before the first is read.
+    private IReadOnlyList<UsageStep>? _steps;
+    private UsageSpan? _loadedSpan;
+    private DateTimeOffset _loadedAt;
+    private bool _loading;
+
+    private UsageLines? _lines;
+    private string _waiting = "";
+
+    /// <summary>The sampler's recent samples, oldest first.</summary>
     [Parameter, EditorRequired]
     public IReadOnlyList<UsageSample> Samples { get; set; } = [];
 
@@ -52,9 +83,77 @@
     [Parameter, EditorRequired]
     public IReadOnlyList<ServerSummary> Servers { get; set; } = [];
 
-    protected override void OnParametersSet() =>
-        // One sample makes a dot, not a line.
-        _lines = Samples.Count < 2 ? null : UsageLines.From(Samples, Servers, Time.LocalTimeZone);
+    /// <summary>Where the history comes from: the panel's own unless set, as the style guide does.</summary>
+    [Parameter]
+    public Func<UsageRange, CancellationToken, Task<IReadOnlyList<UsageStep>>>? History { get; set; }
+
+    // A new sample comes every few seconds; the history is read again once a step has passed.
+    protected override Task OnParametersSetAsync() => RefreshAsync();
+
+    private async Task ShowAsync(UsageSpan span)
+    {
+        _span = span;
+        await RefreshAsync();
+    }
+
+    private void Measure(UsageMeasure measure)
+    {
+        _measure = measure;
+        Draw();
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (_span.Range is { } range && !_loading && (_loadedSpan != _span || Time.GetUtcNow() - _loadedAt >= range.Step))
+        {
+            var span = _span;
+            _loading = true;
+            Draw();
+            try
+            {
+                _steps = await (History ?? Reader.ReadAsync)(range, _disposed.Token);
+                _loadedSpan = span;
+                _loadedAt = Time.GetUtcNow();
+            }
+            catch (OperationCanceledException) when (_disposed.IsCancellationRequested)
+            {
+                // The page was left while reading.
+                return;
+            }
+            finally
+            {
+                _loading = false;
+            }
+
+            // Chosen again while reading: read what is chosen now.
+            if (_span != span)
+            {
+                await RefreshAsync();
+                return;
+            }
+        }
+
+        Draw();
+    }
+
+    private void Draw()
+    {
+        var zone = Time.LocalTimeZone;
+        (_lines, _waiting) = _span.Range is null
+            // One sample makes a dot, not a line.
+            ? Samples.Count < 2
+                ? (null, "The charts fill in as the panel measures.")
+                : (UsageLines.From([.. Samples.Select(UsageMoment.Of)], Servers, zone), "")
+            : _loadedSpan != _span || _steps is null
+                ? (null, "Reading the history…")
+                : _steps.All(step => step.Host is null && step.Servers.Count == 0)
+                    ? (null, "Nothing is kept for this stretch yet. The panel keeps each minute once it has ended.")
+                    : (UsageLines.From([.. _steps.Select(step => UsageMoment.Of(step, _measure))], Servers, zone), "");
+    }
+
+    /// <summary>The RAM the host has, in GiB, as last read; null if it could not be.</summary>
+    private double? HostMemory() =>
+        Samples.LastOrDefault(sample => sample.Host is not null)?.Host is { } host ? (double)host.Memory.Gibibytes : null;
 
     private static List<ChartSeries<double>> Series(IReadOnlyList<UsageLine> lines) =>
     [
@@ -99,7 +198,7 @@
     }
 
     /// <summary>The options of a chart whose axis ends at <paramref name="max"/>, in four steps.</summary>
-    private static TimeSeriesChartOptions Options(IReadOnlyList<UsageLine> lines, double? max, Func<double, string> format) => new()
+    private TimeSeriesChartOptions Options(IReadOnlyList<UsageLine> lines, double? max, Func<double, string> format) => new()
     {
         ChartPalette = [.. Drawn(lines).Select(line => line.Colour)],
         ShowLegend = false,
@@ -115,9 +214,11 @@
         // Whole steps that reach the top in four, so 32 GiB ends at 32 GiB rather than 40.
         YAxisTicks = max is { } top ? Math.Max(1, (int)Math.Ceiling(top / 4)) : 0,
         YAxisToStringFunc = format,
-        TimeLabelFormat = "HH:mm",
-        TimeLabelSpacing = TimeSpan.FromMinutes(2),
-        TooltipTimeLabelFormat = "HH:mm:ss",
+        TimeLabelFormat = _span.TimeLabelFormat,
+        TimeLabelSpacing = _span.TimeLabelSpacing,
+        // Labels on whole hours and days, not wherever the first point happens to be.
+        TimeLabelSpacingRounding = true,
+        TooltipTimeLabelFormat = _span.TooltipTimeFormat,
         TooltipTitleFormat = "{{SERIES_NAME}} · {{X_VALUE}}",
         TooltipSubtitleFormat = "{{Y_AXIS_VALUE}}",
     };
@@ -125,4 +226,10 @@
     private static string Memory(double gibibytes) => $"{gibibytes.ToString("0.#", CultureInfo.InvariantCulture)} GiB";
 
     private static string Percent(double percent) => $"{percent.ToString("0", CultureInfo.InvariantCulture)} %";
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
 }

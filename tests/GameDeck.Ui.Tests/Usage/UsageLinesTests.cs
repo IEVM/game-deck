@@ -26,7 +26,7 @@ public sealed class UsageLinesTests
     [Fact]
     public void The_host_comes_first_then_each_server_that_ran_in_the_order_listed()
     {
-        var lines = UsageLines.From(
+        var lines = Lines(
             [Sample(0, (_valheim, Used(3, 10))), Sample(1, (_minecraft, Used(6, 25)))],
             [_minecraft, _terraria, _valheim],
             TimeZoneInfo.Utc);
@@ -38,13 +38,12 @@ public sealed class UsageLinesTests
             ("Valheim", GameDeckTheme.ChartColours[1]),
         ]);
         lines.Cpu.Select(line => line.Name).ShouldBe(lines.Memory.Select(line => line.Name));
-        lines.HostMemory.ShouldBe(32);
     }
 
     [Fact]
     public void Each_line_has_a_point_for_every_sample_with_a_gap_where_nothing_was_measured()
     {
-        var lines = UsageLines.From(
+        var lines = Lines(
             [
                 Sample(0, (_minecraft, Used(6, null))),
                 Sample(1, (_minecraft, Used(6.5m, 25))) with { Host = null },
@@ -65,17 +64,10 @@ public sealed class UsageLinesTests
     {
         var zurich = TimeZoneInfo.FindSystemTimeZoneById("Europe/Zurich");
 
-        var lines = UsageLines.From([Sample(0), Sample(1)], [], zurich);
+        var lines = Lines([Sample(0), Sample(1)], [], zurich);
 
         lines.Memory[0].Points.Select(point => point.At).ShouldBe(
             [new DateTime(2026, 12, 18, 21, 0, 0), new DateTime(2026, 12, 18, 21, 0, 10)]);
-    }
-
-    [Fact]
-    public void The_host_size_is_its_latest_reading_and_unknown_without_one()
-    {
-        UsageLines.From([Sample(0), Sample(1) with { Host = null }], [], TimeZoneInfo.Utc).HostMemory.ShouldBe(32);
-        UsageLines.From([Sample(0) with { Host = null }], [], TimeZoneInfo.Utc).HostMemory.ShouldBeNull();
     }
 
     [Fact]
@@ -85,7 +77,7 @@ public sealed class UsageLinesTests
         var running = servers.Select(server => (server, Used(1, 5))).ToArray();
         var named = GameDeckTheme.ChartColours.Count - 1;
 
-        var lines = UsageLines.From(
+        var lines = Lines(
             [
                 Sample(0, running),
                 Sample(1, [.. running[..^1], (servers[^1], Used(1, null))]),
@@ -103,6 +95,9 @@ public sealed class UsageLinesTests
         Values(lines.Memory[^1]).ShouldBe([3, 3, null]);
         Values(lines.Cpu[^1]).ShouldBe([15, null, null]);
     }
+
+    private static UsageLines Lines(UsageSample[] samples, IReadOnlyList<ServerSummary> servers, TimeZoneInfo zone) =>
+        UsageLines.From([.. samples.Select(UsageMoment.Of)], servers, zone);
 
     private static UsageSample Sample(int index, params (ServerSummary Server, ServerSample Used)[] running) => new(
         _start.AddSeconds(10 * index),
