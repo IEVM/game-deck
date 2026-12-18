@@ -457,7 +457,8 @@
     background: var(--mud-palette-lines-default);
 }
 
-.gd-capacity-legend {
+/* A legend in words, each name after a small swatch of its colour. */
+.gd-legend {
     display: flex;
     flex-wrap: wrap;
     gap: 6px 20px;
@@ -467,10 +468,18 @@
     color: var(--mud-palette-text-secondary);
 }
 
-.gd-capacity-legend strong {
+.gd-legend strong {
     margin-left: 4px;
     color: var(--mud-palette-text-primary);
     font-weight: 600;
+}
+
+.gd-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 2px;
 }
 
 /* Figures side by side, each a small caption over its value: the usage card's. */
@@ -492,10 +501,3 @@
     font-weight: 400;
 }
 
-.gd-capacity-swatch {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    margin-right: 6px;
-    border-radius: 2px;
-}

@@ -31,14 +31,14 @@
             }
         </div>
 
-        <ul class="gd-capacity-legend mt-3">
-            <li data-part="baseline"><span class="gd-capacity-swatch gd-capacity-baseline"></span>Host and other services <strong>@forecast.Limits.Baseline</strong></li>
-            <li data-part="reserve"><span class="gd-capacity-swatch gd-capacity-reserve"></span>Reserve <strong>@forecast.Limits.Reserve</strong></li>
+        <ul class="gd-legend mt-3">
+            <li data-part="baseline"><span class="gd-swatch gd-capacity-baseline"></span>Host and other services <strong>@forecast.Limits.Baseline</strong></li>
+            <li data-part="reserve"><span class="gd-swatch gd-capacity-reserve"></span>Reserve <strong>@forecast.Limits.Reserve</strong></li>
             @foreach (var server in forecast.Servers)
             {
-                <li data-part="server"><span class="gd-capacity-swatch gd-capacity-server"></span>@server.Name <strong>@server.MemoryToPlanFor</strong></li>
+                <li data-part="server"><span class="gd-swatch gd-capacity-server"></span>@server.Name <strong>@server.MemoryToPlanFor</strong></li>
             }
-            <li data-part="free"><span class="gd-capacity-swatch gd-capacity-free"></span>Left <strong>@Max(forecast.Free, MemorySize.Zero)</strong></li>
+            <li data-part="free"><span class="gd-swatch gd-capacity-free"></span>Left <strong>@Max(forecast.Free, MemorySize.Zero)</strong></li>
         </ul>
         <MudText Typo="Typo.caption" Class="gd-muted d-block mt-2" data-plan-note>
             What each server is planned to use, not what it uses: Docker does not hold a server to its plan.
