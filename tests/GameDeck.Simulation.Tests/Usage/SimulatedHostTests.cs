@@ -84,6 +84,24 @@ public sealed class SimulatedHostTests
     }
 
     [Fact]
+    public async Task A_container_held_to_a_CPU_limit_counts_with_what_it_may_use()
+    {
+        _runtime.Add(new SimulatedContainer("palworld", "thijsvanloef/palworld-server-docker")
+        {
+            State = ContainerState.Running,
+            Cpu = 4,
+            CpuLimit = 2,
+        });
+        _time.Advance(TimeSpan.FromSeconds(10));
+
+        var usage = await _host.ReadAsync(Cancellation);
+
+        // Enshrouded's 1.5 cores and the 2 Palworld may use.
+        usage.CpuBusy.ShouldBe(TimeSpan.FromSeconds(35));
+        usage.Load.ShouldBe(3.5);
+    }
+
+    [Fact]
     public void A_host_has_at_least_one_core() =>
         Should.Throw<ArgumentOutOfRangeException>(() => _host.Cores = 0);
 }
