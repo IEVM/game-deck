@@ -53,6 +53,26 @@ public sealed partial class ServersPageTests
     }
 
     [Fact]
+    public async Task The_last_minutes_are_charted_with_a_line_for_each_server_that_ran()
+    {
+        Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server") { State = ContainerState.Running });
+        Panel.Containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));
+        await Panel.StartContainerMonitorAsync();
+        await AdoptAsync("Minecraft", "minecraft");
+        await AdoptAsync("Valheim", "valheim");
+        var sampler = Panel.StartUsageSampler();
+        await Eventually.TrueAsync(() => sampler.Recent.Count == 1);
+
+        var page = Render<Servers>();
+        page.WaitForAssertion(() => page.Find("[data-usage-charts]").TextContent.ShouldContain("The charts fill in as the panel measures."));
+
+        Panel.Time.Advance(UsageSampler.WatchedInterval);
+
+        page.WaitForAssertion(() => page.FindAll("[data-legend] [data-line]").Select(line => line.TextContent).ShouldBe(["Whole host", "Minecraft"]));
+        page.FindAll("[data-chart]").Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task Usage_is_sampled_more_often_only_while_the_page_is_open()
     {
         var sampler = Panel.StartUsageSampler();

@@ -34,7 +34,10 @@
             <CapacityCard Forecast="_forecast" Error="@_forecastError" IsOwner="_isOwner" OnEdit="EditLimitsAsync" />
         </MudItem>
         <MudItem xs="12" md="6">
-            <UsageCard Sample="_usage" />
+            <UsageCard Sample="Latest" />
+        </MudItem>
+        <MudItem xs="12">
+            <UsageChartsCard Samples="_recent" Servers="_servers" />
         </MudItem>
     </MudGrid>
 }
@@ -82,7 +85,7 @@ else
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="ColourOf(state)" Icon="@Icons.Material.Filled.Circle" Class="ml-0">@Describe(state)</MudChip>
                         }
                     </div>
-                    @if (_usage?.Servers.GetValueOrDefault(server.Id) is { } used)
+                    @if (Latest?.Servers.GetValueOrDefault(server.Id) is { } used)
                     {
                         <MudText Typo="Typo.body2" Class="mt-3" data-used>
                             Uses @used.Memory@(used.CpuPercent is { } cpu ? $" and {UsageText.Percent(cpu)} of the CPU" : "")
@@ -208,7 +211,10 @@ else
     private bool _isOwner;
     private IReadOnlyDictionary<ServerId, ServerPermissions> _permissions = new Dictionary<ServerId, ServerPermissions>();
     private Actor _actor = Actor.Anonymous;
-    private UsageSample? _usage;
+    /// <summary>The sampler's samples of the last minutes, oldest first.</summary>
+    private IReadOnlyList<UsageSample> _recent = [];
+
+    private UsageSample? Latest => _recent.LastOrDefault();
     private IDisposable? _watching;
 
     [CascadingParameter]
@@ -224,7 +230,7 @@ else
         // Samples come more often while the page is open, and each is shown as it comes.
         _watching = Sampler.Watch();
         Sampler.Sampled += OnSampled;
-        _usage = Sampler.Recent.LastOrDefault();
+        _recent = Sampler.Recent;
 
         var user = (await AuthenticationState).User;
         _actor = user.ToActor();
@@ -475,7 +481,7 @@ else
 
     private void OnSampled(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
-        _usage = Sampler.Recent.LastOrDefault();
+        _recent = Sampler.Recent;
         StateHasChanged();
     });
 

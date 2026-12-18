@@ -60,4 +60,18 @@ public static class GameDeckTheme
             DrawerWidthLeft = "260px",
         },
     };
+
+    /// <summary>
+    /// The colours of a chart's lines, one for each thing drawn and kept with it, in this
+    /// order. Checked on the card surface for contrast and for colour blindness, in which
+    /// neighbours in the order stay apart.
+    /// </summary>
+    public static IReadOnlyList<string> ChartColours { get; } =
+        ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+
+    /// <summary>A whole drawn beneath its parts, such as the host under its servers: muted text's grey.</summary>
+    public const string ChartWholeColour = "#95a1b4";
+
+    /// <summary>What is left past the last chart colour, added up: disabled text's grey.</summary>
+    public const string ChartRestColour = "#657187";
 }
