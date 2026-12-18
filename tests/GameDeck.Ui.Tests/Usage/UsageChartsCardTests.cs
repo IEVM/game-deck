@@ -54,11 +54,23 @@ public sealed class UsageChartsCardTests : BunitContext
     [Fact]
     public void Leaves_a_gap_where_nothing_was_measured()
     {
-        var card = Show(Sample(0), Sample(1) with { Host = null });
+        var card = Show(Sample(0), Sample(1), Sample(2), Sample(3) with { Servers = new Dictionary<ServerId, ServerSample>() });
 
         var memory = card.FindComponents<MudChart<double>>()[0].Instance;
-        memory.ChartSeries[0].Data.Points.Select(point => point.HasValue).ShouldBe([true, false]);
-        memory.ChartSeries[1].Data.Points.Select(point => point.HasValue).ShouldBe([true, true]);
+        memory.ChartSeries[1].Data.Points.Select(point => point.HasValue).ShouldBe([true, true, true, false]);
+    }
+
+    [Fact]
+    public void Draws_each_piece_of_the_hosts_area_on_its_own()
+    {
+        // MudBlazor closes only the last piece of an area with gaps, and fills the rest wrongly.
+        var card = Show(Sample(0), Sample(1), Sample(2) with { Host = null }, Sample(3), Sample(4) with { Host = null });
+
+        var memory = card.FindComponents<MudChart<double>>()[0].Instance;
+        memory.ChartSeries.Select(series => (series.Name, series.Data.Points.Count)).ShouldBe([("Whole host", 2), ("Whole host", 1), ("Minecraft", 5)]);
+        memory.ChartSeries.ShouldAllBe(series => series.Data.Points.All(point => point.HasValue) || series.Name == "Minecraft");
+        memory.ChartOptions.ShouldNotBeNull().ChartPalette.ShouldBe([GameDeckTheme.ChartWholeColour, GameDeckTheme.ChartWholeColour, GameDeckTheme.ChartColours[0]]);
+        card.FindAll("[data-legend] [data-line]").Select(line => line.TextContent).ShouldBe(["Whole host", "Minecraft"]);
     }
 
     private IRenderedComponent<UsageChartsCard> Show(params UsageSample[] samples) =>
