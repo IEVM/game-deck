@@ -66,6 +66,12 @@ is_newer() {
   }'
 }
 
+# Whether cosign's image is here, downloaded if not. It is pinned by digest, so one that is
+# here already is the one asked for.
+have_cosign() {
+  docker image inspect "$cosign" >/dev/null 2>&1 || docker pull --quiet "$cosign" >/dev/null 2>&1
+}
+
 # Whether GameDeck's release workflow signed the SLSA provenance of the image at $1, a
 # reference by digest, so that it built the image from main. cosign says why not on
 # standard error.
@@ -296,6 +302,8 @@ apply() {
   reference=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repository:$version" \
     | grep "^$repository@sha256:" | head -n 1)
   [ -n "$reference" ] || { finish failed "Release $version has no digest from the registry; nothing was changed."; exit 1; }
+  have_cosign \
+    || { finish failed "Release $version could not be checked, as cosign could not be downloaded; nothing was changed."; exit 1; }
   if ! signed "$reference" 2>/dev/null; then
     finish refused "Release $version is not signed by GameDeck's release workflow; nothing was changed."
     exit 1
@@ -360,6 +368,7 @@ verify() { # <reference>
     *@sha256:*) ;;
     *) echo "usage: updater.sh verify <image>@sha256:<digest>" >&2; exit 2 ;;
   esac
+  have_cosign || { printf "%s could not be checked, as cosign could not be downloaded.\n" "$1" >&2; exit 1; }
   if signed "$1"; then
     printf "GameDeck's release workflow built and signed %s.\n" "$1"
   else

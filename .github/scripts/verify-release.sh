@@ -32,6 +32,14 @@ verify() { # <reference>
     "$updater_image" sh /deploy/updater.sh verify "$1"
 }
 
+# Downloaded first, a few times if need be, so a moment of trouble with the registry is not
+# taken for a release the updater refuses.
+for attempt in 1 2 3; do
+  docker pull --quiet "$cosign" >/dev/null && break
+  [ "$attempt" -lt 3 ] || fail "cosign's image could not be downloaded."
+  sleep 10
+done
+
 verify "$reference" || fail "The updater does not accept $reference."
 
 # cosign's own image is signed, but by sigstore's workflow, not GameDeck's.

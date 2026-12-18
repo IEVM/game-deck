@@ -201,7 +201,7 @@ The status says where the update stands, and how it ended:
 - `done`: the new release runs.
 - `rolled-back`: the new release did not become healthy, did not pass the check that its pages and Docker work, or the update was interrupted, so the previous one runs again, with its data as before the update. `/updates/install.log` in the updater says why. Also how going back to a backup by hand ends.
 - `refused`: the version is not a release, not newer than the installed one, or not signed by this repository's release workflow. Nothing was changed.
-- `failed`: the release could not be downloaded, there was no space for the backup, the update was interrupted before it changed the installation, or going back failed too; the message says which.
+- `failed`: the release, or cosign to check its signature, could not be downloaded, there was no space for the backup, the update was interrupted before it changed the installation, or going back failed too; the message says which.
 
 Before installing, the updater stops the panel and backs up its data and the installation's files to the `updates` volume, in `/updates/backups`; it keeps the last three. A backup has to fit with 64 MiB to spare, and the same again beside the data for going back, and it has to read back whole, before the oldest goes. The panel is down for that and while the new release starts, usually under a minute.
 

@@ -88,7 +88,9 @@ RUN printf '%s\n' \
   'exit 1' >/verify.sh
 ENTRYPOINT ["sh", "/verify.sh"]
 EOF
-docker build --quiet --tag "$cosign" --file "$work/Dockerfile.cosign" "$work" >/dev/null
+# Built again after the test without it.
+build_cosign() { docker build --quiet --tag "$cosign" --file "$work/Dockerfile.cosign" "$work" >/dev/null; }
+build_cosign
 
 # Installed as the install script installs it, with every container labelled as a test
 # container, the updater's included, and faster health checks. These are set in
@@ -238,6 +240,20 @@ fi
 update "$unsigned"
 expect refused "$good"
 [ "$(backups)" -eq 2 ] || fail "A refused update made a backup."
+
+# Without cosign, which cannot be downloaded either, as the stand-in is in no registry, a
+# release cannot be checked: that is not the same as unsigned.
+docker rmi "$cosign" >/dev/null
+update "$unsigned"
+expect failed "$good"
+said "could not be checked, as cosign could not be downloaded"
+checked=$(updater sh "$dir/updater.sh" verify "$rejected" 2>&1) && fail "verify accepts a release it could not check."
+case "$checked" in
+  *"could not be checked, as cosign could not be downloaded"*) ;;
+  *) fail "verify does not say it could not check the release: $checked" ;;
+esac
+[ "$(backups)" -eq 2 ] || fail "An update that could not check the release made a backup."
+build_cosign
 
 ask=ask_on_host update "$first"
 expect refused "$good"
