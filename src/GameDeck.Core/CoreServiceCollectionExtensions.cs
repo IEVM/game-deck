@@ -48,6 +48,8 @@ public static class CoreServiceCollectionExtensions
 
         services.AddSingleton<UsageSampler>();
         services.AddHostedService<UsageSamplerService>();
+        services.AddSingleton<UsageRecorder>();
+        services.AddHostedService<UsageRecorderService>();
 
         services.TryAddSingleton(InstalledRelease.Current);
         services.AddScoped<PanelUpdates>();

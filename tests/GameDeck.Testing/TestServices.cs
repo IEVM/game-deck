@@ -27,6 +27,7 @@ public sealed class TestServices : IAsyncDisposable
     private Task _monitoring = Task.CompletedTask;
     private Task _updates = Task.CompletedTask;
     private Task _sampling = Task.CompletedTask;
+    private Task _recording = Task.CompletedTask;
 
     private TestServices(InMemoryDatabase database, ServiceProvider provider, FakeTimeProvider time)
     {
@@ -107,6 +108,18 @@ public sealed class TestServices : IAsyncDisposable
     }
 
     /// <summary>
+    /// Starts the usage recorder, as the hosts do in the background, until these services
+    /// are disposed. It hears of samples from the moment it starts, so start it before the
+    /// sampler for the first sample to count.
+    /// </summary>
+    public UsageRecorder StartUsageRecorder()
+    {
+        var recorder = _provider.GetRequiredService<UsageRecorder>();
+        _recording = recorder.RunAsync(_stopping.Token);
+        return recorder;
+    }
+
+    /// <summary>
     /// Adds a running container as a server, one that takes <paramref name="saving"/> to
     /// stop, and begins stopping it as <paramref name="owner"/>: a server operation then
     /// runs until <see cref="Time"/> has moved on that far.
@@ -146,6 +159,7 @@ public sealed class TestServices : IAsyncDisposable
         await _monitoring;
         await _updates;
         await _sampling;
+        await _recording;
         _stopping.Dispose();
         await _provider.DisposeAsync();
         _database.Dispose();
