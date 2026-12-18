@@ -89,6 +89,39 @@ public sealed partial class ServersPageTests
     }
 
     [Fact]
+    public async Task Each_server_shows_the_most_RAM_it_used_next_to_its_plan()
+    {
+        Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server"));
+        Panel.Containers.Add(new SimulatedContainer("valheim", "lloesche/valheim-server"));
+        Panel.Containers.Add(new SimulatedContainer("palworld", "thijsvanloef/palworld-server-docker"));
+        await Panel.StartContainerMonitorAsync();
+        var minecraft = await AdoptAsync("Minecraft", "minecraft", Gib(6));
+        var valheim = await AdoptAsync("Valheim", "valheim");
+        await AdoptAsync("Palworld", "palworld");
+        var now = Panel.Time.GetUtcNow();
+        await Panel.Provider.GetRequiredService<IUsageHistory>().AddAsync(
+        [
+            ServerMinute(now.AddDays(-3), minecraft.Id, Gib(5)),
+            ServerMinute(now.AddMinutes(-1), valheim.Id, MemorySize.FromMebibytes(4608)),
+        ], Cancellation);
+        var dialogs = Render<MudDialogProvider>();
+
+        var page = Render<Servers>();
+
+        page.WaitForAssertion(() => PeakOf(page, "minecraft").ShouldBe("Peaked at 5 GiB in 30 days"));
+        page.Find("[data-server=minecraft] [data-peak]").ClassList.ShouldContain("gd-muted");
+        PeakOf(page, "valheim").ShouldBe("Peaked at 4.5 GiB in 30 days, more than planned");
+        page.Find("[data-server=valheim] [data-peak]").ClassList.ShouldContain("mud-warning-text");
+
+        // Not run in the last 30 days.
+        page.FindAll("[data-server=palworld] [data-peak]").ShouldBeEmpty();
+
+        ButtonIn(page.Find("[data-server=valheim]"), "Edit").Click();
+        dialogs.WaitForElement(".mud-dialog").TextContent
+            .ShouldContain("What the game needs at most; it used up to 4.5 GiB in the last 30 days. Leave it empty for the default, 4 GiB.");
+    }
+
+    [Fact]
     public async Task The_baseline_is_measured_until_the_owner_sets_it()
     {
         Panel.Containers.HostMemory = Gib(16);
@@ -267,6 +300,12 @@ public sealed partial class ServersPageTests
             [.. Enumerable.Range(1, BaselineMeasurement.LeastMinutes).Select(minute => new UsageMinute(now.AddMinutes(-minute), null, figure, null, figure))],
             Cancellation);
     }
+
+    private static UsageMinute ServerMinute(DateTimeOffset at, ServerId server, MemorySize peak) =>
+        new(at, server, new UsageFigure(peak.Bytes / 2, peak.Bytes, TimeSpan.FromMinutes(1)), null);
+
+    private static string PeakOf(IRenderedComponent<Servers> page, string containerName) =>
+        string.Join(' ', page.Find($"[data-server={containerName}] [data-peak]").TextContent.Split((char[])[' ', '\n'], StringSplitOptions.RemoveEmptyEntries));
 
     private static string SummaryOf(IRenderedComponent<Servers> page) =>
         page.Find("[data-capacity] [data-summary]").TextContent.Trim();

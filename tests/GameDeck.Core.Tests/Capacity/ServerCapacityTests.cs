@@ -316,6 +316,28 @@ public sealed partial class ServerCapacityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Everyone_signed_in_sees_the_most_RAM_each_server_used_in_30_days()
+    {
+        var minecraft = await AdoptAsync("Minecraft");
+        var valheim = await AdoptAsync("Valheim");
+        await AdoptAsync("Palworld");
+        var now = _services.Time.GetUtcNow();
+        await _services.Provider.GetRequiredService<IUsageHistory>().AddAsync(
+        [
+            ServerMinute(now.AddDays(-30).AddMinutes(-1), minecraft.Id, Gib(12).Bytes),
+            ServerMinute(now.AddDays(-30), minecraft.Id, Gib(6).Bytes),
+            ServerMinute(now.AddMinutes(-1), minecraft.Id, Gib(5).Bytes),
+            ServerMinute(now.AddMinutes(-1), valheim.Id, MemorySize.FromMebibytes(2560).Bytes),
+        ], Cancellation);
+        var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
+
+        var peaks = (await WithAsync(capacity => capacity.ListPeaksAsync(friend, Cancellation))).Value;
+
+        peaks.ShouldBe(new Dictionary<ServerId, MemorySize> { [minecraft.Id] = Gib(6), [valheim.Id] = MemorySize.FromMebibytes(2560) }, ignoreOrder: true);
+        (await WithAsync(capacity => capacity.ListPeaksAsync(Actor.Anonymous, Cancellation))).Error.ShouldBe(ServerErrors.NotSignedIn);
+    }
+
+    [Fact]
     public async Task Everyone_signed_in_sees_the_forecast_and_nobody_else()
     {
         var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
@@ -325,6 +347,9 @@ public sealed partial class ServerCapacityTests : IAsyncLifetime
     }
 
     private static MemorySize Gib(int gibibytes) => MemorySize.FromGibibytes(gibibytes);
+
+    private static UsageMinute ServerMinute(DateTimeOffset at, ServerId server, double peak) =>
+        new(at, server, new UsageFigure(peak / 2, peak, TimeSpan.FromMinutes(1)), null);
 
     /// <summary>Keeps an hour of minutes in which everything that is not a server used that much.</summary>
     private Task MeasureAsync(MemorySize rest)

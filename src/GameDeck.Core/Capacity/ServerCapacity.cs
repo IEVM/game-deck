@@ -2,6 +2,7 @@ using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
+using GameDeck.Core.Usage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 
@@ -10,19 +11,24 @@ namespace GameDeck.Core.Capacity;
 /// <summary>
 /// Plans the host's RAM: some is kept back for the host, measured or as the owner says, and
 /// as a reserve, and the owner says how much each server needs. A start that would need more than is free is refused, unless
-/// the owner starts it anyway. Everyone signed in sees the forecast.
+/// the owner starts it anyway. Everyone signed in sees the forecast, and the most RAM each
+/// server used, to plan by.
 /// </summary>
 public sealed partial class ServerCapacity(
     UserManager<User> users,
     IServerStore servers,
     ICapacityLimitsStore limits,
     BaselineMeasurement baseline,
+    IUsageHistory history,
     IContainerRuntime runtime,
     ServerOperations operations,
     IActivityLog activity,
     TimeProvider time,
     ILogger<ServerCapacity> logger)
 {
+    /// <summary>How far back <see cref="ListPeaksAsync"/> looks: as far as the history goes.</summary>
+    public static readonly TimeSpan PeakWindow = UsageRecorder.Kept;
+
     /// <summary>The forecast as it stands now.</summary>
     public async Task<Result<CapacityForecast>> ForecastAsync(Actor actor, CancellationToken cancellationToken = default)
     {
@@ -32,6 +38,22 @@ public sealed partial class ServerCapacity(
         }
 
         return await ForecastAsync(operations.Starting(), cancellationToken);
+    }
+
+    /// <summary>
+    /// The most RAM each server used in the last <see cref="PeakWindow"/>; a server that has
+    /// not run since is left out.
+    /// </summary>
+    public async Task<Result<IReadOnlyDictionary<ServerId, MemorySize>>> ListPeaksAsync(Actor actor, CancellationToken cancellationToken = default)
+    {
+        if (await users.FindActiveAsync(actor) is null)
+        {
+            return ServerErrors.NotSignedIn;
+        }
+
+        var peaks = await history.ListPeaksAsync(time.GetUtcNow() - PeakWindow, cancellationToken);
+        return Result.Success<IReadOnlyDictionary<ServerId, MemorySize>>(
+            peaks.ToDictionary(each => each.Key, each => new MemorySize((long)each.Value)));
     }
 
     /// <summary>Sets what is kept back from servers. For the owner only.</summary>

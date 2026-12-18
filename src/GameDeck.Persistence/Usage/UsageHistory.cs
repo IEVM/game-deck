@@ -28,6 +28,17 @@ internal sealed class UsageHistory(IDbContextFactory<GameDeckDbContext> contexts
     public Task<IReadOnlyList<UsageMinute>> ListHostAsync(DateTimeOffset from, CancellationToken cancellationToken = default) =>
         ListAsync(minutes => minutes.Where(minute => minute.Minute >= from && minute.ServerId == null), cancellationToken);
 
+    public async Task<IReadOnlyDictionary<ServerId, double>> ListPeaksAsync(DateTimeOffset from, CancellationToken cancellationToken = default)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken);
+        var peaks = await context.UsageMinutes.AsNoTracking()
+            .Where(minute => minute.Minute >= from && minute.ServerId != null)
+            .GroupBy(minute => minute.ServerId)
+            .Select(server => new { Server = server.Key, Peak = server.Max(minute => minute.MemoryPeak) })
+            .ToListAsync(cancellationToken);
+        return peaks.ToDictionary(each => each.Server!.Value, each => each.Peak);
+    }
+
     public async Task DeleteBeforeAsync(DateTimeOffset before, CancellationToken cancellationToken = default)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
