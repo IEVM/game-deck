@@ -58,17 +58,50 @@
 
     private static List<ChartSeries<double>> Series(IReadOnlyList<UsageLine> lines) =>
     [
-        .. lines.Select(line => new ChartSeries<double>
+        .. Drawn(lines).Select(line => new ChartSeries<double>
         {
             Name = line.Name,
             Data = new ChartData<double>([.. line.Points.Select(point => new ChartPoint<double>(point.At, point.Value ?? 0) { HasValue = point.Value is not null })]),
         }),
     ];
 
+    /// <summary>
+    /// The lines as MudBlazor draws them right: it closes only the last piece of an area
+    /// with gaps, so the host's area is drawn as a series for each piece without one.
+    /// </summary>
+    private static List<UsageLine> Drawn(IReadOnlyList<UsageLine> lines)
+    {
+        var drawn = new List<UsageLine>();
+        foreach (var line in lines)
+        {
+            if (line.Name != UsageLines.HostName)
+            {
+                drawn.Add(line);
+                continue;
+            }
+
+            var piece = new List<UsagePoint>();
+            foreach (var point in line.Points.Append(new UsagePoint(default, null)))
+            {
+                if (point.Value is not null)
+                {
+                    piece.Add(point);
+                }
+                else if (piece.Count > 0)
+                {
+                    drawn.Add(line with { Points = piece });
+                    piece = [];
+                }
+            }
+        }
+
+        return drawn;
+    }
+
     /// <summary>The options of a chart whose axis ends at <paramref name="max"/>, in four steps.</summary>
     private static TimeSeriesChartOptions Options(IReadOnlyList<UsageLine> lines, double? max, Func<double, string> format) => new()
     {
-        ChartPalette = [.. lines.Select(line => line.Colour)],
+        ChartPalette = [.. Drawn(lines).Select(line => line.Colour)],
         ShowLegend = false,
         LineDisplayType = LineDisplayType.Line,
         LineStrokeWidth = 2,
