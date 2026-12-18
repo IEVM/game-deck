@@ -25,6 +25,12 @@ internal sealed class StoredUsageMinute
 
     public double? CpuSeconds { get; private set; }
 
+    public double? RestAverage { get; private set; }
+
+    public double? RestPeak { get; private set; }
+
+    public double? RestSeconds { get; private set; }
+
     public static StoredUsageMinute From(UsageMinute minute) => new()
     {
         Minute = minute.Minute,
@@ -35,13 +41,20 @@ internal sealed class StoredUsageMinute
         CpuAverage = minute.Cpu?.Average,
         CpuPeak = minute.Cpu?.Peak,
         CpuSeconds = minute.Cpu?.Covered.TotalSeconds,
+        RestAverage = minute.Rest?.Average,
+        RestPeak = minute.Rest?.Peak,
+        RestSeconds = minute.Rest?.Covered.TotalSeconds,
     };
 
     public UsageMinute ToMinute() => new(
         Minute,
         ServerId,
         new UsageFigure(MemoryAverage, MemoryPeak, TimeSpan.FromSeconds(MemorySeconds)),
-        CpuAverage is { } average && CpuPeak is { } peak && CpuSeconds is { } seconds
-            ? new UsageFigure(average, peak, TimeSpan.FromSeconds(seconds))
-            : null);
+        Figure(CpuAverage, CpuPeak, CpuSeconds),
+        Figure(RestAverage, RestPeak, RestSeconds));
+
+    private static UsageFigure? Figure(double? average, double? peak, double? seconds) =>
+        average is { } knownAverage && peak is { } knownPeak && seconds is { } knownSeconds
+            ? new UsageFigure(knownAverage, knownPeak, TimeSpan.FromSeconds(knownSeconds))
+            : null;
 }

@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218143832_AddUsageHistory";
+    public override string LastMigrationId => "20261218155812_KeepUsageRest";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -266,6 +266,15 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long>("Minute")
                     .HasColumnType("INTEGER");
+
+                b.Property<double?>("RestAverage")
+                    .HasColumnType("REAL");
+
+                b.Property<double?>("RestPeak")
+                    .HasColumnType("REAL");
+
+                b.Property<double?>("RestSeconds")
+                    .HasColumnType("REAL");
 
                 b.Property<Guid?>("ServerId")
                     .HasColumnType("TEXT");

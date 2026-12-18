@@ -79,6 +79,46 @@ public sealed class UsageMinutesTests
     }
 
     [Fact]
+    public void The_hosts_minute_has_what_it_used_besides_the_servers_while_Docker_answered()
+    {
+        _minutes.Add(Sample(0, hostMemory: 9, hostCpu: 30, (_minecraft, Used(6, 25)), (_valheim, Used(2, 5))));
+        _minutes.Add(Sample(10, hostMemory: 9, hostCpu: 30, (_minecraft, Used(6, 25))));
+
+        // Without Docker its servers cannot be told from the rest, so the reading counts for the host only.
+        _minutes.Add(Sample(20, hostMemory: 9, hostCpu: 30) with { ServersRead = false });
+
+        var host = _minutes.Add(Sample(60, hostMemory: 8, hostCpu: 30)).Single(minute => minute.Server is null);
+
+        // 10 seconds at 1 GiB and 10 at 3 GiB besides the servers.
+        host.Memory.Covered.ShouldBe(TimeSpan.FromSeconds(30));
+        var rest = host.Rest.ShouldNotBeNull();
+        rest.Covered.ShouldBe(TimeSpan.FromSeconds(20));
+        rest.Average.ShouldBe(Gib(2), tolerance: 1);
+        rest.Peak.ShouldBe(Gib(3));
+    }
+
+    [Fact]
+    public void Besides_the_servers_the_host_uses_no_less_than_nothing()
+    {
+        // Docker counts some of a server's cache that the host counts as free.
+        _minutes.Add(Sample(0, hostMemory: 6, hostCpu: 30, (_minecraft, Used(7, 25))));
+
+        var host = _minutes.Add(Sample(60, hostMemory: 6, hostCpu: 30)).Single(minute => minute.Server is null);
+
+        host.Rest.ShouldNotBeNull().Average.ShouldBe(0);
+    }
+
+    [Fact]
+    public void Without_Docker_the_hosts_minute_has_nothing_besides_the_servers()
+    {
+        _minutes.Add(Sample(0, hostMemory: 8, hostCpu: 30) with { ServersRead = false });
+
+        var host = _minutes.Add(Sample(60, hostMemory: 8, hostCpu: 30)).ShouldHaveSingleItem();
+
+        host.Rest.ShouldBeNull();
+    }
+
+    [Fact]
     public void A_minute_without_readings_is_not_kept()
     {
         _minutes.Add(Sample(0, hostMemory: null, hostCpu: null));

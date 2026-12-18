@@ -7,7 +7,11 @@ namespace GameDeck.Core.Usage;
 /// <param name="Server">The server; null for the whole host.</param>
 /// <param name="Memory">The RAM in use, in bytes.</param>
 /// <param name="Cpu">The share of the host's CPU, in percent; null if no reading in the minute had it.</param>
-public sealed record UsageMinute(DateTimeOffset Minute, ServerId? Server, UsageFigure Memory, UsageFigure? Cpu);
+/// <param name="Rest">
+/// For the whole host, the RAM in use besides the servers, in bytes: the system, the panel
+/// and other services. Null for a server, and when Docker did not answer in the minute.
+/// </param>
+public sealed record UsageMinute(DateTimeOffset Minute, ServerId? Server, UsageFigure Memory, UsageFigure? Cpu, UsageFigure? Rest = null);
 
 /// <summary>
 /// What one figure, such as the RAM a server used, came to over a stretch of time: the

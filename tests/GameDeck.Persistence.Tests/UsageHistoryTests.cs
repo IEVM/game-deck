@@ -23,7 +23,12 @@ public sealed class UsageHistoryTests : IAsyncLifetime
     public async Task Lists_the_minutes_from_a_time_on_oldest_first_as_they_were_kept()
     {
         var server = await AddServerAsync("minecraft");
-        var host = new UsageMinute(Now, null, new UsageFigure(8e9, 9e9, TimeSpan.FromSeconds(60)), new UsageFigure(31.5, 80, TimeSpan.FromSeconds(50)));
+        var host = new UsageMinute(
+            Now,
+            null,
+            new UsageFigure(8e9, 9e9, TimeSpan.FromSeconds(60)),
+            new UsageFigure(31.5, 80, TimeSpan.FromSeconds(50)),
+            new UsageFigure(5e9, 5.5e9, TimeSpan.FromSeconds(40)));
         var started = new UsageMinute(Now, server, new UsageFigure(2e9, 2e9, TimeSpan.FromSeconds(10)), null);
         var earlier = host with { Minute = Now.AddMinutes(-1) };
         var tooEarly = host with { Minute = Now.AddMinutes(-2) };
@@ -32,6 +37,15 @@ public sealed class UsageHistoryTests : IAsyncLifetime
         await History.AddAsync([tooEarly, earlier], Cancellation);
 
         (await History.ListAsync(Now.AddMinutes(-1), Cancellation)).ShouldBe([earlier, host, started]);
+    }
+
+    [Fact]
+    public async Task Lists_the_hosts_minutes_from_a_time_on_without_the_servers()
+    {
+        var server = await AddServerAsync("minecraft");
+        await History.AddAsync([Minute(Now.AddMinutes(-2), null), Minute(Now.AddMinutes(-1), server), Minute(Now.AddMinutes(-1), null), Minute(Now, null)], Cancellation);
+
+        (await History.ListHostAsync(Now.AddMinutes(-1), Cancellation)).ShouldBe([Minute(Now.AddMinutes(-1), null), Minute(Now, null)]);
     }
 
     [Fact]
