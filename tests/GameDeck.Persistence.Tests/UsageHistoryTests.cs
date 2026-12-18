@@ -49,6 +49,26 @@ public sealed class UsageHistoryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Lists_each_servers_highest_reading_from_a_time_on()
+    {
+        var minecraft = await AddServerAsync("minecraft");
+        var valheim = await AddServerAsync("valheim");
+        await AddServerAsync("palworld");
+        await History.AddAsync(
+        [
+            Peak(Now.AddMinutes(-2), minecraft, 9e9),
+            Peak(Now.AddMinutes(-1), minecraft, 6e9),
+            Peak(Now, minecraft, 7e9),
+            Peak(Now, valheim, 3e9),
+            Peak(Now, null, 20e9),
+        ], Cancellation);
+
+        var peaks = await History.ListPeaksAsync(Now.AddMinutes(-1), Cancellation);
+
+        peaks.ShouldBe(new Dictionary<ServerId, double> { [minecraft] = 7e9, [valheim] = 3e9 }, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task Deletes_the_minutes_before_a_time()
     {
         UsageMinute[] minutes = [.. Enumerable.Range(0, 3).Select(minute => Minute(Now.AddMinutes(minute), null))];
@@ -83,6 +103,9 @@ public sealed class UsageHistoryTests : IAsyncLifetime
 
     private static UsageMinute Minute(DateTimeOffset at, ServerId? server) =>
         new(at, server, new UsageFigure(1e9, 1e9, TimeSpan.FromMinutes(1)), new UsageFigure(10, 10, TimeSpan.FromMinutes(1)));
+
+    private static UsageMinute Peak(DateTimeOffset at, ServerId? server, double peak) =>
+        new(at, server, new UsageFigure(peak / 2, peak, TimeSpan.FromMinutes(1)), null);
 
     private async Task<ServerId> AddServerAsync(string containerName)
     {

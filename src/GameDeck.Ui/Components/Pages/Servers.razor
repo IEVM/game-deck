@@ -70,6 +70,13 @@ else
                     <MudText Typo="Typo.caption" Class="gd-muted d-block" data-plan>
                         Planned for @server.MemoryToPlanFor@(server.PlannedMemory is null ? ", the default" : "")
                     </MudText>
+                    @if (_peaks.GetValueOrDefault(server.Id) is { } peak && peak > MemorySize.Zero)
+                    {
+                        var over = peak > server.MemoryToPlanFor;
+                        <MudText Typo="Typo.caption" Color="over ? Color.Warning : Color.Inherit" Class="@(over ? "d-block" : "gd-muted d-block")" data-peak>
+                            Peaked at @peak in @PeakDays days@(over ? ", more than planned" : "")
+                        </MudText>
+                    }
                     @if (server.ExclusiveGroup is { } group)
                     {
                         <MudText Typo="Typo.caption" Class="gd-muted d-block" data-group>Exclusive group @group</MudText>
@@ -210,6 +217,8 @@ else
     private string? _error;
     private bool _isOwner;
     private IReadOnlyDictionary<ServerId, ServerPermissions> _permissions = new Dictionary<ServerId, ServerPermissions>();
+    /// <summary>The most RAM each server used, from the history.</summary>
+    private IReadOnlyDictionary<ServerId, MemorySize> _peaks = new Dictionary<ServerId, MemorySize>();
     private Actor _actor = Actor.Anonymous;
     /// <summary>The sampler's samples of the last minutes, oldest first.</summary>
     private IReadOnlyList<UsageSample> _recent = [];
@@ -244,8 +253,10 @@ else
         // Leaves the error of the change before it, if any, on show.
         var servers = await Service.ListAsync(_actor);
         var permissions = await ScopedServices.GetRequiredService<ServerAccess>().ListMineAsync(_actor);
+        var peaks = await ScopedServices.GetRequiredService<ServerCapacity>().ListPeaksAsync(_actor);
         _servers = servers.Succeeded ? servers.Value : [];
         _permissions = permissions.Succeeded ? permissions.Value : new Dictionary<ServerId, ServerPermissions>();
+        _peaks = peaks.Succeeded ? peaks.Value : new Dictionary<ServerId, MemorySize>();
         _error = servers.Error?.Message ?? permissions.Error?.Message ?? _error;
     }
 
@@ -281,6 +292,8 @@ else
         }
     }
 
+    private static int PeakDays => ServerCapacity.PeakWindow.Days;
+
     private string FreeInWords() =>
         _forecast is { Free: var free } && free > MemorySize.Zero ? free.ToString() : "none";
 
@@ -296,6 +309,7 @@ else
         $"Add {container.Name} as a server",
         new ServerDialog.Details(container.Name, PlannedMemory: null, ExclusiveGroup: null),
         "The name everyone sees. It can differ from the container's name.",
+        peak: null,
         "Add server",
         async details =>
         {
@@ -307,6 +321,7 @@ else
         $"Edit {server.Name}",
         new ServerDialog.Details(server.Name, server.PlannedMemory, server.ExclusiveGroup),
         explanation: null,
+        _peaks.GetValueOrDefault(server.Id) is { } peak && peak > MemorySize.Zero ? peak : null,
         "Save",
         async details =>
         {
@@ -326,6 +341,7 @@ else
         string title,
         ServerDialog.Details initial,
         string? explanation,
+        MemorySize? peak,
         string saveText,
         Func<ServerDialog.Details, Task<Result>> save)
     {
@@ -340,6 +356,7 @@ else
             { dialog => dialog.Initial, initial },
             { dialog => dialog.Groups, groups },
             { dialog => dialog.Explanation, explanation },
+            { dialog => dialog.Peak, peak },
             { dialog => dialog.SaveText, saveText },
             { dialog => dialog.Save, save },
         });
