@@ -42,6 +42,11 @@ public static class ActivityText
             ActivityAction.UpdateRefused => $"Refused to install release {entry.SubjectName}",
             ActivityAction.UpdateFailed => $"Could not install release {entry.SubjectName}",
             ActivityAction.UpdateScheduleChanged => "Changed when the panel updates itself",
+            ActivityAction.CombinationAdded => $"Added the quick combination {entry.SubjectName}",
+            ActivityAction.CombinationChanged => $"Changed the quick combination {entry.SubjectName}",
+            ActivityAction.CombinationRemoved => $"Removed the quick combination {entry.SubjectName}",
+            ActivityAction.CombinationSwitched => $"Switched to the quick combination {entry.SubjectName}",
+            ActivityAction.CombinationSwitchFailed => $"Could not finish switching to the quick combination {entry.SubjectName}",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };

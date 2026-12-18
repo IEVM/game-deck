@@ -35,4 +35,9 @@ public enum ActivityAction
     UpdateFailed,
     UpdateScheduleChanged,
     OwnerReset,
+    CombinationAdded,
+    CombinationChanged,
+    CombinationRemoved,
+    CombinationSwitched,
+    CombinationSwitchFailed,
 }

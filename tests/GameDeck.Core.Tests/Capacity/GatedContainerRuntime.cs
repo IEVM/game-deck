@@ -4,14 +4,20 @@ using GameDeck.Simulation.Containers;
 namespace GameDeck.Core.Tests.Capacity;
 
 /// <summary>
-/// The simulated runtime, with gates a test closes to hold listing or starting containers
-/// part way, as a slow Docker would, until it opens them again.
+/// The simulated runtime, with gates a test closes to hold listing, starting or stopping
+/// containers part way, as a slow Docker would, until it opens them again; and stops a
+/// test makes fail.
 /// </summary>
 internal sealed class GatedContainerRuntime(SimulatedContainerRuntime inner) : IContainerRuntime
 {
     public Gate Listing { get; } = new();
 
     public Gate Starting { get; } = new();
+
+    public Gate Stopping { get; } = new();
+
+    /// <summary>What each stop fails with, once it has passed <see cref="Stopping"/>; null for none.</summary>
+    public Error? StopFailure { get; set; }
 
     public async Task<IReadOnlyList<ContainerInfo>> ListAsync(CancellationToken cancellationToken = default)
     {
@@ -25,8 +31,11 @@ internal sealed class GatedContainerRuntime(SimulatedContainerRuntime inner) : I
         return await inner.StartAsync(name, cancellationToken);
     }
 
-    public Task<Result> StopAsync(string name, CancellationToken cancellationToken = default) =>
-        inner.StopAsync(name, cancellationToken);
+    public async Task<Result> StopAsync(string name, CancellationToken cancellationToken = default)
+    {
+        await Stopping.PassAsync(cancellationToken);
+        return StopFailure is { } failure ? failure : await inner.StopAsync(name, cancellationToken);
+    }
 
     public Task<Result> RestartAsync(string name, CancellationToken cancellationToken = default) =>
         inner.RestartAsync(name, cancellationToken);
