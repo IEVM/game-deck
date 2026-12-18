@@ -1,0 +1,20 @@
+using GameDeck.Core.Servers;
+
+namespace GameDeck.Core.Usage;
+
+/// <summary>What the host or one server used during one minute, as the history keeps it.</summary>
+/// <param name="Minute">The minute's start, in UTC.</param>
+/// <param name="Server">The server; null for the whole host.</param>
+/// <param name="Memory">The RAM in use, in bytes.</param>
+/// <param name="Cpu">The share of the host's CPU, in percent; null if no reading in the minute had it.</param>
+public sealed record UsageMinute(DateTimeOffset Minute, ServerId? Server, UsageFigure Memory, UsageFigure? Cpu);
+
+/// <summary>
+/// What one figure, such as the RAM a server used, came to over a stretch of time: the
+/// average of its readings, each weighted by the time it covers, so a minute read every 2
+/// seconds for a while counts no more than one read every 10; and the highest reading.
+/// </summary>
+/// <param name="Average">The readings' average, weighted by the time each covers.</param>
+/// <param name="Peak">The highest reading.</param>
+/// <param name="Covered">The time the readings cover together.</param>
+public readonly record struct UsageFigure(double Average, double Peak, TimeSpan Covered);
