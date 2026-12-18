@@ -1,0 +1,95 @@
+@* What the host and each server used over the last minutes, as the sampler kept it: RAM
+   up to all the host has, and CPU up to all its cores, so the height shows how full the
+   host was. The host is the filled area, each server a line. *@
+@using System.Globalization
+@using MudBlazor.Charts
+@inject TimeProvider Time
+
+<MudPaper Outlined="true" Class="gd-card pa-5" data-usage-charts>
+    <MudText Typo="Typo.h6" HtmlTag="h2">Last @UsageSampler.Kept.TotalMinutes.ToString("0", CultureInfo.InvariantCulture) minutes</MudText>
+
+    @if (_lines is null)
+    {
+        <MudText Class="gd-muted mt-1">The charts fill in as the panel measures.</MudText>
+    }
+    else
+    {
+        <MudGrid Spacing="3" Class="mt-1">
+            <MudItem xs="12" md="6">
+                <figure class="gd-chart" data-chart="memory">
+                    <figcaption class="gd-label">RAM</figcaption>
+                    <MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="Series(_lines.Memory)" ChartOptions="Options(_lines.Memory, _lines.HostMemory, Memory)" Width="100%" Height="@Height" />
+                </figure>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <figure class="gd-chart" data-chart="cpu">
+                    <figcaption class="gd-label">CPU</figcaption>
+                    <MudChart T="double" ChartType="ChartType.Timeseries" ChartSeries="Series(_lines.Cpu)" ChartOptions="Options(_lines.Cpu, 100, Percent)" Width="100%" Height="@Height" />
+                </figure>
+            </MudItem>
+        </MudGrid>
+
+        @* One legend for both charts, which draw the same lines. *@
+        <ul class="gd-legend mt-2" data-legend>
+            @foreach (var line in _lines.Memory)
+            {
+                <li data-line="@line.Name"><span class="gd-swatch" style="background: @line.Colour;"></span>@line.Name</li>
+            }
+        </ul>
+    }
+</MudPaper>
+
+@code {
+    private const string Height = "220px";
+
+    private UsageLines? _lines;
+
+    /// <summary>The samples to draw, oldest first.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<UsageSample> Samples { get; set; } = [];
+
+    /// <summary>The servers, in the order their lines are drawn and named.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ServerSummary> Servers { get; set; } = [];
+
+    protected override void OnParametersSet() =>
+        // One sample makes a dot, not a line.
+        _lines = Samples.Count < 2 ? null : UsageLines.From(Samples, Servers, Time.LocalTimeZone);
+
+    private static List<ChartSeries<double>> Series(IReadOnlyList<UsageLine> lines) =>
+    [
+        .. lines.Select(line => new ChartSeries<double>
+        {
+            Name = line.Name,
+            Data = new ChartData<double>([.. line.Points.Select(point => new ChartPoint<double>(point.At, point.Value ?? 0) { HasValue = point.Value is not null })]),
+        }),
+    ];
+
+    /// <summary>The options of a chart whose axis ends at <paramref name="max"/>, in four steps.</summary>
+    private static TimeSeriesChartOptions Options(IReadOnlyList<UsageLine> lines, double? max, Func<double, string> format) => new()
+    {
+        ChartPalette = [.. lines.Select(line => line.Colour)],
+        ShowLegend = false,
+        LineDisplayType = LineDisplayType.Line,
+        LineStrokeWidth = 2,
+        // The host's area beneath the servers' lines; MudBlazor matches series by name.
+        SeriesDisplayOverrides = new Dictionary<IChartSeries, SeriesDisplayOverride>
+        {
+            [new ChartSeries<double> { Name = UsageLines.HostName }] = new() { LineDisplayType = LineDisplayType.Area, FillOpacity = 0.2 },
+        },
+        YAxisRequireZeroPoint = true,
+        YAxisSuggestedMax = max,
+        // Whole steps that reach the top in four, so 32 GiB ends at 32 GiB rather than 40.
+        YAxisTicks = max is { } top ? Math.Max(1, (int)Math.Ceiling(top / 4)) : 0,
+        YAxisToStringFunc = format,
+        TimeLabelFormat = "HH:mm",
+        TimeLabelSpacing = TimeSpan.FromMinutes(2),
+        TooltipTimeLabelFormat = "HH:mm:ss",
+        TooltipTitleFormat = "{{SERIES_NAME}} · {{X_VALUE}}",
+        TooltipSubtitleFormat = "{{Y_AXIS_VALUE}}",
+    };
+
+    private static string Memory(double gibibytes) => $"{gibibytes.ToString("0.#", CultureInfo.InvariantCulture)} GiB";
+
+    private static string Percent(double percent) => $"{percent.ToString("0", CultureInfo.InvariantCulture)} %";
+}

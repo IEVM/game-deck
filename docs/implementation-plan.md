@@ -336,7 +336,7 @@ Done when: an interrupted update ends on its own with the panel running, and the
 What the host and each server use, live and over the last 30 days, and the RAM plan measured instead of guessed. Each server's RAM, CPU and throttling come from Docker's stats, through the socket proxy; the host's RAM, swap, CPU, load and the time tasks waited for a core or for memory come from /proc, which describes the whole host from inside the panel's container too. The sampler reads every 2 seconds while someone watches and every 10 seconds otherwise, like the old panel. The old panel's history is not imported. In five parts, each in one or more pull requests, each opened once the one before is merged:
 
 1. the sampler: readings of each server and of the host, in the simulation too, turned into rates, CPU as a share of the whole host, and kept in memory for the last 10 minutes, which the live charts show;
-2. live numbers and charts on the Servers page and a server's page, with MudBlazor's charts;
+2. live numbers and charts on the Servers page, for everyone signed in, with MudBlazor's charts;
 3. history: a summary of each minute, its average weighted by the time each reading covers and its peak, kept in SQLite for 30 days, and charts over the last hour, day, week and 30 days, from minutes combined the same way;
 4. the RAM plan measured: the baseline of everything that is not a server taken from the host's readings, and each server's peak shown next to its "plan for" value;
 5. quick combinations: servers the owner groups to switch on together, which stops the others first, then starts the group.

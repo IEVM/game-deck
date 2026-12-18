@@ -34,6 +34,7 @@ The look is the first GameDeck's: dark navy surfaces, a teal accent, flat cards 
 - Muted text uses the `gd-muted` class, never `Color.Secondary`: in this theme secondary is indigo, not grey.
 - Small uppercase captions use `gd-label`; the overline above a page title is `gd-eyebrow`.
 - Colour is never the only signal. A state also has a word ("Running") or an icon with a label.
+- A chart takes its line colours from `GameDeckTheme.ChartColours`, in that order, one for each thing drawn, and never repeats one: what is left past the last is added up into one grey line. A whole drawn beneath its parts, such as the host under its servers, is a grey area. Every chart has a legend in words, and the status colours are never a line's.
 
 ## Text
 

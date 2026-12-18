@@ -124,6 +124,11 @@
     </MudItem>
 </MudGrid>
 
+<div class="gd-label mb-3">The last minutes: Valheim stopped for a while, and Docker missed a reading</div>
+<div class="mb-10">
+    <UsageChartsCard Samples="History" Servers="HistoryServers" />
+</div>
+
 <MudText Typo="Typo.overline" Class="gd-eyebrow">03 / Building blocks</MudText>
 <MudText Typo="Typo.h5" HtmlTag="h2" Class="mb-4" Style="font-weight: 700;">Components</MudText>
 
@@ -212,6 +217,39 @@
         new HostSample(MemorySize.FromGibibytes(32), MemorySize.FromGibibytes(31.6m), MemorySize.FromGibibytes(2.1m), Cores: 8, CpuPercent: 96, CpuWaitPercent: 18.2, MemoryWaitPercent: 6.5, Load: 11.4),
         ServersRead: false,
         new Dictionary<ServerId, ServerSample>());
+
+    private static readonly ServerSummary[] HistoryServers =
+    [
+        new(new ServerId(Guid.Parse("8f0c1a52-6c1e-4a57-9d1b-2b8f4b2d7a01")), "Minecraft", "minecraft", DateTimeOffset.UnixEpoch),
+        new(new ServerId(Guid.Parse("8f0c1a52-6c1e-4a57-9d1b-2b8f4b2d7a02")), "Valheim", "valheim", DateTimeOffset.UnixEpoch),
+        new(new ServerId(Guid.Parse("8f0c1a52-6c1e-4a57-9d1b-2b8f4b2d7a03")), "Jellyfin", "jellyfin", DateTimeOffset.UnixEpoch),
+    ];
+
+    /// <summary>Ten minutes of made-up samples, ten seconds apart, ending at 20:30.</summary>
+    private static readonly UsageSample[] History = [.. Enumerable.Range(0, 61).Select(HistorySample)];
+
+    private static UsageSample HistorySample(int index)
+    {
+        var wave = Math.Sin(index / 6.0);
+        var servers = new Dictionary<ServerId, ServerSample>
+        {
+            [HistoryServers[0].Id] = new(MemorySize.FromGibibytes(5.6m + (decimal)(0.4 * wave)), 22 + (8 * wave), null),
+            [HistoryServers[2].Id] = new(MemorySize.FromMebibytes(900), index is > 30 and < 40 ? 18 : 2, null),
+        };
+
+        if (index is < 20 or > 34)
+        {
+            servers[HistoryServers[1].Id] = new(MemorySize.FromGibibytes(3.1m), index == 35 ? null : 14 + (4 * Math.Cos(index / 4.0)), null);
+        }
+
+        var used = servers.Values.Aggregate(MemorySize.FromGibibytes(4.6m), (sum, server) => sum + server.Memory);
+        var busy = servers.Values.Sum(server => server.CpuPercent ?? 0) + 6;
+        return new(
+            new DateTimeOffset(2026, 12, 18, 20, 20, 0, TimeSpan.Zero).AddSeconds(10 * index),
+            new HostSample(MemorySize.FromGibibytes(32), used, MemorySize.Zero, Cores: 8, busy, 0.5, 0, Load: busy / 12.5),
+            ServersRead: index != 50,
+            index == 50 ? new Dictionary<ServerId, ServerSample>() : servers);
+    }
 
     private void Start(Server server) =>
         Snackbar.Add($"{server.Name} would start now (sample data)", Severity.Info);
