@@ -2,6 +2,7 @@ using GameDeck.Core;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
+using GameDeck.Core.Usage;
 using GameDeck.Persistence;
 using GameDeck.Simulation;
 using GameDeck.Simulation.Containers;
@@ -25,6 +26,7 @@ public sealed class TestServices : IAsyncDisposable
     private readonly CancellationTokenSource _stopping = new();
     private Task _monitoring = Task.CompletedTask;
     private Task _updates = Task.CompletedTask;
+    private Task _sampling = Task.CompletedTask;
 
     private TestServices(InMemoryDatabase database, ServiceProvider provider, FakeTimeProvider time)
     {
@@ -93,6 +95,18 @@ public sealed class TestServices : IAsyncDisposable
     }
 
     /// <summary>
+    /// Starts the usage sampler, as the hosts do in the background. It samples at once and
+    /// then whenever <see cref="Time"/> has moved on by its interval, until these services
+    /// are disposed.
+    /// </summary>
+    public UsageSampler StartUsageSampler()
+    {
+        var sampler = _provider.GetRequiredService<UsageSampler>();
+        _sampling = sampler.RunAsync(_stopping.Token);
+        return sampler;
+    }
+
+    /// <summary>
     /// Adds a running container as a server, one that takes <paramref name="saving"/> to
     /// stop, and begins stopping it as <paramref name="owner"/>: a server operation then
     /// runs until <see cref="Time"/> has moved on that far.
@@ -131,6 +145,7 @@ public sealed class TestServices : IAsyncDisposable
         await _stopping.CancelAsync();
         await _monitoring;
         await _updates;
+        await _sampling;
         _stopping.Dispose();
         await _provider.DisposeAsync();
         _database.Dispose();

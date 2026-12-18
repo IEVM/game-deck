@@ -12,9 +12,7 @@ public sealed class UsageSamplerTests : IAsyncLifetime
 {
     private static readonly DateTimeOffset _start = new(2026, 12, 14, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly CancellationTokenSource _running = new();
     private TestServices _services = null!;
-    private Task _sampling = Task.CompletedTask;
     private Actor? _owner;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -23,13 +21,7 @@ public sealed class UsageSamplerTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync() => _services = await TestServices.StartAsync();
 
-    public async ValueTask DisposeAsync()
-    {
-        await _running.CancelAsync();
-        await _sampling;
-        _running.Dispose();
-        await _services.DisposeAsync();
-    }
+    public async ValueTask DisposeAsync() => await _services.DisposeAsync();
 
     [Fact]
     public async Task Samples_at_once_and_then_every_interval_while_nobody_watches()
@@ -195,7 +187,7 @@ public sealed class UsageSamplerTests : IAsyncLifetime
         Volatile.Read(ref told).ShouldBe(2);
     }
 
-    private void Start() => _sampling = Sampler.RunAsync(_running.Token);
+    private void Start() => _services.StartUsageSampler();
 
     /// <summary>
     /// Moves the clock on a second at a time, with a moment after each for the sampler, so
