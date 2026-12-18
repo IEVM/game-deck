@@ -77,7 +77,7 @@ Without entering the shell, prefix a command with `nix develop --command`, which
 | Folder | Contents |
 | --- | --- |
 | `src/GameDeck.Core` | What the panel does: rules and use cases. Depends on nothing else in the solution. |
-| `src/GameDeck.Persistence` | The database: accounts, the activity log, migrations. |
+| `src/GameDeck.Persistence` | The database: accounts, the activity log, the usage history, migrations. |
 | `src/GameDeck.Infrastructure` | Docker and host adapters. |
 | `src/GameDeck.Simulation` | Simulated adapters for the playground and tests. |
 | `src/GameDeck.Ui` | The Blazor interface. |

@@ -6,7 +6,7 @@ How GameDeck is protected, what each part of it may do, and what it does not pro
 
 - **The host.** Whatever can use Docker's socket is root on the machine, and the machine runs other services as well as the game servers.
 - **The other containers on the host**, which the panel can see, start and stop.
-- **The panel's data**: accounts with their password hashes and authenticator keys, what friends may do, settings, the activity log, and the keys that sign sign-in cookies. It is one SQLite database in the `data` volume. The updater's backups in the `updates` volume hold copies of it.
+- **The panel's data**: accounts with their password hashes and authenticator keys, what friends may do, settings, the activity log, 30 days of what the host and each server used, and the keys that sign sign-in cookies. It is one SQLite database in the `data` volume. The updater's backups in the `updates` volume hold copies of it.
 
 ## Who can reach the panel
 
