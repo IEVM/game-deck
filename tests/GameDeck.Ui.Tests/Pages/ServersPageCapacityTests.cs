@@ -4,6 +4,7 @@ using GameDeck.Core.Activity;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
+using GameDeck.Core.Usage;
 using GameDeck.Simulation.Containers;
 using GameDeck.Testing;
 using GameDeck.Ui.Components.Pages;
@@ -33,7 +34,7 @@ public sealed partial class ServersPageTests
         var page = Render<Servers>();
 
         page.WaitForAssertion(() => SummaryOf(page).ShouldBe("4 GiB of the host's 16 GiB left to plan for servers"));
-        PartsOf(page).ShouldBe(["Host and other services 4 GiB", "Reserve 2 GiB", "Minecraft 6 GiB", "Left 4 GiB"]);
+        PartsOf(page).ShouldBe(["Host and other services, until measured 4 GiB", "Reserve 2 GiB", "Minecraft 6 GiB", "Left 4 GiB"]);
         page.Find("[data-capacity] [role=img]").GetAttribute("aria-label").ShouldBe("4 GiB of the host's 16 GiB left to plan for servers");
         page.Find("[data-plan-note]").TextContent.ShouldContain("not what it uses");
         page.FindAll("[data-capacity] button").ShouldBeEmpty();
@@ -71,7 +72,9 @@ public sealed partial class ServersPageTests
         page.WaitForAssertion(() => SummaryOf(page).ShouldBe("10 GiB of the host's 16 GiB left to plan for servers"));
 
         ButtonIn(page.Find("[data-capacity]"), "Edit").Click();
-        dialogs.WaitForElement("input[data-field=baseline]").Input("2.3");
+        dialogs.WaitForElement("[data-measured]").TextContent.Trim().ShouldBe("Not measured yet: that takes an hour of readings.");
+        dialogs.Find(".mud-dialog").TextContent.ShouldContain("Counts until it is measured.");
+        dialogs.Find("input[data-field=baseline]").Input("2.3");
 
         dialogs.Find(".mud-dialog").TextContent.ShouldContain("Use steps of half a GiB, such as 3.5.");
         ButtonIn(dialogs.Find(".mud-dialog"), "Save").HasAttribute("disabled").ShouldBeTrue();
@@ -81,8 +84,36 @@ public sealed partial class ServersPageTests
         dialogs.Find("form").Submit();
 
         page.WaitForAssertion(() => SummaryOf(page).ShouldBe("13.5 GiB of the host's 16 GiB left to plan for servers"));
-        PartsOf(page).ShouldBe(["Host and other services 2.5 GiB", "Reserve 0 MiB", "Left 13.5 GiB"]);
+        PartsOf(page).ShouldBe(["Host and other services, until measured 2.5 GiB", "Reserve 0 MiB", "Left 13.5 GiB"]);
         dialogs.FindAll(".mud-dialog").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_baseline_is_measured_until_the_owner_sets_it()
+    {
+        Panel.Containers.HostMemory = Gib(16);
+        await Panel.StartContainerMonitorAsync();
+        await MeasureAsync(Gib(3));
+        var dialogs = Render<MudDialogProvider>();
+        var page = Render<Servers>();
+
+        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("11 GiB of the host's 16 GiB left to plan for servers"));
+        PartsOf(page).ShouldContain("Host and other services, measured 3 GiB");
+
+        ButtonIn(page.Find("[data-capacity]"), "Edit").Click();
+        var asked = dialogs.WaitForElement(".mud-dialog");
+        asked.QuerySelector("[data-measured]")!.TextContent.Trim()
+            .ShouldBe("Measured: 3 GiB, what they used in 99 of 100 minutes of the last 7 days.");
+
+        // Measured, so the amount is not asked for, until the owner sets it.
+        dialogs.FindAll("input[data-field=baseline]").ShouldBeEmpty();
+        dialogs.Find("input[data-mode=set]").Click();
+        dialogs.WaitForElement("input[data-field=baseline]").Input("5");
+        dialogs.Find("form").Submit();
+
+        page.WaitForAssertion(() => SummaryOf(page).ShouldBe("9 GiB of the host's 16 GiB left to plan for servers"));
+        PartsOf(page).ShouldContain("Host and other services 5 GiB");
+        (await LatestActivityAsync()).Details.ShouldBe("baseline 5 GiB, reserve 2 GiB");
     }
 
     [Fact]
@@ -176,7 +207,7 @@ public sealed partial class ServersPageTests
         await using (var scope = Panel.CreateScope())
         {
             await scope.ServiceProvider.GetRequiredService<ServerCapacity>()
-                .SetLimitsAsync(Owner, new CapacityLimits(Gib(8), Gib(2)), Cancellation);
+                .SetLimitsAsync(Owner, new CapacityLimits(BaselineMode.Set, Gib(8), Gib(2)), Cancellation);
         }
 
         ButtonIn(page.Find("[data-server=valheim]"), "Start").Click();
@@ -226,6 +257,16 @@ public sealed partial class ServersPageTests
 
     private async Task<ActivityEntry> LatestActivityAsync() =>
         (await Panel.Provider.GetRequiredService<IActivityLog>().ListRecentAsync(1, Cancellation)).Single();
+
+    /// <summary>Keeps an hour of minutes in which everything that is not a server used that much.</summary>
+    private Task MeasureAsync(MemorySize rest)
+    {
+        var now = Panel.Time.GetUtcNow();
+        var figure = new UsageFigure(rest.Bytes, rest.Bytes, TimeSpan.FromMinutes(1));
+        return Panel.Provider.GetRequiredService<IUsageHistory>().AddAsync(
+            [.. Enumerable.Range(1, BaselineMeasurement.LeastMinutes).Select(minute => new UsageMinute(now.AddMinutes(-minute), null, figure, null, figure))],
+            Cancellation);
+    }
 
     private static string SummaryOf(IRenderedComponent<Servers> page) =>
         page.Find("[data-capacity] [data-summary]").TextContent.Trim();

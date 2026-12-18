@@ -338,7 +338,7 @@ What the host and each server use, live and over the last 30 days, and the RAM p
 1. the sampler: readings of each server and of the host, in the simulation too, turned into rates, CPU as a share of the whole host, and kept in memory for the last 10 minutes, which the live charts show;
 2. live numbers and charts on the Servers page, for everyone signed in, with MudBlazor's charts;
 3. history: a summary of each minute, its average weighted by the time each reading covers and its peak, kept in SQLite for 30 days, and charts over the last hour, day, week and 30 days, their averages or their peaks, from minutes combined the same way;
-4. the RAM plan measured: the baseline of everything that is not a server taken from the host's readings, and each server's peak shown next to its "plan for" value;
+4. the RAM plan measured: the baseline of everything that is not a server taken from the host's readings, what it used in 99 of 100 minutes of the last 7 days unless the owner sets it, and each server's peak of the last 30 days shown next to its "plan for" value;
 5. quick combinations: servers the owner groups to switch on together, which stops the others first, then starts the group.
 
 ### Step 4: Game catalog, backups, game actions and scheduler

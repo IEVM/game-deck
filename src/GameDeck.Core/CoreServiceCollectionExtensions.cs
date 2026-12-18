@@ -40,6 +40,7 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<ServerLogs>();
         services.AddScoped<ServerAccess>();
         services.AddScoped<ServerCapacity>();
+        services.AddSingleton<BaselineMeasurement>();
         services.AddSingleton<ServerOperations>();
         services.AddHostedService<ServerOperationsService>();
 
