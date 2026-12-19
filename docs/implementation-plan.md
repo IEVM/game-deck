@@ -198,7 +198,7 @@ For self-updates, every image CI publishes carries a signed build attestation. T
 
 Game support lives in a separate repository, `game-deck-catalog`, so adding a game does not need a panel release.
 
-- Each game is a manifest: image, ports, volumes, environment, the settings shown in the "create server" form, and named actions (update, upload world, restore world) written as steps from a fixed vocabulary that the panel implements, such as *stop*, *delete file*, *start*, *wait for log line*, *swap folder with backup*.
+- Each game is a manifest in YAML, checked against a JSON Schema that the panel generates from its own rules ([game manifests](game-manifests.md)): image, ports, volumes, environment, the settings shown in the "create server" form, and named actions (update, upload world, restore world) written as steps from a fixed vocabulary that the panel implements, such as *stop*, *delete file*, *start*, *wait for log line*, *swap folder with backup*.
 - New games and new recipes only change the catalog. A new kind of step needs a panel release.
 - The catalog's CI validates every manifest against the schema the panel publishes, and smoke-tests each template by starting it.
 - The panel downloads the catalog from the catalog repository's releases, pinned to a version, and shows what changed before using a new version.
@@ -352,10 +352,14 @@ Done when: an update that could not be downloaded installs the next night on its
 
 ### Step 4: Game catalog, backups, game actions and scheduler
 
-- Manifest schema and interpreter; the catalog repository with Minecraft and Enshrouded.
-- Backups: destinations page, restic integration, per-server schedules and retention, restore, download, weekly restore test.
-- Game actions: update (including the Enshrouded manifest fix), world upload, world restore.
-- Scheduler for backups, game updates, restarts and panel updates, with its runs in the activity log.
+The panel reaches the game servers' files through one folder of the host, mounted into its container, which holds every server's data; it runs as the user who owns them, so what it writes keeps their owner. It moves files and runs restic itself, and the socket proxy's rights stay as they are: no creating containers and no running commands in them. In six parts, each in one or more pull requests, each opened once the one before is merged:
+
+1. games and their folders: the manifest schema and the catalog folder the panel reads, with Minecraft and Enshrouded as samples; the game data folder mounted into the panel; and each server's game and data folder, set by the owner;
+2. the catalog repository, `game-deck-catalog`, with Minecraft and Enshrouded, and the panel downloading its releases, pinned to a version, showing what changed before using a new one;
+3. game actions as steps from a fixed vocabulary, run by the panel's interpreter: update (including the Enshrouded manifest fix), world upload and world restore, each with an undo point;
+4. backups: the destinations page, restic, and backing up by hand;
+5. per-server backup schedules and retention, restore, download and the weekly restore test;
+6. the scheduler for backups, game updates, restarts and panel updates, with its runs in the activity log.
 
 Backups land before automatic game updates can be switched on.
 
