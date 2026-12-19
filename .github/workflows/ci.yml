@@ -222,6 +222,13 @@ jobs:
           nix develop --command shellcheck .github/scripts/*.sh deploy/*.sh
           .github/scripts/test-next-version.sh
 
+      # The schema is the catalog's to check its manifests against, so it has to be a
+      # valid schema that takes the sample manifests.
+      - name: Game manifest schema
+        run: |
+          nix develop --command check-jsonschema --check-metaschema schemas/game-manifest.schema.json
+          nix develop --command check-jsonschema --schemafile schemas/game-manifest.schema.json src/GameDeck.Simulation/Catalog/*.yaml
+
   # Every push to main that passes the checks above is a release, such as 2026.12.16.1:
   # the image on GitHub's container registry, tagged with the version and latest, with a
   # signed attestation of how it was built, and a GitHub release with the changes.

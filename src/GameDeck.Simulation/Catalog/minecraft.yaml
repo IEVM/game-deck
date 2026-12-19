@@ -1,0 +1,9 @@
+# Minecraft: Java Edition, as the itzg/minecraft-server image runs it. The server's data
+# folder is the one the image keeps at /data.
+schema: 1
+id: minecraft
+name: Minecraft
+description: Java Edition, in the itzg/minecraft-server image.
+world:
+  folder: world
+  marker: level.dat

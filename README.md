@@ -84,7 +84,8 @@ Without entering the shell, prefix a command with `nix develop --command`, which
 | `src/GameDeck.Web` | The production host. |
 | `src/GameDeck.Playground` | The playground host. |
 | `tests/` | One test project per source project that has tests, `GameDeck.Browser.Tests`, which uses the release image in a browser, and `GameDeck.Testing` with shared helpers. |
-| `docs/` | The implementation plan, the [deployment guide](docs/deployment.md), the [homelab checklist](docs/homelab-checklist.md), [security](docs/security.md), the [UI guidelines](docs/ui-guidelines.md) and architecture decision records (`docs/adr/`). |
+| `docs/` | The implementation plan, the [deployment guide](docs/deployment.md), the [homelab checklist](docs/homelab-checklist.md), [security](docs/security.md), the [UI guidelines](docs/ui-guidelines.md), [game manifests](docs/game-manifests.md) and architecture decision records (`docs/adr/`). |
+| `schemas/` | The JSON Schema of game manifests, generated from the panel's rules, for the catalog's checks. |
 
 The reasons behind this layout are in the [implementation plan](docs/implementation-plan.md#architecture).
 

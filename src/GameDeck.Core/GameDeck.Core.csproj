@@ -6,4 +6,10 @@
     <PackageReference Include="Microsoft.Extensions.Identity.Stores" />
   </ItemGroup>
 
+  <!-- Game manifests are YAML; reading what one says is part of the domain, where it
+       comes from is not. -->
+  <ItemGroup>
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
 </Project>

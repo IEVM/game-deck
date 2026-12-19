@@ -4,4 +4,9 @@
     <ProjectReference Include="..\GameDeck.Core\GameDeck.Core.csproj" />
   </ItemGroup>
 
+  <!-- The sample catalog, as the catalog repository would hold it. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Catalog/*.yaml" LogicalName="Catalog/%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

@@ -1,6 +1,8 @@
+using GameDeck.Core.Catalog;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
+using GameDeck.Simulation.Catalog;
 using GameDeck.Simulation.Containers;
 using GameDeck.Simulation.Updates;
 using GameDeck.Simulation.Usage;
@@ -12,7 +14,7 @@ public static class SimulationServiceCollectionExtensions
 {
     /// <summary>
     /// Adds the services of GameDeck.Simulation: simulated adapters that stand in for Docker,
-    /// the host, the updater and GitHub. The simulated runtime starts empty; the host puts
+    /// the host, the updater, GitHub and the catalog. The simulated runtime starts empty; the host puts
     /// containers into it.
     /// </summary>
     public static IServiceCollection AddSimulation(this IServiceCollection services)
@@ -27,6 +29,8 @@ public static class SimulationServiceCollectionExtensions
         services.AddSingleton<IUpdater>(provider => provider.GetRequiredService<SimulatedUpdater>());
         services.AddSingleton<SimulatedReleaseFeed>();
         services.AddSingleton<IReleaseFeed>(provider => provider.GetRequiredService<SimulatedReleaseFeed>());
+        services.AddSingleton<SimulatedCatalogSource>();
+        services.AddSingleton<ICatalogSource>(provider => provider.GetRequiredService<SimulatedCatalogSource>());
 
         return services;
     }
