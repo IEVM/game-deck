@@ -1,3 +1,4 @@
+using GameDeck.Core.Catalog;
 using GameDeck.Core.Servers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -22,5 +23,7 @@ internal sealed class ServerConfiguration : IEntityTypeConfiguration<Server>
         builder.HasIndex(server => server.ContainerName).IsUnique();
 
         builder.Property(server => server.ExclusiveGroup).HasMaxLength(Server.MaxExclusiveGroupLength);
+        builder.Property(server => server.Game).HasMaxLength(GameManifest.MaxIdLength);
+        builder.Property(server => server.DataFolder).HasMaxLength(Server.MaxDataFolderLength);
     }
 }

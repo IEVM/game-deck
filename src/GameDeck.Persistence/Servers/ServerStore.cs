@@ -10,7 +10,7 @@ internal sealed class ServerStore(IDbContextFactory<GameDeckDbContext> contexts)
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         return await context.Servers
             .OrderBy(server => server.Name)
-            .Select(server => new ServerSummary(server.Id, server.Name, server.ContainerName, server.AdoptedAt, server.PlannedMemory, server.ExclusiveGroup))
+            .Select(server => new ServerSummary(server.Id, server.Name, server.ContainerName, server.AdoptedAt, server.PlannedMemory, server.ExclusiveGroup, server.Game, server.DataFolder))
             .ToListAsync(cancellationToken);
     }
 

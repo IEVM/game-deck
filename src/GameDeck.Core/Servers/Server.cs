@@ -13,6 +13,8 @@ public sealed class Server
 
     public const int MaxExclusiveGroupLength = 64;
 
+    public const int MaxDataFolderLength = 200;
+
     /// <summary>What a server counts as in the RAM forecast until the owner plans for it.</summary>
     public static readonly MemorySize DefaultPlannedMemory = MemorySize.FromGibibytes(4);
 
@@ -46,9 +48,24 @@ public sealed class Server
     /// </summary>
     public string? ExclusiveGroup { get; private set; }
 
+    /// <summary>The id of the game in the catalog the server runs, such as minecraft; null until the owner says.</summary>
+    public string? Game { get; private set; }
+
+    /// <summary>
+    /// The folder in the game data folder that the server's container keeps its data in,
+    /// such as minecraft/data; null until the owner says.
+    /// </summary>
+    public string? DataFolder { get; private set; }
+
     public void Rename(string name) => Name = name;
 
     public void PlanFor(MemorySize? memory) => PlannedMemory = memory;
 
     public void JoinExclusiveGroup(string? group) => ExclusiveGroup = group;
+
+    public void Runs(string? game, string? dataFolder)
+    {
+        Game = game;
+        DataFolder = dataFolder;
+    }
 }

@@ -4,6 +4,7 @@ using GameDeck.Core.Capacity;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
 using GameDeck.Core.Containers;
+using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
@@ -18,8 +19,8 @@ public static class CoreServiceCollectionExtensions
     /// <summary>
     /// Adds the services of GameDeck.Core: use cases and domain services, and Identity's
     /// account rules. Identity's storage comes from the persistence layer, and the
-    /// container runtime, the host's usage, the updater, the release feed and the catalog's
-    /// source from Infrastructure or Simulation.
+    /// container runtime, the host's usage, the updater, the release feed, the catalog's
+    /// source and the game data folder from Infrastructure or Simulation.
     /// </summary>
     public static IServiceCollection AddCore(this IServiceCollection services)
     {
@@ -66,6 +67,7 @@ public static class CoreServiceCollectionExtensions
         services.AddHostedService<UpdateSchedulerService>();
 
         services.AddSingleton<GameCatalog>();
+        services.AddScoped<ServerGames>();
 
         return services;
     }

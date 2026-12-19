@@ -7,7 +7,9 @@ public sealed record ServerSummary(
     string ContainerName,
     DateTimeOffset AdoptedAt,
     MemorySize? PlannedMemory = null,
-    string? ExclusiveGroup = null)
+    string? ExclusiveGroup = null,
+    string? Game = null,
+    string? DataFolder = null)
 {
     /// <summary>What the server counts as in the RAM forecast.</summary>
     public MemorySize MemoryToPlanFor => PlannedMemory ?? Server.DefaultPlannedMemory;
@@ -24,6 +26,6 @@ public sealed record ServerSummary(
     public static ServerSummary Of(Server server)
     {
         ArgumentNullException.ThrowIfNull(server);
-        return new ServerSummary(server.Id, server.Name, server.ContainerName, server.AdoptedAt, server.PlannedMemory, server.ExclusiveGroup);
+        return new ServerSummary(server.Id, server.Name, server.ContainerName, server.AdoptedAt, server.PlannedMemory, server.ExclusiveGroup, server.Game, server.DataFolder);
     }
 }
