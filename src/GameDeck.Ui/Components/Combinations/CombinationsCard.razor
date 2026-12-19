@@ -1,0 +1,242 @@
+@using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
+@inject IServiceScopeFactory ScopeFactory
+@inject CombinationSwitcher Switcher
+@inject IDialogService Dialogs
+@* The quick combinations, each with a button to switch to it, after a confirmation that
+   says what it stops and starts. The owner adds, edits and removes them here too. Hidden
+   from friends while there are none. Each call to the panel gets a scope of its own, so it
+   never shares a database context with the page around it. *@
+
+@if (_combinations is { } combinations && (combinations.Count > 0 || IsOwner))
+{
+    var switching = Switcher.Current;
+    <MudPaper Outlined="true" Class="gd-card pa-5 mb-6" data-combinations>
+        <div class="d-flex align-center justify-space-between gap-2">
+            <MudText Typo="Typo.h6" HtmlTag="h2">Quick combinations</MudText>
+            @if (IsOwner)
+            {
+                <MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Add</MudButton>
+            }
+        </div>
+        <MudText Class="gd-muted mt-1">Switching to one stops every other server first, then starts its own.</MudText>
+
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_error</MudAlert>
+        }
+        @if (_notice is not null)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3" data-notice>@_notice</MudAlert>
+        }
+
+        @if (combinations.Count == 0)
+        {
+            <MudText Class="gd-muted mt-4">None yet. Add one to switch servers in one go.</MudText>
+        }
+        else
+        {
+            <div class="d-flex flex-column gap-3 mt-4">
+                @foreach (var combination in combinations)
+                {
+                    var thisOne = switching?.Id == combination.Id;
+                    <div class="d-flex align-center flex-wrap gap-2" data-combination="@combination.Name">
+                        <div class="flex-grow-1">
+                            <MudText Typo="Typo.subtitle1" HtmlTag="h3">@combination.Name</MudText>
+                            <MudText Typo="Typo.caption" Class="gd-muted d-block" data-members>@Members(combination)</MudText>
+                        </div>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.SwapHoriz"
+                                   Disabled="_busy || switching is not null" OnClick="() => SwitchAsync(combination)">
+                            @(thisOne ? "Switching…" : "Switch")
+                        </MudButton>
+                        @if (IsOwner)
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="() => EditAsync(combination)">Edit</MudButton>
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveAsync(combination)">Remove</MudButton>
+                        }
+                    </div>
+                    @if (thisOne)
+                    {
+                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Rounded="true" aria-label="@($"Switching to {combination.Name}")" />
+                    }
+                }
+            </div>
+        }
+    </MudPaper>
+}
+
+@code {
+    private IReadOnlyList<Combination>? _combinations;
+    private IReadOnlyList<ServerSummary>? _loadedFor;
+    private string? _error;
+    private string? _notice;
+    private bool _busy;
+
+    /// <summary>The servers there are; the combinations are read again whenever this list is.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ServerSummary> Servers { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public Actor Actor { get; set; } = Actor.Anonymous;
+
+    [Parameter]
+    public bool IsOwner { get; set; }
+
+    protected override void OnInitialized() => Switcher.Changed += OnSwitcherChanged;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // A server removed or renamed meanwhile changes what the combinations hold.
+        if (!ReferenceEquals(_loadedFor, Servers))
+        {
+            _loadedFor = Servers;
+            await LoadAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var listed = await WithAsync(combinations => combinations.ListAsync(Actor));
+        _combinations = listed.Succeeded ? listed.Value : [];
+        _error = listed.Error?.Message ?? _error;
+    }
+
+    private string Members(Combination combination)
+    {
+        var names = Servers.Where(server => combination.Servers.Contains(server.Id)).Select(server => server.Name).ToList();
+        return names.Count == 0 ? "No servers: it stops them all" : string.Join(", ", names);
+    }
+
+    private async Task SwitchAsync(Combination combination)
+    {
+        _busy = true;
+        _error = null;
+        _notice = null;
+        try
+        {
+            var previewed = await WithAsync(combinations => combinations.PreviewAsync(Actor, combination.Id));
+            if (!previewed.Succeeded)
+            {
+                _error = previewed.Error.Message;
+                return;
+            }
+
+            var change = previewed.Value;
+            if (!change.ChangesAnything)
+            {
+                _notice = $"What {combination.Name} holds runs already, and nothing else does.";
+                return;
+            }
+
+            var exceeded = CombinationErrors.Exceeded(combination.Name, change.Needed, change.Available);
+            if (!change.Fits && !IsOwner)
+            {
+                _error = exceeded.Message;
+                return;
+            }
+
+            var confirmed = await Dialogs.ShowMessageBoxAsync(
+                $"Switch to {combination.Name}?",
+                Consequences(change, exceeded),
+                yesText: change.Fits ? "Switch" : "Switch anyway",
+                cancelText: "Cancel");
+            if (confirmed != true)
+            {
+                return;
+            }
+
+            var switched = await WithAsync(combinations => change.Fits
+                ? combinations.SwitchAsync(Actor, combination.Id)
+                : combinations.SwitchBeyondCapacityAsync(Actor, combination.Id));
+            _error = switched.Error?.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Consequences(CombinationSwitch change, GameDeck.Core.Error exceeded)
+    {
+        var sentences = new List<string>();
+        if (change.ToStop.Count > 0)
+        {
+            sentences.Add($"This stops {Listed(change.ToStop)}, and everyone playing on {(change.ToStop.Count == 1 ? "it" : "them")} is disconnected.");
+        }
+
+        if (change.ToStart.Count > 0)
+        {
+            sentences.Add(change.ToStop.Count > 0 ? $"Then it starts {Listed(change.ToStart)}." : $"This starts {Listed(change.ToStart)}.");
+        }
+
+        if (!change.Fits)
+        {
+            sentences.Add($"{exceeded.Message} Switched anyway, the host may run short of RAM, so games slow down or stop.");
+        }
+
+        return string.Join(" ", sentences);
+    }
+
+    // "Minecraft", "Minecraft and Valheim", "Minecraft, Terraria and Valheim".
+    private static string Listed(IReadOnlyList<ServerSummary> servers) =>
+        servers.Count == 1
+            ? servers[0].Name
+            : $"{string.Join(", ", servers.Take(servers.Count - 1).Select(server => server.Name))} and {servers[^1].Name}";
+
+    private Task AddAsync() => AskAsync(
+        "Add a quick combination",
+        new CombinationDialog.Details("", []),
+        "Add combination",
+        details => WithAsync(async combinations => (Result)await combinations.AddAsync(Actor, details.Name, details.Servers)));
+
+    private Task EditAsync(Combination combination) => AskAsync(
+        $"Edit {combination.Name}",
+        new CombinationDialog.Details(combination.Name, [.. combination.Servers]),
+        "Save",
+        details => WithAsync(combinations => combinations.ChangeAsync(Actor, combination.Id, details.Name, details.Servers)));
+
+    private async Task AskAsync(string title, CombinationDialog.Details initial, string saveText, Func<CombinationDialog.Details, Task<Result>> save)
+    {
+        var dialog = await Dialogs.ShowAsync<CombinationDialog>(title, new DialogParameters<CombinationDialog>
+        {
+            { dialog => dialog.Initial, initial },
+            { dialog => dialog.Servers, Servers },
+            { dialog => dialog.SaveText, saveText },
+            { dialog => dialog.Save, save },
+        });
+
+        if (await dialog.Result is { Canceled: false })
+        {
+            _error = null;
+            await LoadAsync();
+        }
+    }
+
+    private async Task RemoveAsync(Combination combination)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Remove {combination.Name}?",
+            "Only the combination goes. Its servers stay as they are, running or not.",
+            yesText: "Remove",
+            cancelText: "Cancel");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var removed = await WithAsync(combinations => combinations.RemoveAsync(Actor, combination.Id));
+        _error = removed.Error?.Message;
+        await LoadAsync();
+    }
+
+    private async Task<T> WithAsync<T>(Func<ServerCombinations, Task<T>> action)
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        return await action(scope.ServiceProvider.GetRequiredService<ServerCombinations>());
+    }
+
+    // Raised on whichever thread switched; rendering belongs on the page's.
+    private void OnSwitcherChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Switcher.Changed -= OnSwitcherChanged;
+}

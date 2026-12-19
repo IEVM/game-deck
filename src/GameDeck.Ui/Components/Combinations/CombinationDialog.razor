@@ -1,0 +1,104 @@
+@* Asks for a quick combination's name and servers, for adding one and for editing one. It
+   stays open until they are accepted, showing why they were not, so nothing chosen is lost. *@
+
+<MudDialog>
+    <DialogContent>
+        <form id="@_formId" @onsubmit="SaveAsync">
+            <MudTextField @bind-Value="_name" Label="Name" Variant="Variant.Outlined" Immediate="true" AutoFocus="true"
+                          MaxLength="Combination.MaxNameLength" data-field="name" HelperText="Such as Weekend." />
+            <MudText Typo="Typo.subtitle2" Class="mt-4">Servers</MudText>
+            <MudText Typo="Typo.body2" Class="gd-muted">
+                Every other server stops when switching to it. Of an exclusive group, choose one at most. With none, it stops them all.
+            </MudText>
+            <div class="d-flex flex-column mt-1">
+                @foreach (var server in Servers)
+                {
+                    <MudCheckBox T="bool" Value="_chosen.Contains(server.Id)" ValueChanged="chosen => Choose(server.Id, chosen)"
+                                 Color="Color.Primary" data-server="@server.ContainerName">
+                        @server.Name@(server.ExclusiveGroup is { } group ? $" · {group}" : "")
+                    </MudCheckBox>
+                }
+            </div>
+            @if (_error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
+            }
+        </form>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton ButtonType="ButtonType.Submit" form="@_formId" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="string.IsNullOrWhiteSpace(_name) || _busy">@SaveText</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly string _formId = $"combination-{Guid.NewGuid():N}";
+    private readonly HashSet<ServerId> _chosen = [];
+    private string _name = "";
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>What to start from.</summary>
+    [Parameter, EditorRequired]
+    public Details Initial { get; set; } = default!;
+
+    /// <summary>The servers to choose from.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ServerSummary> Servers { get; set; } = [];
+
+    [Parameter]
+    public string SaveText { get; set; } = "Save";
+
+    /// <summary>Saves what was entered; the dialog closes once this succeeds.</summary>
+    [Parameter, EditorRequired]
+    public Func<Details, Task<Result>> Save { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        _name = Initial.Name;
+        _chosen.UnionWith(Initial.Servers);
+    }
+
+    private void Choose(ServerId server, bool chosen)
+    {
+        if (chosen)
+        {
+            _chosen.Add(server);
+        }
+        else
+        {
+            _chosen.Remove(server);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            // Only servers still on offer: one removed since the dialog opened is left out.
+            var saved = await Save(new Details(_name, [.. Servers.Select(server => server.Id).Where(_chosen.Contains)]));
+            _error = saved.Error?.Message;
+            if (saved.Succeeded)
+            {
+                Dialog.Close();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>A combination's name and servers.</summary>
+    public sealed record Details(string Name, IReadOnlyList<ServerId> Servers);
+}
