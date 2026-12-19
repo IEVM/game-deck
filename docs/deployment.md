@@ -129,6 +129,23 @@ Make it readable by everyone, like GameDeck's files, as the updater reads it wit
 
 An override can also undo what keeps GameDeck contained, such as the read-only containers, the dropped capabilities or the proxy's allow-list. [Security](security.md) assumes it does not.
 
+## The game data folder
+
+The panel finds each server's world in the game data folder: the host's folder that holds every server's data, such as `/srv/games`, with one folder for each server's compose to mount into its container, such as `/srv/games/minecraft/data`. On each server's card, **Edit** sets the game it runs and its data folder in there, and the card then says whether the game's world is where the game keeps it.
+
+For now the panel only reads the folder, so give it to the panel read-only, in `compose.override.yaml`:
+
+```yaml
+services:
+  panel:
+    volumes:
+      - /srv/games:/games:ro
+    environment:
+      GameData__Directory: /games
+```
+
+The panel runs as a user of its own, so the folders on the way to each world have to be readable by everyone, as they usually are. A later release mounts the folder itself, writable, for game updates, world uploads and backups.
+
 ## Next to the old panel
 
 GameDeck can run next to the old panel: both see the same containers, and nothing needs changing in either. The capacity check counts whatever is running, whichever panel started it. The old panel keeps its own settings, so set up servers' RAM and exclusive groups in GameDeck again. Stop the old one once GameDeck does everything you use it for.

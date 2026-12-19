@@ -83,6 +83,11 @@ else
                     {
                         <MudText Typo="Typo.caption" Class="gd-muted d-block" data-group>Exclusive group @group</MudText>
                     }
+                    @if (_worlds.GetValueOrDefault(server.Id) is { } world)
+                    {
+                        var (worldText, warns) = WorldText.Of(world);
+                        <MudText Typo="Typo.caption" Color="warns ? Color.Warning : Color.Inherit" Class="@(warns ? "d-block" : "gd-muted d-block")" data-world>@worldText</MudText>
+                    }
                     <div class="mt-3">
                         @if (operation is { IsRunning: true })
                         {
@@ -221,6 +226,8 @@ else
     private IReadOnlyDictionary<ServerId, ServerPermissions> _permissions = new Dictionary<ServerId, ServerPermissions>();
     /// <summary>The most RAM each server used, from the history.</summary>
     private IReadOnlyDictionary<ServerId, MemorySize> _peaks = new Dictionary<ServerId, MemorySize>();
+    /// <summary>What was found of each server's world, for those with a game or a data folder.</summary>
+    private IReadOnlyDictionary<ServerId, WorldCheck> _worlds = new Dictionary<ServerId, WorldCheck>();
     private Actor _actor = Actor.Anonymous;
     /// <summary>The sampler's samples of the last minutes, oldest first.</summary>
     private IReadOnlyList<UsageSample> _recent = [];
@@ -256,9 +263,11 @@ else
         var servers = await Service.ListAsync(_actor);
         var permissions = await ScopedServices.GetRequiredService<ServerAccess>().ListMineAsync(_actor);
         var peaks = await ScopedServices.GetRequiredService<ServerCapacity>().ListPeaksAsync(_actor);
+        var worlds = await ScopedServices.GetRequiredService<ServerGames>().CheckAsync(_actor);
         _servers = servers.Succeeded ? servers.Value : [];
         _permissions = permissions.Succeeded ? permissions.Value : new Dictionary<ServerId, ServerPermissions>();
         _peaks = peaks.Succeeded ? peaks.Value : new Dictionary<ServerId, MemorySize>();
+        _worlds = worlds.Succeeded ? worlds.Value : new Dictionary<ServerId, WorldCheck>();
         _error = servers.Error?.Message ?? permissions.Error?.Message ?? _error;
     }
 
@@ -321,7 +330,7 @@ else
 
     private Task EditAsync(ServerSummary server) => AskForServerAsync(
         $"Edit {server.Name}",
-        new ServerDialog.Details(server.Name, server.PlannedMemory, server.ExclusiveGroup),
+        new ServerDialog.Details(server.Name, server.PlannedMemory, server.ExclusiveGroup, server.Game, server.DataFolder),
         explanation: null,
         _peaks.GetValueOrDefault(server.Id) is { } peak && peak > MemorySize.Zero ? peak : null,
         "Save",
@@ -331,12 +340,15 @@ else
             return renamed.Succeeded ? await PlanAsync(server.Id, details) : renamed;
         });
 
-    /// <summary>Saves the server's RAM and exclusive group; each does nothing if unchanged.</summary>
+    /// <summary>Saves the server's RAM, exclusive group, game and data folder; each does nothing if unchanged.</summary>
     private async Task<Result> PlanAsync(ServerId id, ServerDialog.Details details)
     {
         var capacity = ScopedServices.GetRequiredService<ServerCapacity>();
         var planned = await capacity.PlanForAsync(_actor, id, details.PlannedMemory);
-        return planned.Succeeded ? await capacity.SetExclusiveGroupAsync(_actor, id, details.ExclusiveGroup) : planned;
+        var grouped = planned.Succeeded ? await capacity.SetExclusiveGroupAsync(_actor, id, details.ExclusiveGroup) : planned;
+        return grouped.Succeeded
+            ? await ScopedServices.GetRequiredService<ServerGames>().SetAsync(_actor, id, details.Game, details.DataFolder)
+            : grouped;
     }
 
     private async Task AskForServerAsync(
@@ -353,10 +365,12 @@ else
             .OfType<string>()
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase)];
+        var choices = await ScopedServices.GetRequiredService<ServerGames>().ListChoicesAsync(_actor);
         var dialog = await Dialogs.ShowAsync<ServerDialog>(title, new DialogParameters<ServerDialog>
         {
             { dialog => dialog.Initial, initial },
             { dialog => dialog.Groups, groups },
+            { dialog => dialog.Choices, choices.Succeeded ? choices.Value : null },
             { dialog => dialog.Explanation, explanation },
             { dialog => dialog.Peak, peak },
             { dialog => dialog.SaveText, saveText },

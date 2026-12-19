@@ -1,6 +1,7 @@
 @* Asks for a server's name, the RAM to plan for it and its exclusive group, for adding a
-   server and for editing one, with the most RAM it used lately to plan by. It stays open until all are accepted, showing why they
-   were not, so nothing typed is lost. *@
+   server and for editing one, with the most RAM it used lately to plan by; given the
+   choices, also the game it runs and its data folder. It stays open until all are
+   accepted, showing why they were not, so nothing typed is lost. *@
 
 <MudDialog>
     <DialogContent>
@@ -25,6 +26,33 @@
                     <option value="@group"></option>
                 }
             </datalist>
+            @if (Choices is { } choices)
+            {
+                <MudSelect T="string" @bind-Value="_game" Label="Game" Variant="Variant.Outlined" Class="mt-4" data-field="game"
+                           HelperText="From the catalog, which knows where the game keeps its world.">
+                    <MudSelectItem T="string" Value="@None">None</MudSelectItem>
+                    @foreach (var game in choices.Games)
+                    {
+                        <MudSelectItem T="string" Value="@game.Id">@game.Name</MudSelectItem>
+                    }
+                    @if (Initial.Game is { } current && choices.Games.All(game => game.Id != current))
+                    {
+                        <MudSelectItem T="string" Value="@current">@current, not in the catalog</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudTextField @bind-Value="_dataFolder" Label="Data folder" Variant="Variant.Outlined" Immediate="true" Class="mt-4"
+                              MaxLength="Server.MaxDataFolderLength" data-field="folder" list="@_foldersId"
+                              Disabled="!choices.HasGameData && Initial.DataFolder is null"
+                              HelperText="@(choices.HasGameData
+                                  ? "The folder in the game data folder that the server's container keeps its data in, such as minecraft/data. Leave it empty for none."
+                                  : "The panel has no game data folder yet; the deployment guide says how to give it one.")" />
+                <datalist id="@_foldersId">
+                    @foreach (var folder in choices.Folders)
+                    {
+                        <option value="@folder"></option>
+                    }
+                </datalist>
+            }
             @if (_error is not null)
             {
                 <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
@@ -41,9 +69,15 @@
 @code {
     private readonly string _formId = $"server-{Guid.NewGuid():N}";
     private readonly string _groupsId = $"server-groups-{Guid.NewGuid():N}";
+    private readonly string _foldersId = $"server-folders-{Guid.NewGuid():N}";
+
+    // The select's value for no game.
+    private const string None = "";
     private string _name = "";
     private decimal? _plannedGibibytes;
     private string? _group;
+    private string _game = None;
+    private string? _dataFolder;
     private string? _error;
     private bool _busy;
 
@@ -57,6 +91,10 @@
     /// <summary>The exclusive groups there are, to choose from.</summary>
     [Parameter]
     public IReadOnlyList<string> Groups { get; set; } = [];
+
+    /// <summary>The games and folders to choose from; without them, the game and data folder are not asked for.</summary>
+    [Parameter]
+    public GameChoices? Choices { get; set; }
 
     [Parameter]
     public string? Explanation { get; set; }
@@ -81,6 +119,8 @@
         _name = Initial.Name;
         _plannedGibibytes = MemoryInput.ToField(Initial.PlannedMemory);
         _group = Initial.ExclusiveGroup;
+        _game = Initial.Game ?? None;
+        _dataFolder = Initial.DataFolder;
     }
 
     private async Task SaveAsync()
@@ -93,7 +133,7 @@
         _busy = true;
         try
         {
-            var saved = await Save(new Details(_name, MemoryInput.FromField(_plannedGibibytes), _group));
+            var saved = await Save(new Details(_name, MemoryInput.FromField(_plannedGibibytes), _group, _game == None ? null : _game, _dataFolder));
             _error = saved.Error?.Message;
             if (saved.Succeeded)
             {
@@ -106,6 +146,9 @@
         }
     }
 
-    /// <summary>A server's name, the RAM to plan for it, null for the default, and its exclusive group, if any.</summary>
-    public sealed record Details(string Name, MemorySize? PlannedMemory, string? ExclusiveGroup);
+    /// <summary>
+    /// A server's name, the RAM to plan for it, null for the default, its exclusive group,
+    /// the id of its game and its data folder, each null for none.
+    /// </summary>
+    public sealed record Details(string Name, MemorySize? PlannedMemory, string? ExclusiveGroup, string? Game = null, string? DataFolder = null);
 }
