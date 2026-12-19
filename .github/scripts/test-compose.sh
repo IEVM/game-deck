@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs deploy/compose.yaml as a host runs it, with the panel's image given, and checks
-# that the panel comes up healthy and reaches Docker through the proxy, that its redirects
+# that the panel comes up healthy and reaches Docker through the proxy, that it runs as the
+# game data folder's owner with that folder and its own data, that its redirects
 # stay on HTTPS behind tailscale serve, that it passes the check install.sh runs once it
 # has started, that resetting the owner runs in it, that each container is labelled as part
 # of GameDeck, and that nothing but the panel may use the proxy.
@@ -39,6 +40,9 @@ services:
   docker-proxy:
     labels:
       gamedeck.test: "true"
+  data-owner:
+    labels:
+      gamedeck.test: "true"
   updater:
     labels:
       gamedeck.test: "true"
@@ -50,15 +54,33 @@ export GAMEDECK_DIR
 export GAMEDECK_PORT=0
 DOCKER_GID=$(stat --format %g /var/run/docker.sock)
 export DOCKER_GID
+# The game data folder, which is the user's running the test, as it is the owner's on a
+# host. The panel runs as that user.
+mkdir "$work/games"
+export GAMEDECK_GAMES="$work/games"
+GAMEDECK_UID=$(id -u)
+GAMEDECK_GID=$(id -g)
+export GAMEDECK_UID GAMEDECK_GID
 
 "${compose[@]}" up --detach --quiet-pull --wait --wait-timeout 120 \
   || fail "The panel and the proxy did not both become healthy."
 
-# Each container says which part of GameDeck it is, so the panel leaves it alone.
-for service in panel docker-proxy updater; do
-  role=$(docker container inspect --format '{{index .Config.Labels "gamedeck.role"}}' "$("${compose[@]}" ps --quiet "$service")")
+# Each container says which part of GameDeck it is, so the panel leaves it alone, the one
+# that has ended included.
+for service in panel docker-proxy data-owner updater; do
+  role=$(docker container inspect --format '{{index .Config.Labels "gamedeck.role"}}' "$("${compose[@]}" ps --all --quiet "$service")")
   [ "$role" = "$service" ] || fail "The $service container is labelled as GameDeck's '$role'."
 done
+
+# The panel runs as the game data folder's owner, with that folder, and its data is theirs.
+panel=$("${compose[@]}" ps --quiet panel)
+user=$(docker container inspect --format '{{.Config.User}}' "$panel")
+[ "$user" = "$GAMEDECK_UID:$GAMEDECK_GID" ] || fail "The panel runs as $user, not as the game data's owner."
+games=$(docker container inspect --format '{{range .Mounts}}{{if eq .Destination "/games"}}{{.Source}} {{.RW}}{{end}}{{end}}' "$panel")
+[ "$games" = "$GAMEDECK_GAMES true" ] || fail "The panel has /games from: $games"
+owners=$(docker run --rm --label gamedeck.test --volume "${project}_data:/data" busybox:1.37 \
+  find /data ! -user "$GAMEDECK_UID" -o ! -group "$GAMEDECK_GID")
+[ -z "$owners" ] || fail "Of the panel's data, these are not the game data's owner's: $owners"
 
 port=$("${compose[@]}" port panel 8080 | sed 's/.*://')
 health=$(curl --fail --silent --show-error "http://127.0.0.1:$port/health")
@@ -113,4 +135,4 @@ case "$answer" in
   *) fail "Another container on the proxy's network got: $answer" ;;
 esac
 
-echo "The panel runs behind the socket proxy, healthy, with HTTPS redirects."
+echo "The panel runs behind the socket proxy as the game data's owner, healthy, with HTTPS redirects."

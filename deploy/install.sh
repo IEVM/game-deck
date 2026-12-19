@@ -4,13 +4,16 @@
 # Running it again repairs an installation, or moves it to this release; the panel's data
 # and any settings you added to .env are kept.
 #
-# usage: sh install.sh [--dir <folder>] [--port <port>] [--no-tailscale] [--yes]
-#   --dir <folder>   where GameDeck's files go; /opt/gamedeck if not given
-#   --port <port>    the port on 127.0.0.1 the panel listens on; 5080 if not given
-#   --no-tailscale   leave tailscale serve alone
-#   --yes            ask nothing, take the defaults and the options given
+# usage: sh install.sh [--dir <folder>] [--games <folder>] [--port <port>] [--no-tailscale] [--yes]
+#   --dir <folder>     where GameDeck's files go; /opt/gamedeck if not given
+#   --games <folder>   the folder that holds the game servers' data, which the panel
+#                      reads and writes as its owner; guessed from the running containers
+#                      if not given
+#   --port <port>      the port on 127.0.0.1 the panel listens on; 5080 if not given
+#   --no-tailscale     leave tailscale serve alone
+#   --yes              ask nothing, take the defaults and the options given
 #
-# On a terminal it asks for the folder, the port and whether to set up tailscale serve.
+# On a terminal it asks for the folders, the port and whether to set up tailscale serve.
 #
 # deploy/install.sh in the repository is a template: the release job fills it in with
 # .github/scripts/build-install.sh.
@@ -20,6 +23,7 @@ version='@VERSION@'
 image='@IMAGE@'
 
 dir=/opt/gamedeck
+games=
 port=
 tailscale=yes
 interactive=yes
@@ -33,10 +37,11 @@ fail() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) [ $# -ge 2 ] || fail "--dir needs a folder."; dir="$2"; shift 2 ;;
+    --games) [ $# -ge 2 ] || fail "--games needs a folder."; games="$2"; shift 2 ;;
     --port) [ $# -ge 2 ] || fail "--port needs a port."; port="$2"; shift 2 ;;
     --no-tailscale) tailscale=no; shift ;;
     --yes) interactive=no; shift ;;
-    --help | -h) sed -n '2,13s/^# \{0,1\}//p' "$0" 2>/dev/null || say "See https://github.com/IEVM/game-deck/blob/main/docs/deployment.md"; exit 0 ;;
+    --help | -h) sed -n '2,17s/^# \{0,1\}//p' "$0" 2>/dev/null || say "See https://github.com/IEVM/game-deck/blob/main/docs/deployment.md"; exit 0 ;;
     *) fail "unknown option $1; see --help." ;;
   esac
 done
@@ -90,9 +95,89 @@ case "$dir" in
   *) fail "the folder must be a full path, such as /opt/gamedeck." ;;
 esac
 
+# A setting an earlier run chose.
+earlier() { sed -n "s/^$1=//p" "$dir/.env" 2>/dev/null | tail -n 1; }
+
+# Why the panel may not have the folder as its game data folder, if it may not. It gets to
+# write everything in it, so not a folder that holds GameDeck's installation, which the
+# updater, root on the host, runs as it finds it, nor a home folder, nor the host's own.
+unfit() { # <folder>
+  case "$1" in
+    /*) ;;
+    *) echo "it must be a full path, such as /srv/games"; return ;;
+  esac
+  within=${1%/}
+  for kept in "$dir" "${HOME:-/root}" /home /root /etc /usr /var/lib/docker /var/run; do
+    case "$kept/" in
+      "$within"/*) echo "it holds $kept, which the panel must not be able to change"; return ;;
+    esac
+  done
+}
+
+# The folders the running containers that are not GameDeck's mount from the host, but for
+# the host's own and root's: where the game servers keep their data, one line each.
+mounted() {
+  docker ps --quiet | while read -r container; do
+    docker container inspect --format \
+      '{{if not (index .Config.Labels "gamedeck.role")}}{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}{{end}}' \
+      "$container" 2>/dev/null || true
+  done | while read -r source; do
+    case "$source/" in
+      / | /bin/* | /boot/* | /dev/* | /etc/* | /lib/* | /proc/* | /run/* | /sbin/* | /sys/* | /usr/* | /var/lib/docker/* | /var/run/*) ;;
+      *) [ ! -d "$source" ] || [ "$(stat -c %u "$source")" = 0 ] || printf '%s\n' "$source" ;;
+    esac
+  done
+}
+
+# The folder that holds every one of those, as a guess at the game data folder: their
+# longest common parent, or the parent of the one folder there is. None if that cannot be
+# the game data folder.
+guess_games() {
+  guess=$(mounted | sort -u | awk -F / '
+    NR == 1 { n = split($0, common, "/"); next }
+    { m = split($0, parts, "/"); if (m < n) n = m
+      for (i = 2; i <= n; i++) if (parts[i] != common[i]) { n = i - 1; break } }
+    END {
+      if (NR == 0) exit
+      if (NR == 1) n--
+      path = ""
+      for (i = 2; i <= n; i++) path = path "/" common[i]
+      print path
+    }')
+  [ -z "$guess" ] || [ -n "$(unfit "$guess")" ] || printf '%s\n' "$guess"
+}
+
+# The game data folder: the one given, or else the one an earlier run chose, or else the
+# guess. It is followed to where it really is. Its owner is who the panel runs as.
+[ -n "$games" ] || games=$(earlier GAMEDECK_GAMES)
+[ -n "$games" ] || games=$(guess_games)
+if [ -n "$games" ]; then
+  games=$(ask "Game data folder, which holds the game servers' data" "$games")
+else
+  games=$(ask "Game data folder, which holds the game servers' data, such as /srv/games" "")
+fi
+[ -n "$games" ] || fail "there is no game data folder; give the folder that holds the game servers' data with --games <folder>."
+problem=$(unfit "$games")
+[ -z "$problem" ] || fail "$games cannot be the game data folder: $problem."
+if [ -d "$games" ]; then
+  games=$(cd "$games" && pwd -P)
+  problem=$(unfit "$games")
+  [ -z "$problem" ] || fail "$games cannot be the game data folder: $problem."
+  games_uid=$(stat -c %u "$games")
+  games_gid=$(stat -c %g "$games")
+elif [ "$games" = "$(earlier GAMEDECK_GAMES)" ] && [ -n "$(earlier GAMEDECK_UID)" ] && [ -n "$(earlier GAMEDECK_GID)" ]; then
+  # An update cannot see the folder, which it does not mount; Compose checks it is there.
+  games_uid=$(earlier GAMEDECK_UID)
+  games_gid=$(earlier GAMEDECK_GID)
+else
+  fail "there is no folder $games."
+fi
+[ "$games_uid" != 0 ] && [ "$games_gid" != 0 ] \
+  || fail "$games belongs to root, and the panel, which runs as its owner, never runs as root. Give it to the user the game servers run as, such as: sudo chown -R 1000:1000 $games"
+
 # Running it again keeps the port an earlier run chose.
 if [ -z "$port" ]; then
-  port=$(sed -n 's/^GAMEDECK_PORT=//p' "$dir/.env" 2>/dev/null | tail -n 1)
+  port=$(earlier GAMEDECK_PORT)
   port=$(ask "Port on 127.0.0.1 for the panel" "${port:-5080}")
 fi
 case "$port" in
@@ -152,6 +237,9 @@ set_setting() { # <name> <value>
 }
 set_setting DOCKER_GID "$docker_gid"
 set_setting GAMEDECK_DIR "$dir"
+set_setting GAMEDECK_GAMES "$games"
+set_setting GAMEDECK_UID "$games_uid"
+set_setting GAMEDECK_GID "$games_gid"
 set_setting GAMEDECK_IMAGE "$image"
 set_setting GAMEDECK_PORT "$port"
 

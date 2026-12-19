@@ -107,16 +107,21 @@ abandon() { # <message>
   exit 1
 }
 
-# Gives the folder for requests to the user the panel runs as, which has no rights of its
-# own. Its group is root's, so the updater, root but without the capabilities that get
-# past file permissions, can still take requests out.
+# Gives the folder for requests to the user the panel runs as: the game data's owner, as
+# .env says, or, in a release from before that, the image's own user. That user has no
+# rights of its own here. The folder's group is root's, so the updater, root but without
+# the capabilities that get past file permissions, can still take requests out.
 prepare() {
   mkdir -p "$requests"
-  [ "$(stat -c %u "$requests")" = 0 ] || return 0
-  panel=$(docker image inspect --format '{{.Config.User}}' "$(setting GAMEDECK_IMAGE)" 2>/dev/null) || return 0
-  panel=${panel%%:*}
-  case "$panel" in '' | *[!0-9]*) return 0 ;; esac
-  chmod 770 "$requests" && chown "$panel:0" "$requests"
+  panel=$(setting GAMEDECK_UID)
+  if [ -z "$panel" ]; then
+    panel=$(docker image inspect --format '{{.Config.User}}' "$(setting GAMEDECK_IMAGE)" 2>/dev/null) || return 0
+    panel=${panel%%:*}
+  fi
+  case "$panel" in '' | 0 | *[!0-9]*) return 0 ;; esac
+  # Only while it is root's: changing another user's folder takes more than the updater has.
+  [ "$(stat -c %u "$requests")" != 0 ] || chmod 770 "$requests"
+  [ "$(stat -c %u "$requests")" = "$panel" ] || chown -R "$panel:0" "$requests"
 }
 
 updating() { docker container inspect "$project-update" >/dev/null 2>&1; }

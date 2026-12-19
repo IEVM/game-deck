@@ -10,8 +10,10 @@
 # The test's own settings are in compose.override.yaml, where an owner's changes go, and
 # stay as they are and in effect throughout. Installed in a private folder with a strict
 # umask, the installation's files stay the installer's and readable by everyone
-# throughout, as the updater must read them. Signatures are checked by a stand-in for
-# cosign, which only signs what it is told to and only for GameDeck's release workflow.
+# throughout, as the updater must read them. The panel runs as the game data folder's
+# owner, and an update gives it the data and the updater's requests that a release from
+# before ran as the image's own user. Signatures are checked by a stand-in for cosign,
+# which only signs what it is told to and only for GameDeck's release workflow.
 #
 # usage: test-update.sh <image>
 set -euo pipefail
@@ -107,6 +109,9 @@ services:
   docker-proxy:
     labels:
       gamedeck.test: "true"
+  data-owner:
+    labels:
+      gamedeck.test: "true"
   updater:
     labels:
       gamedeck.test: "true"
@@ -120,7 +125,8 @@ GAMEDECK_COSIGN_IMAGE=$cosign
 EOF
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 chmod 700 "$dir"
-(umask 077 && sh "$work/install-$first.sh" --yes --no-tailscale --dir "$dir" --port "$port" >/dev/null 2>&1) \
+mkdir "$work/games"
+(umask 077 && sh "$work/install-$first.sh" --yes --no-tailscale --dir "$dir" --port "$port" --games "$work/games" >/dev/null 2>&1) \
   || fail "Installing $first failed."
 
 # The installation's folder and files are the installer's, and everyone may read them.
@@ -139,18 +145,35 @@ kept() { # <after what>
 }
 kept "installing"
 
-# Runs a command in the updates volume as the user the panel runs as.
-panel_user=$(docker image inspect --format '{{.Config.User}}' "$base")
+# Runs a command in the updates volume as the user the panel runs as: the game data's owner.
+panel_user="$(id -u):$(id -g)"
 as_panel() {
   docker run --rm --label gamedeck.test --user "$panel_user" --volume "${project}_updates:/updates" busybox:1.37 "$@"
 }
+data() { docker run --rm --label gamedeck.test --volume "${project}_data:/data" busybox:1.37 "$@"; }
 
 # The panel asks for a release in requests/, which the updater gives it once it has started.
-for _ in $(seq 1 30); do
-  as_panel test -w /updates/requests 2>/dev/null && break
-  sleep 1
-done
-as_panel test -w /updates/requests || fail "The panel cannot write to /updates/requests."
+requests_given() { # <after what>
+  for _ in $(seq 1 30); do
+    as_panel test -w /updates/requests 2>/dev/null && return
+    sleep 1
+  done
+  fail "After $1, the panel cannot write to /updates/requests."
+}
+requests_given "installing"
+
+# As a release from before left them, which ran as the image's own user: its data and its
+# requests are that user's.
+image_user=$(docker image inspect --format '{{.Config.User}}' "$base")
+compose stop panel >/dev/null 2>&1
+compose stop updater >/dev/null 2>&1
+data chown -R "$image_user:$image_user" /data
+docker run --rm --label gamedeck.test --volume "${project}_updates:/updates" busybox:1.37 \
+  sh -c "touch /updates/requests/left-before && chown -R $image_user:0 /updates/requests"
+compose start updater >/dev/null 2>&1
+requests_given "the updater started again"
+as_panel test -w /updates/requests/left-before || fail "The updater did not give the panel what is in requests/."
+as_panel rm /updates/requests/left-before
 if as_panel touch /updates/request 2>/dev/null; then
   fail "The panel can write to the updates volume outside requests/."
 fi
@@ -222,9 +245,10 @@ fi
 grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail ".env does not name $good."
 [ "$(backups)" -eq 1 ] || fail "The update did not back up the data first."
 kept "an update"
+owners=$(data find /data ! -user "$(id -u)" -o ! -group "$(id -g)")
+[ -z "$owners" ] || fail "After the update, these of the panel's data are not the game data's owner's: $owners"
 
 # The rollback puts back the data as it was when the update began.
-data() { docker run --rm --label gamedeck.test --volume "${project}_data:/data" busybox:1.37 "$@"; }
 data touch /data/written-before-the-update
 update "$broken" data touch /data/written-during-the-update
 expect rolled-back "$good"
