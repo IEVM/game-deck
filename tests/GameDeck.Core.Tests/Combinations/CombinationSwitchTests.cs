@@ -151,8 +151,9 @@ public sealed class CombinationSwitchTests : IAsyncLifetime
 
         (await WithAsync(combinations => combinations.SwitchBeyondCapacityAsync(_owner, weekend, Cancellation))).Succeeded.ShouldBeTrue();
 
+        // Each start is recorded as it ends, after its server runs.
         await Eventually.TrueAsync(async () => (await StatesAsync()).Values.All(state => state == ContainerState.Running));
-        await Eventually.TrueAsync(() => Switcher.Current is null);
+        await Eventually.TrueAsync(() => Switcher.Current is null && Operations.Find(minecraft.Id) is null && Operations.Find(valheim.Id) is null);
         var logged = await ActivityAsync();
         logged[^1].ShouldBe((ActivityAction.CombinationSwitched, "Weekend", "starting Minecraft, Valheim; beyond the planned RAM: they need 12 GiB, 10 GiB is left for servers"));
 
@@ -194,14 +195,14 @@ public sealed class CombinationSwitchTests : IAsyncLifetime
     public async Task An_empty_combination_stops_everything_and_one_already_running_changes_nothing()
     {
         var minecraft = await AdoptAsync("Minecraft", ContainerState.Running);
-        await AdoptAsync("Valheim", ContainerState.Running);
+        var valheim = await AdoptAsync("Valheim", ContainerState.Running);
         await _services.StartContainerMonitorAsync();
         var allOff = await CombineAsync("All off");
         var survival = await CombineAsync("Survival", minecraft);
 
         (await WithAsync(combinations => combinations.SwitchAsync(_owner, allOff, Cancellation))).Succeeded.ShouldBeTrue();
         await Eventually.TrueAsync(async () => (await StatesAsync()).Values.All(state => state == ContainerState.Exited));
-        await Eventually.TrueAsync(() => Switcher.Current is null);
+        await Eventually.TrueAsync(() => Switcher.Current is null && Operations.Find(minecraft.Id) is null && Operations.Find(valheim.Id) is null);
 
         await using (var scope = _services.CreateScope())
         {
