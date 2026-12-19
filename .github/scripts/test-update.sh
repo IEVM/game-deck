@@ -203,9 +203,12 @@ expect() { # <state> <release running>
 
 backups() { updater find /updates/backups -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l; }
 said() { updater grep -q "^message=.*$1" /updates/status || fail "The updater did not say \"$1\"."; }
+# Whether the status says the update changed nothing, as the schedule then asks again if it failed.
+unchanged() { updater grep -q -x "changed=no" /updates/status; }
 
 update "$good"
 expect "done" "$good"
+! unchanged || fail "An update that installed says it changed nothing."
 as_panel test -r /updates/status || fail "The panel cannot read the updater's status."
 # The panel itself, as its own user, notes in requests/ that it has recorded the outcome.
 for _ in $(seq 1 30); do
@@ -225,6 +228,7 @@ data() { docker run --rm --label gamedeck.test --volume "${project}_data:/data" 
 data touch /data/written-before-the-update
 update "$broken" data touch /data/written-during-the-update
 expect rolled-back "$good"
+! unchanged || fail "An update that went back says it changed nothing."
 data test -f /data/written-before-the-update || fail "The rollback lost the data from before the update."
 data test ! -e /data/written-during-the-update || fail "The rollback kept data written during the update."
 grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail "The rollback did not restore .env."
@@ -239,6 +243,7 @@ fi
 
 update "$unsigned"
 expect refused "$good"
+unchanged || fail "A refused update does not say it changed nothing."
 [ "$(backups)" -eq 2 ] || fail "A refused update made a backup."
 
 # Without cosign, which cannot be downloaded either, as the stand-in is in no registry, a
@@ -247,6 +252,7 @@ docker rmi "$cosign" >/dev/null
 update "$unsigned"
 expect failed "$good"
 said "could not be checked, as cosign could not be downloaded"
+unchanged || fail "An update that could not check the release does not say it changed nothing."
 checked=$(updater sh "$dir/updater.sh" verify "$rejected" 2>&1) && fail "verify accepts a release it could not check."
 case "$checked" in
   *"could not be checked, as cosign could not be downloaded"*) ;;
@@ -307,6 +313,7 @@ compose start updater >/dev/null 2>&1
 ended
 [ "$state" = failed ] || fail "Going back to a backup that cannot be read ended $state."
 said "could not be put back, so the panel stays stopped"
+! unchanged || fail "Going back that failed says it changed nothing."
 data test -f /data/written-before-the-interruption || fail "Going back to a backup that cannot be read lost the data."
 data sh -c '! ls -d /data/.gamedeck-* 2>/dev/null' || fail "Going back to a backup that cannot be read left its folders in the data."
 updater rm -r "/updates/backups/20990101T000000Z-$good"
@@ -331,6 +338,7 @@ compose start updater >/dev/null 2>&1
 ended
 expect failed "$good"
 said "while it backed up the panel's data; nothing was changed"
+unchanged || fail "An update interrupted while backing up does not say it changed nothing."
 [ "$(backups)" -eq 3 ] || fail "The backup made when interrupted was kept."
 
 # Before anything was changed: the update failed, and nothing else happens.
@@ -339,6 +347,7 @@ compose start updater >/dev/null 2>&1
 ended
 expect failed "$good"
 said "before it changed anything"
+unchanged || fail "An update interrupted before it changed anything does not say so."
 updater test ! -e /updates/underway || fail "The updater still notes an update under way."
 
 # The owner can go back to a backup on the host, but not to one that cannot be read whole.

@@ -42,10 +42,13 @@ spare=65536
 files='.env compose.yaml socket-proxy.env updater.sh'
 version=
 
-# Records where the update stands, for the panel, and says it.
-report() { # <state> <message>
-  printf 'state=%s\nversion=%s\nmessage=%s\nat=%s\n' \
-    "$1" "$version" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$updates/status.new"
+# Records where the update stands, for the panel, and says it. An update that ended without
+# changing anything says so, as the schedule asks for its release again if it failed.
+report() { # <state> <message> [unchanged]
+  {
+    printf 'state=%s\nversion=%s\nmessage=%s\nat=%s\n' "$1" "$version" "$2" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    [ "${3:-}" != unchanged ] || printf 'changed=no\n'
+  } >"$updates/status.new"
   mv "$updates/status.new" "$updates/status"
   printf '%s\n' "$2"
 }
@@ -81,9 +84,9 @@ signed() { # <reference>
 }
 
 # Records how the update ended. Nothing it changed is left to undo then.
-finish() { # <state> <message>
+finish() { # <state> <message> [unchanged]
   finished=yes
-  report "$1" "$2"
+  report "$1" "$2" "${3:-}"
   rm -f "$underway"
 }
 
@@ -100,7 +103,7 @@ compose() { (cd "$dir" && docker compose "$@"); }
 abandon() { # <message>
   [ -z "${backup:-}" ] || rm -rf "$backup"
   compose start panel >/dev/null 2>&1 || true
-  finish failed "$1"
+  finish failed "$1" unchanged
   exit 1
 }
 
@@ -142,9 +145,9 @@ watch() {
       if is_version "$version"; then
         report verifying "Starting the update to $version."
         rm -f "$requests/request"
-        start apply "$version" || report failed "The update to $version could not be started; nothing was changed."
+        start apply "$version" || report failed "The update to $version could not be started; nothing was changed." unchanged
       else
-        report refused "'$version' is not a release, such as 2026.12.16.1."
+        report refused "'$version' is not a release, such as 2026.12.16.1." unchanged
         rm -f "$requests/request"
       fi
     fi
@@ -198,7 +201,7 @@ start() { # <command> [<argument>]
 # changed something it failed, and after that recover ends it.
 begin() {
   finished=no
-  trap 'if [ "$finished" = no ] && [ ! -f "$underway" ]; then finish failed "The update to $version stopped unexpectedly; nothing was changed."; fi' EXIT
+  trap 'if [ "$finished" = no ] && [ ! -f "$underway" ]; then finish failed "The update to $version stopped unexpectedly; nothing was changed." unchanged; fi' EXIT
 }
 
 # Whether a backup fits: the size of the panel's data, in KiB, in the updates volume, and
@@ -287,32 +290,32 @@ go_back() { # <why>
 apply() {
   version=$1
   begin
-  is_version "$version" || { finish refused "'$version' is not a release, such as 2026.12.16.1."; exit 1; }
+  is_version "$version" || { finish refused "'$version' is not a release, such as 2026.12.16.1." unchanged; exit 1; }
   image=$(setting GAMEDECK_IMAGE)
   repository=${image%:*}
   installed=${image##*:}
   if is_version "$installed" && ! is_newer "$version" "$installed"; then
-    finish refused "Release $version is not newer than $installed, which is installed; nothing was changed."
+    finish refused "Release $version is not newer than $installed, which is installed; nothing was changed." unchanged
     exit 1
   fi
 
   report verifying "Checking release $version."
   docker pull --quiet "$repository:$version" >/dev/null 2>&1 \
-    || { finish failed "Release $version could not be downloaded; nothing was changed."; exit 1; }
+    || { finish failed "Release $version could not be downloaded; nothing was changed." unchanged; exit 1; }
   reference=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$repository:$version" \
     | grep "^$repository@sha256:" | head -n 1)
-  [ -n "$reference" ] || { finish failed "Release $version has no digest from the registry; nothing was changed."; exit 1; }
+  [ -n "$reference" ] || { finish failed "Release $version has no digest from the registry; nothing was changed." unchanged; exit 1; }
   have_cosign \
-    || { finish failed "Release $version could not be checked, as cosign could not be downloaded; nothing was changed."; exit 1; }
+    || { finish failed "Release $version could not be checked, as cosign could not be downloaded; nothing was changed." unchanged; exit 1; }
   if ! signed "$reference" 2>/dev/null; then
-    finish refused "Release $version is not signed by GameDeck's release workflow; nothing was changed."
+    finish refused "Release $version is not signed by GameDeck's release workflow; nothing was changed." unchanged
     exit 1
   fi
   container=$(docker create "$reference")
   copied=yes
   docker cp "$container:/app/install.sh" "$updates/install.sh" >/dev/null 2>&1 || copied=no
   docker rm "$container" >/dev/null
-  [ "$copied" = yes ] || { finish failed "Release $version has no install script; nothing was changed."; exit 1; }
+  [ "$copied" = yes ] || { finish failed "Release $version has no install script; nothing was changed." unchanged; exit 1; }
 
   report backing-up "Backing up the panel's data before updating from $installed to $version."
   back_up
@@ -336,7 +339,7 @@ recover() {
   trap '[ "$finished" = yes ] || finish failed "Ending an interrupted update stopped unexpectedly; see $updates/install.log."' EXIT
   if [ ! -f "$underway" ]; then
     version=$(sed -n 's/^version=//p' "$updates/status")
-    finish failed "The update was interrupted before it changed anything."
+    finish failed "The update was interrupted before it changed anything." unchanged
     return
   fi
   version=$(sed -n 's/^version=//p' "$underway")
