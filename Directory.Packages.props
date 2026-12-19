@@ -29,6 +29,10 @@
     <PackageVersion Include="Docker.DotNet.Enhanced" Version="4.6.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Game catalog">
+    <PackageVersion Include="YamlDotNet" Version="18.1.1" />
+  </ItemGroup>
+
   <ItemGroup Label="User interface">
     <PackageVersion Include="MudBlazor" Version="9.16.0" />
     <PackageVersion Include="QRCoder" Version="1.9.0" />

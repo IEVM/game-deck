@@ -1,7 +1,9 @@
 using Docker.DotNet;
+using GameDeck.Core.Catalog;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
+using GameDeck.Infrastructure.Catalog;
 using GameDeck.Infrastructure.Containers;
 using GameDeck.Infrastructure.Updates;
 using GameDeck.Infrastructure.Usage;
@@ -12,7 +14,7 @@ namespace GameDeck.Infrastructure;
 
 public static class InfrastructureServiceCollectionExtensions
 {
-    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the host, the updater and GitHub.</summary>
+    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the host, the updater, GitHub and the catalog's folder.</summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -38,6 +40,12 @@ public static class InfrastructureServiceCollectionExtensions
             .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "Updater:Directory must be a full path, such as /updates.")
             .ValidateOnStart();
         services.AddSingleton<IUpdater, FileUpdater>();
+
+        services.AddOptions<CatalogOptions>()
+            .BindConfiguration(CatalogOptions.Section)
+            .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "Catalog:Directory must be a full path, such as /data/catalog.")
+            .ValidateOnStart();
+        services.AddSingleton<ICatalogSource, FolderCatalogSource>();
 
         // One client for as long as the panel runs, which opens new connections now and
         // then, so it follows changes to GitHub's addresses.
