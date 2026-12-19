@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Installs GameDeck with a built install.sh, as on a new host, and runs it twice more, as a
 # repair and next to another tailscale serve setup. Checks that the panel runs on the port
-# asked for, that tailscale serve is set up through sudo once and then left alone, that
-# the setup code is shown, and that a repair restores the files, keeps .env and the data,
-# and gives back files that root wrote, as older self-updates did. Tailscale and sudo are stand-ins that record how they are called.
+# asked for, as the owner of the game data folder it guessed from the game servers' mounts,
+# that tailscale serve is set up through sudo once and then left alone, that the setup
+# code is shown, that a repair restores the files, keeps .env and the data, and gives back
+# files that root wrote, as older self-updates did, and that a game data folder that holds
+# the installation or belongs to root is refused. Tailscale and sudo are stand-ins that
+# record how they are called.
 #
 # usage: test-install.sh <install.sh>
 set -euo pipefail
@@ -25,9 +28,15 @@ services:
   docker-proxy:
     labels:
       gamedeck.test: "true"
+  data-owner:
+    labels:
+      gamedeck.test: "true"
 YAML
 
+game_servers=("gamedeck-test-install-minecraft-$$" "gamedeck-test-install-valheim-$$")
+
 cleanup() {
+  docker rm --force "${game_servers[@]}" >/dev/null 2>&1 || true
   if [ -d "$dir" ]; then
     (cd "$dir" && docker compose down --volumes --remove-orphans >/dev/null 2>&1) || true
   fi
@@ -67,15 +76,45 @@ install() {
     || fail "install.sh failed."
 }
 
+# install.sh refuses, saying why, and changes nothing.
+refused() { # <why> <option>...
+  local why="$1"
+  shift
+  cp "$dir/.env" "$work/env"
+  if PATH="$work/bin:$PATH" sh "$script" --yes --dir "$dir" "$@" >"$work/output" 2>&1; then
+    fail "install.sh did not refuse $*."
+  fi
+  grep -q "$why" "$work/output" || fail "install.sh refused $* without saying that $why."
+  cmp --quiet "$dir/.env" "$work/env" || fail "install.sh changed .env, refusing $*."
+}
+
 healthy() {
   [ "$(curl --silent "http://127.0.0.1:$1/health")" = Healthy ] || fail "The panel does not answer on port $1."
 }
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 
-# A new installation.
-install --port "$port"
+# The game servers, each with its data in a folder of the game data folder, which is the
+# user's running the test. Other containers with folders of the host would spoil the guess.
+games=$(realpath "$work")/games
+mkdir -p "$games/minecraft/data" "$games/valheim/data"
+docker run --detach --name "${game_servers[0]}" --label gamedeck.test --volume "$games/minecraft/data:/data" busybox:1.37 sleep 600 >/dev/null
+docker run --detach --name "${game_servers[1]}" --label gamedeck.test --volume "$games/valheim/data:/data" busybox:1.37 sleep 600 >/dev/null
+others=$(docker ps --format '{{.Names}} {{.Mounts}}' | grep -v -e '^gamedeck-test-' -e ' $' || true)
+
+# A new installation, which finds the game data folder by itself.
+if [ -z "$others" ]; then
+  install --port "$port"
+else
+  echo "Other containers with folders of the host run here, so the game data folder is given: $others"
+  install --port "$port" --games "$games"
+fi
 healthy "$port"
+for setting in "GAMEDECK_GAMES=$games" "GAMEDECK_UID=$(id -u)" "GAMEDECK_GID=$(id -g)"; do
+  grep -q -x "$setting" "$dir/.env" || fail ".env does not have $setting."
+done
+user=$(cd "$dir" && docker container inspect --format '{{.Config.User}}' "$(docker compose ps --quiet panel)")
+[ "$user" = "$(id -u):$(id -g)" ] || fail "The panel runs as $user, not as the game data's owner."
 [ "$(cat "$work/serve.log")" = "serve --bg $port" ] || fail "tailscale serve was not set up for port $port."
 grep -q "open https://deck.example.ts.net/account/setup and enter the setup code [A-Z0-9-]" "$work/output" \
   || fail "install.sh did not show the setup code and the address."
@@ -99,6 +138,15 @@ done
 grep -q "already serves GameDeck" "$work/output" || fail "The repair did not see that tailscale serve serves GameDeck."
 [ "$(wc -l <"$work/serve.log")" -eq 1 ] || fail "The repair set up tailscale serve again."
 
+# A game data folder the panel may not have is refused: one that holds the installation,
+# whose files the updater runs as root, and one that belongs to root.
+refused "it holds $dir" --games "$work"
+docker run --rm --label gamedeck.test --volume "$work:$work" busybox:1.37 mkdir "$work/root"
+refused "belongs to root" --games "$work/root"
+docker run --rm --label gamedeck.test --volume "$work:$work" busybox:1.37 rmdir "$work/root"
+refused "there is no folder" --games "$work/missing"
+healthy "$port"
+
 # Something else served by tailscale serve is left alone.
 echo '{"Web": {"deck.example.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8096"}}}}}' >"$work/serve.json"
 install
@@ -106,4 +154,4 @@ grep -q "serves something else, which this script leaves alone" "$work/output" \
   || fail "install.sh did not leave another tailscale serve setup alone."
 [ "$(wc -l <"$work/serve.log")" -eq 1 ] || fail "install.sh replaced another tailscale serve setup."
 
-echo "install.sh installs, repairs, and leaves other tailscale serve setups alone."
+echo "install.sh installs as the game data folder's owner, refuses folders the panel may not have, repairs, and leaves other tailscale serve setups alone."

@@ -8,12 +8,17 @@
 #                    tailscale serve passes requests to it
 #   GAMEDECK_IMAGE   the panel's image, the latest release if unset
 #   GAMEDECK_DIR     this folder, as a full path, which the updater works in
+#   GAMEDECK_GAMES   the game data folder, as a full path: the host's folder that holds
+#                    the game servers' data, which the panel reads and writes
+#   GAMEDECK_UID     the user and group the game data folder belongs to, which the panel
+#   GAMEDECK_GID     runs as, so the files it writes there are theirs: never root
 name: gamedeck
 
 services:
   panel:
     image: ${GAMEDECK_IMAGE:-ghcr.io/ievm/game-deck:latest}
     restart: unless-stopped
+    user: "${GAMEDECK_UID:?Set GAMEDECK_UID in .env, see the top of this file}:${GAMEDECK_GID:?Set GAMEDECK_GID in .env, see the top of this file}"
     # Marks GameDeck's own containers, which the panel never adds as servers, starts,
     # stops or reads. The updater's update containers take its labels.
     labels:
@@ -21,6 +26,8 @@ services:
     depends_on:
       docker-proxy:
         condition: service_healthy
+      data-owner:
+        condition: service_completed_successfully
     environment:
       Docker__Endpoint: tcp://docker-proxy:2375
       # tailscale serve passes requests on over plain HTTP and says in X-Forwarded-Proto
@@ -29,11 +36,18 @@ services:
       ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       # Where the panel asks the updater for a release and reads how it went.
       Updater__Directory: /updates
+      GameData__Directory: /games
     ports:
       - 127.0.0.1:${GAMEDECK_PORT:-5080}:8080
     volumes:
       - data:/data
       - updates:/updates
+      # Not created if it is missing: Docker would create it as root's.
+      - type: bind
+        source: ${GAMEDECK_GAMES:?Set GAMEDECK_GAMES in .env, see the top of this file}
+        target: /games
+        bind:
+          create_host_path: false
       # The host's clock, so updates install in the owner's hour, not in UTC's.
       - /etc/localtime:/etc/localtime:ro
     networks:
@@ -49,6 +63,28 @@ services:
     mem_limit: 512m
     # Stopping, the panel lets running server starts and stops finish, for up to 90 s.
     stop_grace_period: 100s
+
+  # Gives the panel's data to the user the panel runs as, before the panel starts. A new
+  # volume belongs to the image's own user, and an older release ran as that user. It
+  # runs once on each start and has nothing but the panel's data.
+  data-owner:
+    image: docker:29-cli@sha256:58be15472bcf1c174d3aac1364b098f164c27a27649ab8768cacc0193acae3af
+    labels:
+      gamedeck.role: data-owner
+    entrypoint: ["chown", "-R", "${GAMEDECK_UID}:${GAMEDECK_GID}", "/data"]
+    volumes:
+      - data:/data
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    # Changing owners, in folders that may be closed to everyone but their owner.
+    cap_add:
+      - CHOWN
+      - DAC_READ_SEARCH
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
 
   # The only container with Docker's socket. It passes on what socket-proxy.env allows,
   # only from the panel, and refuses everything else.
