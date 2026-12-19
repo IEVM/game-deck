@@ -4,6 +4,7 @@ using GameDeck.Infrastructure;
 using GameDeck.Persistence;
 using GameDeck.Ui;
 using GameDeck.Web.Accounts;
+using GameDeck.Web.Catalog;
 using GameDeck.Web.Health;
 using Microsoft.Data.Sqlite;
 
@@ -15,6 +16,11 @@ if (args is [HealthProbe.Argument])
 if (args is [PanelVerification.Argument])
 {
     return await PanelVerification.RunAsync();
+}
+
+if (args is [CatalogCheck.Argument, ..])
+{
+    return await CatalogCheck.RunAsync(args, Console.Out, Console.Error);
 }
 
 // Resetting the owner needs the panel's services and database, but not the panel itself.

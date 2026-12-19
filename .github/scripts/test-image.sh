@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts the panel's image as production runs it, locked down, and checks that Docker
-# reports it healthy and that it serves the sign-in page.
+# reports it healthy and that it serves the sign-in page. Then checks folders of manifests
+# with it, as the catalog's own checks do: the samples pass, and a broken one does not.
 #
 # usage: test-image.sh <image>
 set -euo pipefail
@@ -8,10 +9,12 @@ set -euo pipefail
 image="$1"
 name="gamedeck-test-image-$$"
 volume="$name-data"
+work=$(mktemp -d)
 
 cleanup() {
   docker rm --force "$name" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
+  rm -rf "$work"
 }
 trap cleanup EXIT
 
@@ -52,4 +55,19 @@ health=$(curl --fail --silent --show-error "http://127.0.0.1:$port/health")
 curl --fail --silent --show-error --output /dev/null "http://127.0.0.1:$port/account/sign-in" \
   || fail "The sign-in page is not served."
 
-echo "The image runs as user $user, read-only, and is healthy."
+# As the catalog checks its manifests, with the folder mounted read-only and nothing else.
+check_catalog() { # <folder>
+  docker run --rm --label gamedeck.test --read-only --network none --cap-drop ALL \
+    --security-opt no-new-privileges --volume "$1:/catalog:ro" "$image" --check-catalog /catalog 2>&1
+}
+samples=$(check_catalog "$(pwd)/src/GameDeck.Simulation/Catalog") || fail "The samples did not pass the catalog check: $samples"
+grep -q "GameDeck reads all 2 manifests" <<<"$samples" || fail "The catalog check said: $samples"
+cp src/GameDeck.Simulation/Catalog/*.yaml "$work/"
+printf 'schema: 1\nid: valheim\n' >"$work/valheim.yaml"
+chmod 755 "$work" && chmod 644 "$work"/*.yaml
+if broken=$(check_catalog "$work"); then
+  fail "A broken manifest passed the catalog check: $broken"
+fi
+grep -q "^valheim.yaml: name is missing" <<<"$broken" || fail "The catalog check did not say what is wrong: $broken"
+
+echo "The image runs as user $user, read-only, and is healthy, and checks catalogs."
