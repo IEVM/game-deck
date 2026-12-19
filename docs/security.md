@@ -40,7 +40,15 @@ Inspecting a container (`GET /containers/<id>/json`) is refused, because it show
 
 The proxy cannot narrow these requests to the panel's servers. A compromised panel could start, stop and restart any container on the host, and read any container's logs, which may hold secrets. The panel itself never does so for a container that is not one of its servers, and refuses outright GameDeck's own containers, which `compose.yaml` labels with `gamedeck.role`, so the owner cannot cut the panel off by mistake.
 
-The panel's container runs as a user that is not root, read-only and without Linux capabilities. Its only way to Docker is the proxy, on a network that leads nowhere else. It can reach the internet, to ask GitHub for the newest release.
+The panel's container runs read-only and without Linux capabilities, as the user who owns the game data folder, never as root. Its only way to Docker is the proxy, on a network that leads nowhere else. It can reach the internet, to ask GitHub for the newest release.
+
+## The game data folder
+
+The panel reads and writes the game data folder, which holds the game servers' data, as that folder's owner ([ADR 8](adr/0008-the-panel-runs-as-the-game-data-owner.md)). That user's rights matter only for what is mounted into the panel's container: the game data folder, the panel's own data and `requests/` in the `updates` volume. A compromised panel can change or delete every game server's data, as their owner could, and so can a friend's account only as far as the panel lets it. Backups to a destination the panel cannot delete from (a later step) are what protects the worlds.
+
+`install.sh` refuses a game data folder the panel should not have: one that belongs to root, so the panel never runs as root; one that holds GameDeck's own folder, whose files the updater, root on the host, reads and runs, including the owner's `compose.override.yaml`; and a home folder or a folder of the host's own, such as `/home` or `/etc`. The folder can still hold anything else its owner puts there, which the panel then may change.
+
+Before the panel starts, a one-shot container, `data-owner`, gives the panel's data to that user. It has the panel's data volume and nothing else, no network, and only the capabilities to change owners.
 
 ## The updater
 

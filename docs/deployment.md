@@ -2,7 +2,7 @@
 
 This guide installs GameDeck on the machine that runs the game servers, with the install script or by hand. You end up with:
 
-- **The panel**, listening only on `127.0.0.1` of that machine.
+- **The panel**, listening only on `127.0.0.1` of that machine. It runs as the user who owns the game servers' data, and reaches that data through one folder, the game data folder.
 - **A socket proxy**, the only container with access to Docker. It passes on to Docker only what the panel needs, and only for the panel ([ADR 6](adr/0006-releases-and-running-on-the-host.md)).
 - **An updater**, which installs a newer release when asked, only one that this repository's release workflow signed, and goes back to the previous one if it fails ([ADR 7](adr/0007-self-update.md)). It has Docker's socket and no network.
 - **`tailscale serve`**, which serves the panel at `https://<machine>.<tailnet>.ts.net` with a certificate from Tailscale. Only devices on your tailnet, and people you share the machine with, can open it.
@@ -14,12 +14,13 @@ This guide installs GameDeck on the machine that runs the game servers, with the
 
 - Debian or Ubuntu, with [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/). `docker version` should print 23 or newer for the server, and `docker compose version` 2.20 or newer. An older Docker garbles the logs of containers that run with a terminal (`tty: true`).
 - Your user in the `docker` group, so the commands below work without `sudo`.
+- The game data folder: one folder that holds every game server's data, each server's in a folder of its own that its compose mounts into its container, such as `/srv/games/minecraft/data`. It, and the files in it, belong to the user the game servers run as, which must not be root ([below](#the-game-data-folder)).
 - [Tailscale](https://tailscale.com/download/linux) 1.52 or newer on the machine, signed in to your tailnet (`sudo tailscale up`).
 - In the Tailscale admin console, under **DNS**: **MagicDNS** and **HTTPS Certificates** enabled.
 
 ## Install with the script
 
-Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files, the updater and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`) and the port (`5080`); Enter takes the default. It uses `sudo` only to create the folder and for `tailscale serve`.
+Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files, the updater and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`), the game data folder and the port (`5080`); Enter takes the default. For the game data folder it suggests the folder that holds all the folders your running containers mount, if there is one. It uses `sudo` only to create the folder and for `tailscale serve`.
 
 Download it from the newest release, read it if you like, and run it:
 
@@ -36,9 +37,9 @@ curl -fsSL https://github.com/IEVM/game-deck/releases/latest/download/install.sh
 
 To check the download first, the release has its checksum, `install.sh.sha256`, and with the [GitHub CLI](https://cli.github.com/) you can check that this repository's workflow built it: `gh attestation verify install.sh --repo IEVM/game-deck`.
 
-Options, for running it without questions: `--dir <folder>`, `--port <port>`, `--no-tailscale` to leave Tailscale alone, and `--yes` to take the defaults. If `tailscale serve` already serves something else on the machine, the script leaves it alone and prints the command to serve GameDeck instead.
+Options, for running it without questions: `--dir <folder>`, `--games <folder>`, `--port <port>`, `--no-tailscale` to leave Tailscale alone, and `--yes` to take the defaults. If `tailscale serve` already serves something else on the machine, the script leaves it alone and prints the command to serve GameDeck instead.
 
-Running it again repairs an installation: it rewrites the Compose files and starts GameDeck again, and keeps the port, any lines you added to `.env`, and the panel's data.
+Running it again repairs an installation: it rewrites the Compose files and starts GameDeck again, and keeps the port, the game data folder, any lines you added to `.env`, and the panel's data. It also picks up a new owner of the game data folder.
 
 ## Install by hand
 
@@ -60,12 +61,16 @@ These are the steps the script takes.
    done
    ```
 
-3. Write the settings. The proxy needs the group of Docker's socket to open it, the updater needs the folder's full path, and the image is pinned to the release, so it changes only when you update:
+3. Write the settings. The proxy needs the group of Docker's socket to open it, the updater needs the folder's full path, the panel runs as the owner of the game data folder, and the image is pinned to the release, so it changes only when you update:
 
    ```sh
+   GAMES=/srv/games   # your game data folder
    cat > .env <<EOF
    DOCKER_GID=$(stat -c %g /var/run/docker.sock)
    GAMEDECK_DIR=$(pwd)
+   GAMEDECK_GAMES=$(realpath "$GAMES")
+   GAMEDECK_UID=$(stat -c %u "$GAMES")
+   GAMEDECK_GID=$(stat -c %g "$GAMES")
    GAMEDECK_IMAGE=ghcr.io/ievm/game-deck:$VERSION
    EOF
    chmod 755 . && chmod 644 .env compose.yaml socket-proxy.env updater.sh
@@ -81,7 +86,7 @@ These are the steps the script takes.
    gh attestation verify "oci://ghcr.io/ievm/game-deck:$VERSION" --repo IEVM/game-deck
    ```
 
-5. Start it, and wait until all three containers are healthy:
+5. Start it, and wait until the panel, the proxy and the updater are healthy. A fourth container, `data-owner`, gives the panel's data to the game data's owner before the panel starts, and then stops:
 
    ```sh
    docker compose up --detach --wait
@@ -111,7 +116,7 @@ These are the steps the script takes.
 | File | Who writes it |
 | --- | --- |
 | `compose.yaml`, `socket-proxy.env`, `updater.sh` | GameDeck, on every install and update. Do not change them. |
-| `.env` | Both. GameDeck sets `DOCKER_GID`, `GAMEDECK_DIR`, `GAMEDECK_IMAGE` and `GAMEDECK_PORT`; any other line you add stays. |
+| `.env` | Both. GameDeck sets `DOCKER_GID`, `GAMEDECK_DIR`, `GAMEDECK_GAMES`, `GAMEDECK_UID`, `GAMEDECK_GID`, `GAMEDECK_IMAGE` and `GAMEDECK_PORT`; any other line you add stays. |
 | `compose.override.yaml` | You. GameDeck never writes it. |
 
 Changes to the containers go in `compose.override.yaml`, in the installation's folder. Docker Compose reads it together with `compose.yaml` and merges the two, so it only needs what you change. For example, to keep the panel's log smaller:
@@ -131,20 +136,28 @@ An override can also undo what keeps GameDeck contained, such as the read-only c
 
 ## The game data folder
 
-The panel finds each server's world in the game data folder: the host's folder that holds every server's data, such as `/srv/games`, with one folder for each server's compose to mount into its container, such as `/srv/games/minecraft/data`. On each server's card, **Edit** sets the game it runs and its data folder in there, and the card then says whether the game's world is where the game keeps it.
+The panel finds each server's world in the game data folder: the host's folder that holds every server's data, such as `/srv/games`, with one folder for each server's compose to mount into its container, such as `/srv/games/minecraft/data`. On each server's card, **Edit** sets the game it runs and its data folder in there, and the card then says whether the game's world is where the game keeps it. Later releases update games, upload worlds and back them up there.
 
-For now the panel only reads the folder, so give it to the panel read-only, in `compose.override.yaml`:
+The panel has the folder at `/games`, and may read and write all of it. So it runs as the folder's owner, which `GAMEDECK_UID` and `GAMEDECK_GID` in `.env` name, and the files it writes are theirs, as the game servers' own are. `install.sh` takes them from the folder, and refuses:
 
-```yaml
-services:
-  panel:
-    volumes:
-      - /srv/games:/games:ro
-    environment:
-      GameData__Directory: /games
+- a folder that belongs to root: the panel never runs as root. Give the folder to the user the game servers run as, such as `sudo chown -R 1000:1000 /srv/games`;
+- a folder that holds GameDeck's own folder: from there the panel could change the files the updater runs as root;
+- a home folder or a folder of the host's own, such as `/home` or `/etc`.
+
+The game servers' files should all belong to that user too. A game server that writes as root leaves files the panel cannot change; give them back with `chown -R`, and have its container run as the user, such as with `user: "1000:1000"` in its compose.
+
+To move the game data folder, run `install.sh` again with `--games <folder>`; after giving it to another user, run it again as it is. An update keeps the folder and its owner as `.env` names them, as it cannot see the folder.
+
+### From a release without the game data folder
+
+A release from before the game data folder ran the panel as a user of the image's own, and its `.env` names no folder. An update to a newer release cannot choose the folder, so it fails and goes back. Instead, run the newer release's `install.sh` once by hand for the same folder, as for any repair; it asks for the game data folder, keeps your other settings, and gives the panel's data to the folder's owner:
+
+```sh
+curl -fsSLO https://github.com/IEVM/game-deck/releases/latest/download/install.sh
+sh install.sh --dir /opt/gamedeck
 ```
 
-The panel runs as a user of its own, so the folders on the way to each world have to be readable by everyone, as they usually are. A later release mounts the folder itself, writable, for game updates, world uploads and backups.
+If you mounted the folder read-only in `compose.override.yaml` before, take that out: `compose.yaml` mounts it now.
 
 ## Next to the old panel
 
