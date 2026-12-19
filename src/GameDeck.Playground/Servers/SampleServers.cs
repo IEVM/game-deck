@@ -3,9 +3,11 @@ using GameDeck.Core.Accounts;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Combinations;
 using GameDeck.Core.Containers;
+using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
 using GameDeck.Playground.Accounts;
 using GameDeck.Simulation.Containers;
+using GameDeck.Simulation.GameData;
 using Microsoft.AspNetCore.Identity;
 
 namespace GameDeck.Playground.Servers;
@@ -19,7 +21,9 @@ namespace GameDeck.Playground.Servers;
 /// exclusive group Survival with Enshrouded. Each game uses about what it would on a real
 /// host, and Enshrouded is held to 2 cores, which it wants more of. Of the quick
 /// combinations, Weekend fits and the sample friend may switch to it; Big night does not
-/// fit; All off stops everything.
+/// fit; All off stops everything. In the game data folder, Minecraft's world is where its
+/// game keeps it, Enshrouded has not saved one yet, and Valheim's data folder is set
+/// without a game, which the sample catalog does not have.
 /// </summary>
 internal static class SampleServers
 {
@@ -127,6 +131,29 @@ internal static class SampleServers
             }
 
             ids[name] = adopted.Value.Id;
+        }
+
+        var files = services.GetRequiredService<SimulatedGameFiles>();
+        files.AddFile("minecraft/data/world/level.dat");
+        files.AddFile("minecraft/data/server.properties");
+        files.AddFolder("enshrouded/data/savegame");
+        files.AddFile("enshrouded/data/enshrouded_server.json");
+        files.AddFolder("valheim/data/worlds_local");
+        files.AddFolder("palworld/data");
+
+        var games = scope.ServiceProvider.GetRequiredService<ServerGames>();
+        foreach (var (name, game, folder) in new (string, string?, string)[]
+        {
+            ("Minecraft", "minecraft", "minecraft/data"),
+            ("Enshrouded", "enshrouded", "enshrouded/data"),
+            ("Valheim", null, "valheim/data"),
+        })
+        {
+            var set = await games.SetAsync(asOwner, ids[name], game, folder);
+            if (!set.Succeeded)
+            {
+                throw new InvalidOperationException($"Could not set the game of {name}: {set.Error.Message}");
+            }
         }
 
         var combinations = scope.ServiceProvider.GetRequiredService<ServerCombinations>();
