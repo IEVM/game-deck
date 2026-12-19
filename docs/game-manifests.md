@@ -48,4 +48,12 @@ A manifest is one YAML document of fields, lists and values, as plain as JSON:
 check-jsonschema --schemafile https://raw.githubusercontent.com/IEVM/game-deck/main/schemas/game-manifest.schema.json *.yaml
 ```
 
+The schema checks the fields, but not that the YAML is kept plain, nor that two manifests are for the same game. The panel's image checks a folder of manifests exactly as the panel reads its catalog, and says which games it knows, or which manifests it would leave out and why; it exits with 1 if it would leave one out, or finds none:
+
+```sh
+docker run --rm --network none -v "$PWD:/catalog:ro" ghcr.io/ievm/game-deck:latest --check-catalog /catalog
+```
+
+The catalog's own checks run both, with the newest release of the panel, so the catalog never publishes a manifest that GameDeck cannot read.
+
 After changing the rules, run the tests with `GAMEDECK_WRITE_SCHEMA=1` to write the schema anew; without it, a test fails while the file and the rules differ.
