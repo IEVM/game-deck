@@ -203,6 +203,8 @@ The status says where the update stands, and how it ended:
 - `refused`: the version is not a release, not newer than the installed one, or not signed by this repository's release workflow. Nothing was changed.
 - `failed`: the release, or cosign to check its signature, could not be downloaded, there was no space for the backup, the update was interrupted before it changed the installation, or going back failed too; the message says which.
 
+An update that ended without changing anything adds `changed=no` to the status.
+
 Before installing, the updater stops the panel and backs up its data and the installation's files to the `updates` volume, in `/updates/backups`; it keeps the last three. A backup has to fit with 64 MiB to spare, and the same again beside the data for going back, and it has to read back whole, before the oldest goes. The panel is down for that and while the new release starts, usually under a minute.
 
 If Docker or the host restarts during an update, the updater ends the update when it runs again: it goes back to the backup, or, if the update had not got past the backup, starts the panel as it was. The panel shows the update as under way until then.

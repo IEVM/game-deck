@@ -82,6 +82,17 @@ public sealed class FileUpdaterTests : IDisposable
     }
 
     [Theory]
+    [InlineData("state=failed\nversion=2026.12.17.1\nmessage=\nat=2026-12-16T10:55:51Z\nchanged=no\n", true)]
+    [InlineData("state=failed\nversion=2026.12.17.1\nmessage=\nat=2026-12-16T10:55:51Z\n", false)]
+    public async Task Reads_whether_the_update_changed_nothing(string text, bool changedNothing)
+    {
+        // Without the line, as an updater from before it wrote the status, it may have.
+        await WriteStatusAsync(text);
+
+        (await _updater.ReadStatusAsync(Cancellation))!.ChangedNothing.ShouldBe(changedNothing);
+    }
+
+    [Theory]
     [InlineData("verifying", UpdateState.Verifying)]
     [InlineData("backing-up", UpdateState.BackingUp)]
     [InlineData("installing", UpdateState.Installing)]

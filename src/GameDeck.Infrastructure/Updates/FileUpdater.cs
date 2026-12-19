@@ -47,7 +47,8 @@ public sealed class FileUpdater(IOptions<UpdaterOptions> options) : IUpdater
             State(Field("state")),
             Field("version"),
             Field("message"),
-            Time(Field("at")));
+            Time(Field("at")),
+            fields.GetValueOrDefault("changed") == "no");
 
         string Field(string name) =>
             fields.TryGetValue(name, out var value) ? value : throw new InvalidDataException($"The updater's status has no {name}.");
