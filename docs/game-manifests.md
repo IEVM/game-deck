@@ -1,0 +1,51 @@
+# Game manifests
+
+GameDeck knows a game from its manifest: a YAML file in the game catalog that says what the game is called and where a server of it keeps its world. The panel reads every manifest in its catalog folder. A manifest it cannot read is left out, and the panel says why in its log. Later steps add how to back a game up safely, its actions, such as updating it, and the settings for creating a server of it; see the [implementation plan](implementation-plan.md#game-catalog).
+
+## An example
+
+```yaml
+# Enshrouded's dedicated server, as the mbround18/enshrouded-docker image runs it. The
+# server's data folder is the one the image keeps at /home/steam/enshrouded.
+schema: 1
+id: enshrouded
+name: Enshrouded
+description: The dedicated server, in the mbround18/enshrouded-docker image.
+world:
+  folder: savegame
+  # Quoted, as an unquoted * starts an alias.
+  marker: "*.ksd"
+```
+
+The panel's own samples, which the playground uses, are in [`src/GameDeck.Simulation/Catalog`](../src/GameDeck.Simulation/Catalog).
+
+## Fields
+
+| Field | What it is |
+| --- | --- |
+| `schema` | The version of the manifest schema it is written for, now 1. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
+| `id` | What GameDeck knows the game by, such as `minecraft`: lower-case letters and digits, with single hyphens between them, at most 40. Two manifests for the same id: the one whose file name sorts first counts. |
+| `name` | The game's name as people know it, at most 64 characters. |
+| `description` | Optional: a sentence about the game or the image it runs in, at most 300 characters. |
+| `world.folder` | The world's folder inside the server's data folder, such as `world`, or `.` for the data folder itself. Folders are separated by `/`; none may be `.` or `..`, so it cannot lead out of the data folder. |
+| `world.marker` | A file in the world's folder that shows a world is there, such as `level.dat`. `*` stands for any characters and `?` for one, as in `*.ksd`. |
+
+Any other field is refused, so a misspelt one does not go unnoticed.
+
+## YAML, kept plain
+
+A manifest is one YAML document of fields, lists and values, as plain as JSON:
+
+- Anchors (`&name`), aliases (`*name`) and tags (`!name`) are refused, so a manifest says what it means where it says it and cannot grow when read. Quote a value that starts with `*`, `&` or `!`.
+- Unquoted `true`, `false`, `null`, `~` and numbers are what they look like, as in YAML 1.2; anything else is text. Quote text that looks like something else, such as a version: `name: '1.21'`.
+- A manifest is at most 64 KiB.
+
+## Checking a manifest
+
+[`schemas/game-manifest.schema.json`](../schemas/game-manifest.schema.json) is the manifests' JSON Schema, generated from the panel's own rules (`GameManifest` in `src/GameDeck.Core/Catalog`), so what it accepts the panel accepts. To check manifests against it, with [check-jsonschema](https://github.com/python-jsonschema/check-jsonschema):
+
+```sh
+check-jsonschema --schemafile https://raw.githubusercontent.com/IEVM/game-deck/main/schemas/game-manifest.schema.json *.yaml
+```
+
+After changing the rules, run the tests with `GAMEDECK_WRITE_SCHEMA=1` to write the schema anew; without it, a test fails while the file and the rules differ.

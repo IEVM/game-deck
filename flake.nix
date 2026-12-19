@@ -33,6 +33,7 @@
               packages = [
                 pkgs.dotnet-sdk_11
                 pkgs.actionlint
+                pkgs.check-jsonschema
                 pkgs.gitleaks
                 pkgs.shellcheck
                 pkgs.trivy
