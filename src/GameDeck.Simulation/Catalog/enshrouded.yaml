@@ -1,0 +1,10 @@
+# Enshrouded's dedicated server, as the mbround18/enshrouded-docker image runs it. The
+# server's data folder is the one the image keeps at /home/steam/enshrouded.
+schema: 1
+id: enshrouded
+name: Enshrouded
+description: The dedicated server, in the mbround18/enshrouded-docker image.
+world:
+  folder: savegame
+  # Quoted, as an unquoted * starts an alias.
+  marker: "*.ksd"
