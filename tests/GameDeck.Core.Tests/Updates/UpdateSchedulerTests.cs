@@ -282,12 +282,13 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(UpdateState.RolledBack)]
-    [InlineData(UpdateState.Refused)]
-    [InlineData(UpdateState.Failed)]
-    public async Task Does_not_ask_again_for_a_release_whose_last_update_did_not_install_it(UpdateState state)
+    [InlineData(UpdateState.RolledBack, false)]
+    [InlineData(UpdateState.Refused, false)]
+    [InlineData(UpdateState.Refused, true)]
+    [InlineData(UpdateState.Failed, false)]
+    public async Task Does_not_ask_again_for_a_release_whose_last_update_did_not_install_it(UpdateState state, bool changedNothing)
     {
-        Updater.Status = new UpdaterStatus(state, "2026.12.17.1", "It did not work.", DateTimeOffset.UnixEpoch);
+        Updater.Status = new UpdaterStatus(state, "2026.12.17.1", "It did not work.", DateTimeOffset.UnixEpoch, changedNothing);
         await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
         _services.Time.SetUtcNow(_installHour);
 
@@ -303,6 +304,29 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
         _services.Time.SetUtcNow(_installHour.AddDays(1));
         await Scheduler.TickAsync(Cancellation);
         Updater.Requests.ShouldBe([Version("2026.12.18.1")]);
+    }
+
+    [Fact]
+    public async Task Asks_again_the_next_day_for_a_release_whose_update_failed_without_changing_anything()
+    {
+        // As when it could not be downloaded.
+        Updater.Status = new UpdaterStatus(
+            UpdateState.Failed, "2026.12.17.1", "Release 2026.12.17.1 could not be downloaded; nothing was changed.", DateTimeOffset.UnixEpoch, ChangedNothing: true);
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: true, InstallHour: 4));
+        _services.Time.SetUtcNow(_installHour);
+
+        await Scheduler.TickAsync(Cancellation);
+        _services.Time.Advance(UpdateScheduler.Tick);
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBe([_newer.Version]);
+        Logs.GetSnapshot().ShouldHaveSingleItem().Message.ShouldBe(
+            "The schedule asks for release 2026.12.17.1 again, as its last update failed without changing anything");
+
+        // It failed the same way again.
+        Updater.Status = Updater.Status with { At = DateTimeOffset.UnixEpoch.AddHours(1) };
+        _services.Time.SetUtcNow(_installHour.AddDays(1));
+        await Scheduler.TickAsync(Cancellation);
+        Updater.Requests.ShouldBe([_newer.Version, _newer.Version]);
     }
 
     [Fact]

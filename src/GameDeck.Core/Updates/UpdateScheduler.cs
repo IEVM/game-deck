@@ -9,8 +9,9 @@ namespace GameDeck.Core.Updates;
 /// about it through <see cref="Changed"/>. While installing is on too, it asks the updater
 /// once a day, in the owner's hour on the host's clock (the hour after, on the night the
 /// clocks go forward over it), for that release if it is newer than the one that runs. It
-/// does not ask again for a release whose last update did not end installed: the owner can,
-/// by hand.
+/// does not ask again for a release whose last update was rolled back, refused, or failed
+/// after changing something: the owner can, by hand. One whose update failed without
+/// changing anything, as when it could not be downloaded, it asks for again the next day.
 /// </summary>
 public sealed partial class UpdateScheduler(
     IServiceScopeFactory scopes,
@@ -131,12 +132,19 @@ public sealed partial class UpdateScheduler(
             return;
         }
 
-        if (await updater.ReadStatusAsync(cancellationToken) is { State: UpdateState.RolledBack or UpdateState.Refused or UpdateState.Failed } last
-            && last.Version == version.ToString())
+        if (await updater.ReadStatusAsync(cancellationToken) is { } last && last.Version == version.ToString())
         {
-            _askedOn = today;
-            LogNotAgain(logger, version, last.State);
-            return;
+            if (last is { State: UpdateState.RolledBack or UpdateState.Refused } or { State: UpdateState.Failed, ChangedNothing: false })
+            {
+                _askedOn = today;
+                LogNotAgain(logger, version, last.State);
+                return;
+            }
+
+            if (last.State == UpdateState.Failed)
+            {
+                LogAgain(logger, version);
+            }
         }
 
         await using var scope = scopes.CreateAsyncScope();
@@ -184,6 +192,9 @@ public sealed partial class UpdateScheduler(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The schedule does not ask for release {Version} again, as its last update ended {State}")]
     private static partial void LogNotAgain(ILogger logger, ReleaseVersion version, UpdateState state);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The schedule asks for release {Version} again, as its last update failed without changing anything")]
+    private static partial void LogAgain(ILogger logger, ReleaseVersion version);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The schedule could not ask for release {Version}: {Reason}")]
     private static partial void LogNotAsked(ILogger logger, ReleaseVersion version, string reason);

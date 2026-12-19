@@ -341,6 +341,15 @@ What the host and each server use, live and over the last 30 days, and the RAM p
 4. the RAM plan measured: the baseline of everything that is not a server taken from the host's readings, what it used in 99 of 100 minutes of the last 7 days unless the owner sets it, and each server's peak of the last 30 days shown next to its "plan for" value;
 5. quick combinations: servers the owner groups to switch on together, which stops every other server first, waits until they have stopped, then starts the group; anyone may switch who may stop and start those servers, and the owner even beyond the planned RAM.
 
+### Step 3.5: Cleanups
+
+What came up during step 3. In two pull requests, the second opened once the first is merged:
+
+1. a scheduled update that failed without changing anything, as when the release or cosign could not be downloaded, is asked for again the next night, which the updater's status tells the panel; one that was rolled back, refused, or failed after changing something still is not;
+2. the style guide shows the real RAM plan and quick combinations cards, with sample data: the combinations card is split into the card itself, which shows what it is given, and the part that reads and switches through the panel.
+
+Done when: an update that could not be downloaded installs the next night on its own, and every card on the Servers page is on the style guide.
+
 ### Step 4: Game catalog, backups, game actions and scheduler
 
 - Manifest schema and interpreter; the catalog repository with Minecraft and Enshrouded.
