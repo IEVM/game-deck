@@ -28,6 +28,7 @@ public enum ActivityAction
     CapacityLimitsChanged,
     ServerMemoryPlanned,
     ServerGroupChanged,
+    ServerGameChanged,
     UpdateRequested,
     UpdateInstalled,
     UpdateRolledBack,

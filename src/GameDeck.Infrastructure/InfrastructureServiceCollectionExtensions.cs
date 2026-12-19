@@ -1,10 +1,12 @@
 using Docker.DotNet;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Containers;
+using GameDeck.Core.GameData;
 using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
 using GameDeck.Infrastructure.Catalog;
 using GameDeck.Infrastructure.Containers;
+using GameDeck.Infrastructure.GameData;
 using GameDeck.Infrastructure.Updates;
 using GameDeck.Infrastructure.Usage;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,7 +16,7 @@ namespace GameDeck.Infrastructure;
 
 public static class InfrastructureServiceCollectionExtensions
 {
-    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the host, the updater, GitHub and the catalog's folder.</summary>
+    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the host, the updater, GitHub, the catalog's folder and the game data folder.</summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -46,6 +48,13 @@ public static class InfrastructureServiceCollectionExtensions
             .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "Catalog:Directory must be a full path, such as /data/catalog.")
             .ValidateOnStart();
         services.AddSingleton<ICatalogSource, FolderCatalogSource>();
+
+        services.AddOptions<GameDataOptions>()
+            .BindConfiguration(GameDataOptions.Section)
+            .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "GameData:Directory must be a full path, such as /games.")
+            .Validate(options => options.Directory is null || Directory.Exists(options.Directory), "GameData:Directory must be a folder that is there; compose.yaml mounts it.")
+            .ValidateOnStart();
+        services.AddSingleton<IGameFiles, FolderGameFiles>();
 
         // One client for as long as the panel runs, which opens new connections now and
         // then, so it follows changes to GitHub's addresses.
