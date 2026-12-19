@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Docker.DotNet;
 using Docker.DotNet.Models;
+using GameDeck.Testing;
 
 namespace GameDeck.Infrastructure.Tests.Containers;
 
@@ -23,7 +24,7 @@ public sealed partial class SocketProxy : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        var image = ComposeImage().Match(File.ReadAllText(RepositoryFile("deploy/compose.yaml"))).Groups["image"].Value;
+        var image = ComposeImage().Match(File.ReadAllText(Repository.File("deploy/compose.yaml"))).Groups["image"].Value;
         await PullOnceAsync(image);
 
         var created = await _docker.Containers.CreateContainerAsync(new CreateContainerParameters
@@ -71,21 +72,8 @@ public sealed partial class SocketProxy : IAsyncLifetime
     }
 
     private static IEnumerable<string> AllowList() =>
-        File.ReadLines(RepositoryFile("deploy/socket-proxy.env"))
+        File.ReadLines(Repository.File("deploy/socket-proxy.env"))
             .Where(line => line.Length > 0 && !line.StartsWith('#'));
-
-    private static string RepositoryFile(string path)
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            if (File.Exists(Path.Combine(directory.FullName, "GameDeck.slnx")))
-            {
-                return Path.Combine(directory.FullName, path);
-            }
-        }
-
-        throw new InvalidOperationException("The tests run outside the repository.");
-    }
 
     private async Task PullOnceAsync(string image)
     {
