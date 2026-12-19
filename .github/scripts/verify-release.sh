@@ -17,7 +17,7 @@ fail() {
 }
 
 # The images compose.yaml runs the updater with.
-updater_image=$(sed -n 's/^    image: \(docker:[^[:space:]]*\)$/\1/p' deploy/compose.yaml)
+updater_image=$(awk '/^  [a-z-]+:$/ { service = $1 } service == "updater:" && $1 == "image:" { print $2 }' deploy/compose.yaml)
 cosign=$(sed -n 's/.*GAMEDECK_COSIGN_IMAGE:-\([^}]*\)}.*/\1/p' deploy/compose.yaml)
 [ -n "$updater_image" ] && [ -n "$cosign" ] || fail "compose.yaml names no updater or cosign image."
 
