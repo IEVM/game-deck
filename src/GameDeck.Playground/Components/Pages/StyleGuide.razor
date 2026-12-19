@@ -1,7 +1,11 @@
 @page "/styleguide"
 @using GameDeck.Core
+@using GameDeck.Core.Capacity
+@using GameDeck.Core.Combinations
 @using GameDeck.Core.Servers
 @using GameDeck.Core.Usage
+@using GameDeck.Ui.Components.Capacity
+@using GameDeck.Ui.Components.Combinations
 @using GameDeck.Ui.Components.Usage
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
@@ -84,35 +88,26 @@
 <MudText Typo="Typo.overline" Class="gd-eyebrow">02 / Plan</MudText>
 <MudText Typo="Typo.h5" HtmlTag="h2" Class="mb-4" Style="font-weight: 700;">Capacity</MudText>
 
-<MudPaper Outlined="true" Class="gd-card pa-6 mb-4">
-    <div class="d-flex justify-space-between align-start mb-4">
-        <div>
-            <div class="gd-label">Projected RAM</div>
-            <MudText Typo="Typo.h3" Style="font-weight: 750; letter-spacing: -0.04em;">
-                21.4 <span class="gd-muted gd-of">/ 31.4 GiB</span>
-            </MudText>
-        </div>
-        <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined">Within budget</MudChip>
-    </div>
-    <div class="d-flex" style="height: 14px; border-radius: 7px; overflow: hidden; background: #1d2633; gap: 2px;">
-        @foreach (var part in Capacity)
-        {
-            <div title="@part.Label" style="@($"width: {part.Percent}%; background: {part.Colour};")"></div>
-        }
-    </div>
-    <div class="d-flex flex-wrap gap-4 mt-3">
-        @foreach (var part in Capacity)
-        {
-            <MudText Typo="Typo.caption" Class="gd-muted">
-                <span style="@($"display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: {part.Colour};")"></span>@part.Label
-            </MudText>
-        }
-    </div>
-</MudPaper>
+<div class="gd-label mb-3">RAM plan: the baseline measured, with room left; and set by the owner, with more planned than the host has</div>
+<MudGrid Spacing="3" Class="mb-4">
+    <MudItem xs="12" md="6">
+        <CapacityCard Forecast="RoomLeft" IsOwner="true" OnEdit="EditLimits" />
+    </MudItem>
+    <MudItem xs="12" md="6">
+        <CapacityCard Forecast="Overplanned" IsOwner="true" OnEdit="EditLimits" />
+    </MudItem>
+</MudGrid>
 
 <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-10">
     Enshrouded is CPU-intensive; the N100 may struggle even if RAM fits.
 </MudAlert>
+
+<div class="gd-label mb-3">Quick combinations: the owner's, while one switches; and a friend's, refused one that does not fit</div>
+<CombinationsCard Combinations="Combinations" Servers="PlanServers" IsOwner="true" Switching="Combinations[0].Id"
+                  OnSwitch="SwitchTo" OnAdd="AddCombinationAsync" OnEdit="EditCombinationAsync" OnRemove="RemoveCombination" />
+<CombinationsCard Combinations="Combinations" Servers="PlanServers" OnSwitch="SwitchTo"
+                  Error="@CombinationErrors.Exceeded(Combinations[1].Name, MemorySize.FromGibibytes(14), MemorySize.FromGibibytes(10)).Message" />
+<div class="mb-4"></div>
 
 <div class="gd-label mb-3">Usage now: a calm host, and one under strain</div>
 <MudGrid Spacing="3" Class="mb-10">
@@ -179,8 +174,6 @@
         string Ram, string PlanFor, bool Installed, bool CanStart, bool CanStop,
         double? Progress = null, string? ProgressText = null);
 
-    private sealed record CapacityPart(string Label, double Percent, string Colour);
-
     private static readonly Stat[] Stats =
     [
         new("Physical RAM", "31.4", "GiB"),
@@ -197,13 +190,32 @@
         new("Valheim", "No container yet", "#9085e9", "Not installed", Color.Default, "—", "3 GiB", false, false, false),
     ];
 
-    private static readonly CapacityPart[] Capacity =
+    private static readonly ServerSummary[] PlanServers =
     [
-        new("Host and other services · 4.6 GiB", 14.6, "#6b7790"),
-        new("Safety reserve · 1.3 GiB", 4.0, "#3d4a5c"),
-        new("Minecraft · 6.0 GiB", 19.1, "#3987e5"),
-        new("Enshrouded · 8.0 GiB", 25.5, "#d95926"),
-        new("Jellyfin · 1.3 GiB", 4.0, "#199e70"),
+        new(ServerId.New(), "Minecraft", "minecraft", DateTimeOffset.UnixEpoch, MemorySize.FromGibibytes(6)),
+        new(ServerId.New(), "Valheim", "valheim", DateTimeOffset.UnixEpoch, MemorySize.FromGibibytes(3)),
+        new(ServerId.New(), "Jellyfin", "jellyfin", DateTimeOffset.UnixEpoch, MemorySize.FromGibibytes(1.25m)),
+        new(ServerId.New(), "Enshrouded", "enshrouded", DateTimeOffset.UnixEpoch, MemorySize.FromGibibytes(8)),
+        new(ServerId.New(), "Palworld", "palworld", DateTimeOffset.UnixEpoch, MemorySize.FromGibibytes(6)),
+    ];
+
+    private static readonly CapacityForecast RoomLeft = new(
+        MemorySize.FromGibibytes(32),
+        new CapacityLimits(BaselineMode.Measured, MemorySize.FromGibibytes(4), MemorySize.FromGibibytes(2)),
+        MeasuredBaseline: MemorySize.FromGibibytes(4.6m),
+        [PlanServers[0], PlanServers[2]]);
+
+    private static readonly CapacityForecast Overplanned = new(
+        MemorySize.FromGibibytes(16),
+        new CapacityLimits(BaselineMode.Set, MemorySize.FromGibibytes(3), MemorySize.FromGibibytes(1)),
+        MeasuredBaseline: null,
+        [PlanServers[0], PlanServers[1], PlanServers[3]]);
+
+    private static readonly Combination[] Combinations =
+    [
+        new(CombinationId.New(), "Weekend", new HashSet<ServerId> { PlanServers[0].Id, PlanServers[1].Id }),
+        new(CombinationId.New(), "Big night", new HashSet<ServerId> { PlanServers[3].Id, PlanServers[4].Id }),
+        new(CombinationId.New(), "All off", new HashSet<ServerId>()),
     ];
 
     private static readonly UsageSample Calm = new(
@@ -289,6 +301,36 @@
             new UsageFigure(memory, memory * 1.15, TimeSpan.FromMinutes(1)),
             new UsageFigure(cpu, Math.Min(100, cpu * 1.6), TimeSpan.FromMinutes(1)));
     }
+
+    private void EditLimits() =>
+        Snackbar.Add("The RAM plan's limits would open now (sample data)", Severity.Info);
+
+    private void SwitchTo(Combination combination) =>
+        Snackbar.Add($"{combination.Name} would be switched to now (sample data)", Severity.Info);
+
+    private Task AddCombinationAsync() => AskCombinationAsync("Add a quick combination", new CombinationDialog.Details("", []), "Add combination");
+
+    private Task EditCombinationAsync(Combination combination) =>
+        AskCombinationAsync($"Edit {combination.Name}", new CombinationDialog.Details(combination.Name, [.. combination.Servers]), "Save");
+
+    private async Task AskCombinationAsync(string title, CombinationDialog.Details initial, string saveText)
+    {
+        var dialog = await Dialogs.ShowAsync<CombinationDialog>(title, new DialogParameters<CombinationDialog>
+        {
+            { dialog => dialog.Initial, initial },
+            { dialog => dialog.Servers, PlanServers },
+            { dialog => dialog.SaveText, saveText },
+            { dialog => dialog.Save, _ => Task.FromResult(Result.Success()) },
+        });
+
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add("The combination would be saved now (sample data)", Severity.Success);
+        }
+    }
+
+    private void RemoveCombination(Combination combination) =>
+        Snackbar.Add($"{combination.Name} would be removed now (sample data)", Severity.Info);
 
     private void Start(Server server) =>
         Snackbar.Add($"{server.Name} would start now (sample data)", Severity.Info);
