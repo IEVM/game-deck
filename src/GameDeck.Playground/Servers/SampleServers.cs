@@ -1,6 +1,7 @@
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Capacity;
+using GameDeck.Core.Combinations;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
 using GameDeck.Playground.Accounts;
@@ -16,7 +17,9 @@ namespace GameDeck.Playground.Servers;
 /// a little more with some servers than with others. The host has 32 GiB, and with
 /// Minecraft and Enshrouded running, Palworld does not fit; Valheim would, but shares the
 /// exclusive group Survival with Enshrouded. Each game uses about what it would on a real
-/// host, and Enshrouded is held to 2 cores, which it wants more of.
+/// host, and Enshrouded is held to 2 cores, which it wants more of. Of the quick
+/// combinations, Weekend fits and the sample friend may switch to it; Big night does not
+/// fit; All off stops everything.
 /// </summary>
 internal static class SampleServers
 {
@@ -88,6 +91,7 @@ internal static class SampleServers
         var access = scope.ServiceProvider.GetRequiredService<ServerAccess>();
         var capacity = scope.ServiceProvider.GetRequiredService<ServerCapacity>();
         var asOwner = Actor.ForUser(owner.UserId);
+        var ids = new Dictionary<string, ServerId>();
 
         foreach (var (name, containerName, friendMay, plannedGibibytes, group) in new (string, string, ServerPermissions, int?, string?)[]
         {
@@ -120,6 +124,23 @@ internal static class SampleServers
             if (!grouped.Succeeded)
             {
                 throw new InvalidOperationException($"Could not put {name} in its exclusive group: {grouped.Error.Message}");
+            }
+
+            ids[name] = adopted.Value.Id;
+        }
+
+        var combinations = scope.ServiceProvider.GetRequiredService<ServerCombinations>();
+        foreach (var (name, members) in new (string, string[])[]
+        {
+            ("Weekend", ["Minecraft", "Valheim"]),
+            ("Big night", ["Palworld", "Enshrouded"]),
+            ("All off", []),
+        })
+        {
+            var added = await combinations.AddAsync(asOwner, name, [.. members.Select(member => ids[member])]);
+            if (!added.Succeeded)
+            {
+                throw new InvalidOperationException($"Could not add the sample combination {name}: {added.Error.Message}");
             }
         }
     }
