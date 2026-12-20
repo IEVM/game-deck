@@ -1,5 +1,7 @@
 using GameDeck.Core.Activity;
+using GameDeck.Core.Catalog;
 using GameDeck.Core.Updates;
+using GameDeck.Simulation.Catalog;
 using GameDeck.Simulation.Updates;
 using GameDeck.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,6 +92,31 @@ public sealed class UpdateSchedulerTests : IAsyncLifetime
         await Scheduler.TickAsync(Cancellation);
         Releases.Asked.ShouldBe(2);
         Scheduler.CheckedAt.ShouldBe(first + UpdateScheduler.CheckInterval);
+    }
+
+    [Fact]
+    public async Task Checks_for_the_newest_catalog_in_the_same_hour_which_then_waits_for_the_owner()
+    {
+        var catalog = _services.Provider.GetRequiredService<SimulatedCatalogFeed>();
+        var store = _services.Provider.GetRequiredService<ICatalogStore>();
+        catalog.Publish("2026.12.19.1", SampleCatalog.Manifests());
+
+        await Scheduler.TickAsync(Cancellation);
+        (await store.FindAsync(CatalogVersionState.Waiting, Cancellation)).ShouldBeNull();
+
+        await ScheduleAsync(new UpdateSchedule(Checks: true, Installs: false, InstallHour: 4));
+        await Scheduler.TickAsync(Cancellation);
+        (await store.FindAsync(CatalogVersionState.Waiting, Cancellation)).ShouldNotBeNull().Release.ShouldBe(catalog.Latest);
+
+        var newer = catalog.Publish("2026.12.19.2", SampleCatalog.Manifests());
+        _services.Time.Advance(UpdateScheduler.CheckInterval - TimeSpan.FromSeconds(1));
+        await Scheduler.TickAsync(Cancellation);
+        (await store.FindAsync(CatalogVersionState.Waiting, Cancellation))!.Release.Version.ShouldNotBe(newer.Version);
+
+        _services.Time.Advance(TimeSpan.FromSeconds(1));
+        await Scheduler.TickAsync(Cancellation);
+        (await store.FindAsync(CatalogVersionState.Waiting, Cancellation))!.Release.ShouldBe(newer);
+        (await store.FindAsync(CatalogVersionState.InUse, Cancellation)).ShouldBeNull();
     }
 
     [Fact]
