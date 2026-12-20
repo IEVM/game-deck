@@ -205,7 +205,7 @@ The panel asks for one update at a time: while one is asked for or under way, it
 
 To have it done for you, use **Schedule** on the same page, and press **Save**. Both parts are off until you turn them on:
 
-- **Check for new releases every hour**: the panel asks GitHub every hour, and marks **Updates** in the menu with a dot when a newer release is out.
+- **Check for new releases every hour**: the panel asks GitHub every hour, and marks **Updates** in the menu with a dot when a newer release is out. It also asks for the newest version of the [game catalog](game-manifests.md), which then waits for you to use it; it never uses one on its own.
 - **Install them at**: once a day, in the hour you pick, the panel asks the updater for the newest release if it is newer than the one that runs. On the night the clocks go forward over that hour, it asks in the hour after. It does not ask again on its own for a release whose last update was rolled back, refused or failed after changing something, so a broken release does not stop the panel every night; you can still install it with the button. A release whose update failed without changing anything, as when it could not be downloaded, it asks for again the next night. The activity log lists these updates as by "Schedule".
 
 Before letting it install on its own, try updating and going back on the machine with the [homelab checklist](homelab-checklist.md).
