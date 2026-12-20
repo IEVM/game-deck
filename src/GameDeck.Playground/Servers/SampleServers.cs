@@ -26,10 +26,25 @@ namespace GameDeck.Playground.Servers;
 /// fit; All off stops everything. The catalog in use is the sample one, downloaded and put
 /// in use as the owner would. In the game data folder, Minecraft's world is where its game
 /// keeps it, Enshrouded has not saved one yet, and Valheim's data folder is set without a
-/// game, which the sample catalog does not have.
+/// game, which the sample catalog does not have. A newer catalog version waits for the
+/// owner: it adds Valheim, changes Minecraft's description, and drops Enshrouded, which a
+/// server runs.
 /// </summary>
 internal static class SampleServers
 {
+    private const string Valheim = """
+        # Valheim's dedicated server, as the lloesche/valheim-server image runs it. The
+        # server's data folder is the one the image keeps at /config.
+        schema: 1
+        id: valheim
+        name: Valheim
+        description: The dedicated server, in the lloesche/valheim-server image.
+        world:
+          folder: worlds_local
+          marker: "*.db"
+
+        """;
+
     public static async Task CreateAsync(IServiceProvider services)
     {
         var containers = services.GetRequiredService<SimulatedContainerRuntime>();
@@ -168,6 +183,20 @@ internal static class SampleServers
             {
                 throw new InvalidOperationException($"Could not set the game of {name}: {set.Error.Message}");
             }
+        }
+
+        var minecraft = SampleCatalog.Manifests().Single(file => file.Name == "minecraft.yaml");
+        services.GetRequiredService<SimulatedCatalogFeed>().Publish(
+            "2026.12.20.1",
+            [
+                minecraft with { Text = minecraft.Text.Replace("in the itzg/minecraft-server image.", "with or without mods, in the itzg/minecraft-server image.", StringComparison.Ordinal) },
+                new CatalogFile("valheim.yaml", Valheim),
+            ],
+            "Adds Valheim.\n\nMinecraft's description says the image runs modded servers too.\n\nEnshrouded is gone for now.");
+        var waits = await services.GetRequiredService<CatalogDownloads>().RefreshAsync();
+        if (!waits.Succeeded)
+        {
+            throw new InvalidOperationException($"Could not download the newer sample catalog: {waits.Error.Message}");
         }
 
         var combinations = scope.ServiceProvider.GetRequiredService<ServerCombinations>();
