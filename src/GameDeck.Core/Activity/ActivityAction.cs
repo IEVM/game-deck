@@ -29,6 +29,7 @@ public enum ActivityAction
     ServerMemoryPlanned,
     ServerGroupChanged,
     ServerGameChanged,
+    CatalogUsed,
     UpdateRequested,
     UpdateInstalled,
     UpdateRolledBack,

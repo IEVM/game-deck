@@ -85,7 +85,7 @@ public sealed class CatalogCheckTests : IDisposable
 
     private async Task WriteSamplesAsync()
     {
-        foreach (var file in SimulatedCatalogSource.Samples())
+        foreach (var file in SampleCatalog.Manifests())
         {
             await File.WriteAllTextAsync(Path.Combine(_folder.FullName, file.Name), file.Text, Cancellation);
         }

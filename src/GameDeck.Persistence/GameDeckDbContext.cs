@@ -6,6 +6,7 @@ using GameDeck.Core.Servers;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
 using GameDeck.Persistence.Capacity;
+using GameDeck.Persistence.Catalog;
 using GameDeck.Persistence.Combinations;
 using GameDeck.Persistence.Servers;
 using GameDeck.Persistence.Updates;
@@ -41,6 +42,10 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
 
     internal DbSet<StoredCombination> Combinations => Set<StoredCombination>();
 
+    internal DbSet<StoredCatalogVersion> CatalogVersions => Set<StoredCatalogVersion>();
+
+    internal DbSet<StoredCatalogManifest> CatalogManifests => Set<StoredCatalogManifest>();
+
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -70,5 +75,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new StoredUsageMinuteConfiguration());
         builder.ApplyConfiguration(new StoredCombinationConfiguration());
         builder.ApplyConfiguration(new StoredCombinationServerConfiguration());
+        builder.ApplyConfiguration(new StoredCatalogVersionConfiguration());
+        builder.ApplyConfiguration(new StoredCatalogManifestConfiguration());
     }
 }

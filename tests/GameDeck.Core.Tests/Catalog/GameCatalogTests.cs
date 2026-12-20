@@ -13,8 +13,6 @@ public sealed class GameCatalogTests : IAsyncLifetime
 
     private GameCatalog Catalog => _services.Provider.GetRequiredService<GameCatalog>();
 
-    private SimulatedCatalogSource Source => _services.Provider.GetRequiredService<SimulatedCatalogSource>();
-
     public async ValueTask InitializeAsync() =>
         _services = await TestServices.StartAsync(services =>
             services.AddFakeLogging(logs => logs.FilteredCategories.Add(typeof(GameCatalog).FullName!)));
@@ -22,8 +20,19 @@ public sealed class GameCatalogTests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await _services.DisposeAsync();
 
     [Fact]
-    public async Task Knows_the_games_of_its_manifests_by_name()
+    public async Task Without_a_version_in_use_it_knows_no_games()
     {
+        var contents = await Catalog.ReadAsync(Cancellation);
+
+        contents.Games.ShouldBeEmpty();
+        contents.Problems.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Knows_the_games_of_the_version_in_use_by_name()
+    {
+        await _services.UseSampleCatalogAsync();
+
         var contents = await Catalog.ReadAsync(Cancellation);
 
         contents.Games.Select(game => game.Name).ShouldBe(["Enshrouded", "Minecraft"]);
@@ -35,8 +44,12 @@ public sealed class GameCatalogTests : IAsyncLifetime
     [Fact]
     public async Task Leaves_out_what_it_cannot_read_and_says_why_once_in_the_log()
     {
-        Source.Put(new CatalogFile("broken.yaml", "schema: 1\nid: broken\n"));
-        Source.Put(new CatalogFile("future.yaml", "schema: 2\nid: future\n"));
+        await _services.UseCatalogAsync(
+        [
+            .. SampleCatalog.Manifests(),
+            new CatalogFile("broken.yaml", "schema: 1\nid: broken\n"),
+            new CatalogFile("future.yaml", "schema: 2\nid: future\n"),
+        ]);
 
         await Catalog.ReadAsync(Cancellation);
         var contents = await Catalog.ReadAsync(Cancellation);
@@ -57,8 +70,12 @@ public sealed class GameCatalogTests : IAsyncLifetime
     [Fact]
     public async Task Keeps_the_first_manifest_by_file_name_for_a_game_named_twice()
     {
-        var minecraft = SimulatedCatalogSource.Samples().Single(file => file.Name == "minecraft.yaml");
-        Source.Put(new CatalogFile("a-minecraft.yaml", minecraft.Text.Replace("name: Minecraft", "name: Minecraft (copy)", StringComparison.Ordinal)));
+        var minecraft = SampleCatalog.Manifests().Single(file => file.Name == "minecraft.yaml");
+        await _services.UseCatalogAsync(
+        [
+            .. SampleCatalog.Manifests(),
+            new CatalogFile("a-minecraft.yaml", minecraft.Text.Replace("name: Minecraft", "name: Minecraft (copy)", StringComparison.Ordinal)),
+        ]);
 
         var contents = await Catalog.ReadAsync(Cancellation);
 

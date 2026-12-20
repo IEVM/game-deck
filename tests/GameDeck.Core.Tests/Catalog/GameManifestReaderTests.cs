@@ -25,7 +25,7 @@ public sealed class GameManifestReaderTests
     [Fact]
     public void Reads_the_samples()
     {
-        var samples = SimulatedCatalogSource.Samples().ToDictionary(file => file.Name, file => GameManifestReader.Read(file.Text));
+        var samples = SampleCatalog.Manifests().ToDictionary(file => file.Name, file => GameManifestReader.Read(file.Text));
 
         samples.Keys.ShouldBe(["enshrouded.yaml", "minecraft.yaml"], ignoreOrder: true);
         samples["enshrouded.yaml"].Value.World.ShouldBe(new WorldManifest("savegame", "*.ksd"));

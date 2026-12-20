@@ -18,6 +18,7 @@ public sealed partial class ServersPageTests
     public async Task The_owner_sets_a_servers_game_and_data_folder_and_the_card_says_what_is_there()
     {
         Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server"));
+        await Panel.UseSampleCatalogAsync();
         await Panel.StartContainerMonitorAsync();
         await AdoptAsync("Minecraft", "minecraft");
         GameFiles.AddFolder("minecraft/data/world");
@@ -54,6 +55,7 @@ public sealed partial class ServersPageTests
     public async Task Without_a_game_data_folder_the_owner_sets_only_the_game()
     {
         Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server"));
+        await Panel.UseSampleCatalogAsync();
         await Panel.StartContainerMonitorAsync();
         await AdoptAsync("Minecraft", "minecraft");
         GameFiles.IsAvailable = false;
@@ -75,6 +77,7 @@ public sealed partial class ServersPageTests
     public async Task A_new_servers_game_is_one_of_the_catalog_or_none()
     {
         Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server"));
+        await Panel.UseSampleCatalogAsync();
         await Panel.StartContainerMonitorAsync();
         var dialogs = Render<MudDialogProvider>();
         var page = Render<Servers>();

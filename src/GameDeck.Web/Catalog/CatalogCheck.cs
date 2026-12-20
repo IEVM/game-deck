@@ -1,7 +1,6 @@
 using GameDeck.Core.Catalog;
 using GameDeck.Infrastructure.Catalog;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 
 namespace GameDeck.Web.Catalog;
 
@@ -35,7 +34,7 @@ public static class CatalogCheck
             return 1;
         }
 
-        var source = new FolderCatalogSource(Options.Create(new CatalogOptions { Directory = directory }));
+        var source = new FolderCatalogSource(directory);
         var contents = await new GameCatalog(source, NullLogger<GameCatalog>.Instance).ReadAsync();
         foreach (var problem in contents.Problems)
         {

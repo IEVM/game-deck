@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219125044_AddServerGames";
+    public override string LastMigrationId => "20261220091009_AddCatalogVersions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -209,6 +209,60 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("CK_CapacityLimits_OneRow", "Id = 1");
                     });
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Catalog.StoredCatalogManifest", b =>
+            {
+                b.Property<string>("Version")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("File")
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(65536)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Version", "File");
+
+                b.ToTable("CatalogManifests");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Catalog.StoredCatalogVersion", b =>
+            {
+                b.Property<string>("Version")
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("DownloadedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Notes")
+                    .IsRequired()
+                    .HasMaxLength(16384)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Page")
+                    .IsRequired()
+                    .HasMaxLength(2048)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("PublishedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasMaxLength(16)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Version");
+
+                b.HasIndex("State")
+                    .IsUnique();
+
+                b.ToTable("CatalogVersions");
             });
 
         modelBuilder.Entity("GameDeck.Persistence.Combinations.StoredCombination", b =>
@@ -414,6 +468,15 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("UserTokens");
             });
 
+        modelBuilder.Entity("GameDeck.Persistence.Catalog.StoredCatalogManifest", b =>
+            {
+                b.HasOne("GameDeck.Persistence.Catalog.StoredCatalogVersion", null)
+                    .WithMany("Manifests")
+                    .HasForeignKey("Version")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("GameDeck.Persistence.Combinations.StoredCombinationServer", b =>
             {
                 b.HasOne("GameDeck.Persistence.Combinations.StoredCombination", null)
@@ -471,6 +534,11 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Catalog.StoredCatalogVersion", b =>
+            {
+                b.Navigation("Manifests");
             });
 
         modelBuilder.Entity("GameDeck.Persistence.Combinations.StoredCombination", b =>

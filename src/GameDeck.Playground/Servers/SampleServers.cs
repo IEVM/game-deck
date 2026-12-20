@@ -1,11 +1,13 @@
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Capacity;
+using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
 using GameDeck.Core.Containers;
 using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
 using GameDeck.Playground.Accounts;
+using GameDeck.Simulation.Catalog;
 using GameDeck.Simulation.Containers;
 using GameDeck.Simulation.GameData;
 using Microsoft.AspNetCore.Identity;
@@ -21,9 +23,10 @@ namespace GameDeck.Playground.Servers;
 /// exclusive group Survival with Enshrouded. Each game uses about what it would on a real
 /// host, and Enshrouded is held to 2 cores, which it wants more of. Of the quick
 /// combinations, Weekend fits and the sample friend may switch to it; Big night does not
-/// fit; All off stops everything. In the game data folder, Minecraft's world is where its
-/// game keeps it, Enshrouded has not saved one yet, and Valheim's data folder is set
-/// without a game, which the sample catalog does not have.
+/// fit; All off stops everything. The catalog in use is the sample one, downloaded and put
+/// in use as the owner would. In the game data folder, Minecraft's world is where its game
+/// keeps it, Enshrouded has not saved one yet, and Valheim's data folder is set without a
+/// game, which the sample catalog does not have.
 /// </summary>
 internal static class SampleServers
 {
@@ -140,6 +143,17 @@ internal static class SampleServers
         files.AddFile("enshrouded/data/enshrouded_server.json");
         files.AddFolder("valheim/data/worlds_local");
         files.AddFolder("palworld/data");
+
+        var catalog = services.GetRequiredService<SimulatedCatalogFeed>()
+            .Publish("2026.12.19.1", SampleCatalog.Manifests(), "Minecraft and Enshrouded.");
+        var downloaded = await services.GetRequiredService<CatalogDownloads>().RefreshAsync();
+        var used = downloaded.Succeeded
+            ? await scope.ServiceProvider.GetRequiredService<CatalogVersions>().UseAsync(asOwner, catalog.Version)
+            : downloaded;
+        if (!used.Succeeded)
+        {
+            throw new InvalidOperationException($"Could not use the sample catalog: {used.Error.Message}");
+        }
 
         var games = scope.ServiceProvider.GetRequiredService<ServerGames>();
         foreach (var (name, game, folder) in new (string, string?, string)[]

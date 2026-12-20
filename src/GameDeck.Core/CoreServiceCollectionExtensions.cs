@@ -67,6 +67,8 @@ public static class CoreServiceCollectionExtensions
         services.AddHostedService<UpdateSchedulerService>();
 
         services.AddSingleton<GameCatalog>();
+        services.AddSingleton<CatalogDownloads>();
+        services.AddScoped<CatalogVersions>();
         services.AddScoped<ServerGames>();
 
         return services;
