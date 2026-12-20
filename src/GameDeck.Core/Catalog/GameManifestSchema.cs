@@ -45,6 +45,13 @@ public static class GameManifestSchema
                 return node;
             }
 
+            // A step has a form of its own, which its converter reads, so the exporter
+            // cannot say what it looks like.
+            if (context.TypeInfo.Type == typeof(IReadOnlyList<GameStep>))
+            {
+                schema["items"] = Step();
+            }
+
             // A field's own attributes; the type's description for the manifest itself.
             var source = context.PropertyInfo is { } property ? property.AttributeProvider : context.Path.IsEmpty ? context.TypeInfo.Type : null;
             if (source is null)
@@ -70,6 +77,10 @@ public static class GameManifestSchema
 
                         schema["maxLength"] = length.MaximumLength;
                         break;
+                    case LengthAttribute length:
+                        schema["minItems"] = length.MinimumLength;
+                        schema["maxItems"] = length.MaximumLength;
+                        break;
                     case RangeAttribute range:
                         schema["minimum"] = Convert.ToInt32(range.Minimum, CultureInfo.InvariantCulture);
                         schema["maximum"] = Convert.ToInt32(range.Maximum, CultureInfo.InvariantCulture);
@@ -80,4 +91,45 @@ public static class GameManifestSchema
             return schema;
         },
     });
+
+    private static JsonObject Step() => new()
+    {
+        ["description"] = "A step of the update: stop, start, delete: <files> or wait-for-log: <text>.",
+        ["oneOf"] = new JsonArray(
+            new JsonObject
+            {
+                ["enum"] = new JsonArray(GameStep.Names[GameStepKind.Stop], GameStep.Names[GameStepKind.Start]),
+                ["description"] = "stop stops the server, if it runs, and GameDeck then makes an undo point of the world; start starts it again, if it ran before the update.",
+            },
+            Step(
+                GameStepKind.Delete,
+                "Deletes the files inside the server's data folder that this names, such as steamapps/appmanifest_*.acf: folders separated by /, none of them . or .., then a file name, in which * stands for any characters and ? for one. Only files, never folders.",
+                GameStep.FilesPattern),
+            Step(
+                GameStepKind.WaitForLog,
+                "Waits until the server's log has a line holding this text, as written, such as Server is ready.",
+                GameStep.LogTextPattern)),
+    };
+
+    private static JsonObject Step(GameStepKind kind, string description, string pattern)
+    {
+        var name = GameStep.Names[kind];
+        return new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                [name] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = description,
+                    ["pattern"] = pattern,
+                    ["minLength"] = 1,
+                    ["maxLength"] = GameStep.MaxTextLength,
+                },
+            },
+            ["required"] = new JsonArray(name),
+            ["additionalProperties"] = false,
+        };
+    }
 }

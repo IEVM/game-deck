@@ -48,7 +48,7 @@ public sealed class GameCatalogTests : IAsyncLifetime
         [
             .. SampleCatalog.Manifests(),
             new CatalogFile("broken.yaml", "schema: 1\nid: broken\n"),
-            new CatalogFile("future.yaml", "schema: 2\nid: future\n"),
+            new CatalogFile("future.yaml", "schema: 99\nid: future\n"),
         ]);
 
         await Catalog.ReadAsync(Cancellation);
@@ -63,7 +63,7 @@ public sealed class GameCatalogTests : IAsyncLifetime
         _services.Provider.GetFakeLogCollector().GetSnapshot().Select(log => log.Message).ShouldBe(
         [
             "The catalog leaves out broken.yaml: name is missing. world is missing.",
-            "The catalog leaves out future.yaml: It is written for version 2 of the manifest schema, and this GameDeck reads up to version 1. A newer GameDeck reads it.",
+            $"The catalog leaves out future.yaml: It is written for version 99 of the manifest schema, and this GameDeck reads up to version {GameManifest.SchemaVersion}. A newer GameDeck reads it.",
         ]);
     }
 

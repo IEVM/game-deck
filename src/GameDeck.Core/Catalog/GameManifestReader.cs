@@ -14,7 +14,8 @@ namespace GameDeck.Core.Catalog;
 /// without anchors, aliases or tags, so a manifest says what it means where it says it and
 /// cannot grow when read. Values follow YAML 1.2's core schema: unquoted true, false, null,
 /// ~ and numbers are what they look like, and anything else is text. A manifest must have
-/// exactly the fields of <see cref="GameManifest"/>, within its rules; it says which
+/// exactly the fields of <see cref="GameManifest"/>, within its rules, and its update's
+/// steps must be ones the panel can run (<see cref="GameStep.Problems"/>); it says which
 /// version of the schema it is written for, and one newer than this panel reads is refused
 /// as such.
 /// </summary>
@@ -68,6 +69,11 @@ public static partial class GameManifestReader
 
         var manifest = fields.Deserialize<GameManifest>(ManifestJson.Options)!;
         Validate(manifest, "", problems);
+        if (manifest.Update is not null && manifest.Schema < GameManifest.UpdateSchemaVersion)
+        {
+            problems.Add($"update needs schema: {GameManifest.UpdateSchemaVersion} or later, so a GameDeck too old for it says so.");
+        }
+
         return problems.Count > 0 ? CatalogErrors.Invalid(problems) : manifest;
     }
 
@@ -216,6 +222,20 @@ public static partial class GameManifestReader
                 case "fields":
                     Check((JsonObject)value, ManifestJson.Options.GetTypeInfo(property.PropertyType), field, problems);
                     break;
+                case "steps" when value is not JsonArray:
+                    problems.Add($"{field} must be a list of steps, each {GameStep.Forms}.");
+                    break;
+                case "steps":
+                    var steps = (JsonArray)value;
+                    for (var index = 0; index < steps.Count; index++)
+                    {
+                        if (GameStep.FromNode(steps[index]) is null)
+                        {
+                            problems.Add($"{field}[{index}] must be {GameStep.Forms}.");
+                        }
+                    }
+
+                    break;
             }
         }
     }
@@ -226,6 +246,7 @@ public static partial class GameManifestReader
     private static string Kind(Type type) =>
         type == typeof(string) ? "text"
         : type == typeof(int) ? "a whole number"
+        : type == typeof(IReadOnlyList<GameStep>) ? "steps"
         : type.IsClass && type.Namespace == typeof(GameManifest).Namespace ? "fields"
         : throw new NotSupportedException($"Manifests have no fields of type {type}.");
 
@@ -242,11 +263,16 @@ public static partial class GameManifestReader
             problems.Add($"{Field(path, name)} {result.ErrorMessage}.");
         }
 
-        foreach (var property in type.Properties.Where(property => Kind(property.PropertyType) == "fields"))
+        foreach (var property in type.Properties)
         {
-            if (property.Get!(record) is { } inner)
+            switch (Kind(property.PropertyType), property.Get!(record))
             {
-                Validate(inner, Field(path, property.Name), problems);
+                case ("fields", { } inner):
+                    Validate(inner, Field(path, property.Name), problems);
+                    break;
+                case ("steps", IReadOnlyList<GameStep> steps):
+                    problems.AddRange(GameStep.Problems(steps, Field(path, property.Name)));
+                    break;
             }
         }
     }

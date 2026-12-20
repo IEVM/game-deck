@@ -8,7 +8,7 @@
       "type": "integer",
       "description": "The version of this schema the manifest is written for. A GameDeck too old for it leaves the game out and says so.",
       "minimum": 1,
-      "maximum": 1
+      "maximum": 2
     },
     "id": {
       "type": "string",
@@ -56,6 +56,60 @@
       "default": null,
       "description": "A sentence about the game or the image it runs in.",
       "maxLength": 300
+    },
+    "update": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "default": null,
+      "items": {
+        "description": "A step of the update: stop, start, delete: <files> or wait-for-log: <text>.",
+        "oneOf": [
+          {
+            "enum": [
+              "stop",
+              "start"
+            ],
+            "description": "stop stops the server, if it runs, and GameDeck then makes an undo point of the world; start starts it again, if it ran before the update."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "delete": {
+                "type": "string",
+                "description": "Deletes the files inside the server's data folder that this names, such as steamapps/appmanifest_*.acf: folders separated by /, none of them . or .., then a file name, in which * stands for any characters and ? for one. Only files, never folders.",
+                "pattern": "^((?!\\.\\.?(/|$))[^/\\\\:*?\\x00-\\x1f]+/)*(?!\\.\\.?$)[^/\\\\:\\x00-\\x1f]+$",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "delete"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "wait-for-log": {
+                "type": "string",
+                "description": "Waits until the server's log has a line holding this text, as written, such as Server is ready.",
+                "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "wait-for-log"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "How to update the game, from schema 2: steps GameDeck runs in order, starting with stop. Each is stop, start, delete: <files> or wait-for-log: <text>. Once the server has stopped, GameDeck makes an undo point of the world; a server that was not running stays off, and start and wait-for-log are left out. Without update, a server of the game cannot be updated from GameDeck.",
+      "minItems": 1,
+      "maxItems": 20
     }
   },
   "required": [
@@ -65,5 +119,5 @@
     "world"
   ],
   "additionalProperties": false,
-  "description": "A game that GameDeck knows: what it is called and where a server of it keeps its world."
+  "description": "A game that GameDeck knows: what it is called, where a server of it keeps its world, and how to update it."
 }
