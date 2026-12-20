@@ -1,10 +1,12 @@
 @page "/styleguide"
 @using GameDeck.Core
 @using GameDeck.Core.Capacity
+@using GameDeck.Core.Catalog
 @using GameDeck.Core.Combinations
 @using GameDeck.Core.Servers
 @using GameDeck.Core.Usage
 @using GameDeck.Ui.Components.Capacity
+@using GameDeck.Ui.Components.Catalog
 @using GameDeck.Ui.Components.Combinations
 @using GameDeck.Ui.Components.Usage
 @inject IDialogService Dialogs
@@ -159,6 +161,11 @@
         </MudItem>
     </MudGrid>
 
+    <div class="gd-label mb-3">Line diff: a manifest with one line changed and one added, far apart</div>
+    <div class="mb-6">
+        <LineDiffView Lines="ManifestDiff" />
+    </div>
+
     <div class="gd-label mb-3">Feedback</div>
     <div class="d-flex flex-wrap gap-3">
         <MudButton Variant="Variant.Outlined" OnClick="() => ConfirmRestart(Servers[0])">Open a confirmation</MudButton>
@@ -173,6 +180,10 @@
         string Name, string Description, string Colour, string State, Color StateColour,
         string Ram, string PlanFor, bool Installed, bool CanStart, bool CanStop,
         double? Progress = null, string? ProgressText = null);
+
+    private static readonly IReadOnlyList<DiffLine> ManifestDiff = LineDiff.Compare(
+        string.Join('\n', ["schema: 1", "id: minecraft", "name: Minecraft", "description: Java Edition.", .. Enumerable.Range(1, 10).Select(line => $"# Note {line}"), "world:", "  folder: world", "  marker: level.dat"]),
+        string.Join('\n', ["schema: 1", "id: minecraft", "name: Minecraft", "description: Java Edition, with or without mods.", .. Enumerable.Range(1, 10).Select(line => $"# Note {line}"), "world:", "  folder: world", "  marker: level.dat", "  # Saved every five minutes."]));
 
     private static readonly Stat[] Stats =
     [

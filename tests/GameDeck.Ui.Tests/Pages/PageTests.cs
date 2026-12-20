@@ -4,6 +4,7 @@ using Bunit.TestDoubles;
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Capacity;
+using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
 using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
@@ -57,6 +58,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<ServerGames>();
         UsesScoped<AccountManagement>();
         UsesScoped<PanelUpdates>();
+        UsesScoped<CatalogVersions>();
 
         _authorization = AddAuthorization();
         await SignInAsync(Owner);

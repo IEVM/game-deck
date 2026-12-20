@@ -1,0 +1,76 @@
+@* A line diff: the changed lines, with a few kept ones around them, each numbered as it is
+   before and after. A sign and words for the screen reader mark a line removed or added,
+   not only its colour. *@
+@using GameDeck.Core.Catalog
+
+<div class="gd-diff" data-diff>
+    <table>
+        <thead class="gd-visually-hidden">
+            <tr>
+                <th scope="col">Line before</th>
+                <th scope="col">Line after</th>
+                <th scope="col">Change</th>
+                <th scope="col">Text</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var hunk in LineDiff.Hunks(Lines, Context))
+            {
+                @if (hunk.Skipped > 0)
+                {
+                    <tr class="gd-diff-skipped" data-skipped>
+                        <td colspan="4">@Unchanged(hunk.Skipped)</td>
+                    </tr>
+                }
+                @foreach (var line in hunk.Lines)
+                {
+                    <tr class="@RowClass(line.Kind)" data-line="@line.Kind.ToString().ToLowerInvariant()">
+                        <td class="gd-diff-number">@line.Before</td>
+                        <td class="gd-diff-number">@line.After</td>
+                        <td class="gd-diff-sign">
+                            <span aria-hidden="true">@Sign(line.Kind)</span>
+                            @if (Said(line.Kind) is { } said)
+                            {
+                                <span class="gd-visually-hidden">@said</span>
+                            }
+                        </td>
+                        <td class="gd-diff-text">@line.Text</td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    /// <summary>The lines, as <see cref="LineDiff.Compare"/> gives them.</summary>
+    [Parameter, EditorRequired]
+    public required IReadOnlyList<DiffLine> Lines { get; set; }
+
+    /// <summary>How many kept lines to show on each side of a change.</summary>
+    [Parameter]
+    public int Context { get; set; } = 3;
+
+    private static string Unchanged(int lines) => lines == 1 ? "1 line unchanged" : $"{lines} lines unchanged";
+
+    private static string RowClass(DiffKind kind) => kind switch
+    {
+        DiffKind.Removed => "gd-diff-removed",
+        DiffKind.Added => "gd-diff-added",
+        _ => "gd-diff-kept",
+    };
+
+    private static string Sign(DiffKind kind) => kind switch
+    {
+        DiffKind.Removed => "−",
+        DiffKind.Added => "+",
+        _ => " ",
+    };
+
+    private static string? Said(DiffKind kind) => kind switch
+    {
+        DiffKind.Removed => "Removed",
+        DiffKind.Added => "Added",
+        _ => null,
+    };
+}

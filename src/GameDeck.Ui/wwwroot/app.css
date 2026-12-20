@@ -510,3 +510,70 @@
     margin-bottom: 4px;
 }
 
+
+/* A line diff, in the log's type: each line's number before and after, a sign, and the
+   line. Removed and added lines are tinted with the error and success colours; the sign
+   says it without colour. */
+.gd-diff {
+    overflow-x: auto;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 8px;
+    background: var(--mud-palette-background);
+}
+
+.gd-diff table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    font-size: 0.85rem;
+    line-height: 1.5;
+}
+
+.gd-diff td {
+    padding: 0 8px;
+    vertical-align: top;
+}
+
+/* As wide in every diff, so the diffs of a page line up. */
+.gd-diff-number,
+.gd-diff-sign {
+    white-space: nowrap;
+    color: var(--mud-palette-text-secondary);
+    user-select: none;
+}
+
+.gd-diff-number {
+    width: 5ch;
+    text-align: right;
+}
+
+.gd-diff-sign {
+    width: 3ch;
+}
+
+.gd-diff-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.gd-diff-removed {
+    background: color-mix(in srgb, var(--mud-palette-error) 16%, transparent);
+}
+
+.gd-diff-added {
+    background: color-mix(in srgb, var(--mud-palette-success) 16%, transparent);
+}
+
+.gd-diff-skipped td {
+    padding: 2px 8px;
+    color: var(--mud-palette-text-secondary);
+    font-family: var(--mud-typography-default-family);
+}
+
+/* Text from elsewhere shown as written, such as a release's notes. */
+.gd-plain {
+    margin: 0;
+    font: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
