@@ -1,6 +1,8 @@
 using Bunit;
 using GameDeck.Core;
+using GameDeck.Core.Catalog;
 using GameDeck.Core.Updates;
+using GameDeck.Simulation.Catalog;
 using GameDeck.Simulation.Updates;
 using GameDeck.Testing;
 using GameDeck.Ui.Components.Layout;
@@ -23,14 +25,39 @@ public sealed class NavMenuTests : PageTests
     }
 
     [Fact]
-    public async Task Only_the_owner_finds_the_updates()
+    public async Task Only_the_owner_finds_the_catalog_and_the_updates()
     {
-        Render<NavMenu>().Find("a[href=updates]").TextContent.Trim().ShouldBe("Updates");
+        var menu = Render<NavMenu>();
+        menu.Find("a[href=catalog]").TextContent.Trim().ShouldBe("Catalog");
+        menu.Find("a[href=updates]").TextContent.Trim().ShouldBe("Updates");
 
         var (friend, _) = await Panel.CreateFriendAsync(Owner, "anna");
         await SignInAsync(friend);
 
-        Render<NavMenu>().FindAll("a[href=updates]").ShouldBeEmpty();
+        var theirs = Render<NavMenu>();
+        theirs.FindAll("a[href=catalog]").ShouldBeEmpty();
+        theirs.FindAll("a[href=updates]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Marks_the_catalog_while_a_newer_version_waits_for_the_owner()
+    {
+        var downloads = Panel.Provider.GetRequiredService<CatalogDownloads>();
+        var menu = Render<NavMenu>();
+        menu.FindAll("[data-catalog-waits]").ShouldBeEmpty();
+
+        var waiting = Panel.Provider.GetRequiredService<SimulatedCatalogFeed>().Publish("2026.12.19.1", SampleCatalog.Manifests());
+        await downloads.RefreshAsync(Cancellation);
+
+        menu.WaitForAssertion(() => menu.Find("a[href=catalog] [data-catalog-waits]").GetAttribute("aria-label").ShouldBe("A newer catalog version waits"));
+        Render<NavMenu>().FindAll("a[href=catalog] [data-catalog-waits]").ShouldHaveSingleItem();
+
+        await using (var scope = Panel.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<CatalogVersions>().UseAsync(Owner, waiting.Version, Cancellation)).Succeeded.ShouldBeTrue();
+        }
+
+        menu.WaitForAssertion(() => menu.FindAll("[data-catalog-waits]").ShouldBeEmpty());
     }
 
     [Fact]

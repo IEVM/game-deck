@@ -1,0 +1,265 @@
+@page "/catalog"
+@attribute [Authorize(Policy = AccountPolicies.Owner)]
+@using System.Globalization
+@using GameDeck.Core.Catalog
+@using GameDeck.Core.Updates
+@using GameDeck.Ui.Components.Catalog
+@inherits OwningComponentBase<CatalogVersions>
+@inject CatalogDownloads Downloads
+@inject TimeProvider Time
+@inject IDialogService Dialogs
+
+<PageTitle>Catalog · GameDeck</PageTitle>
+
+<PageHeading Eyebrow="Owner" Title="Catalog">
+    The games GameDeck knows, and how it handles them, come from a version of the game catalog. GameDeck downloads newer versions and checks them, but uses one only once you have seen what it changes.
+</PageHeading>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-6" ShowCloseIcon="true" CloseIconClicked="() => _error = null" data-error>@_error</MudAlert>
+}
+
+@if (_state is not { } state)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <MudGrid Spacing="4" Class="mb-6">
+        <MudItem xs="12" md="6">
+            <MudPaper Outlined="true" Class="gd-card pa-5 mud-height-full" data-in-use>
+                <MudText Typo="Typo.h6" HtmlTag="h2">In use</MudText>
+                @if (state.InUse is not { } inUse)
+                {
+                    <MudText Class="gd-muted mt-3" data-none-in-use>No version yet. GameDeck knows no games until you use one.</MudText>
+                }
+                else
+                {
+                    <dl class="gd-facts mt-3">
+                        <dt class="gd-label">Version</dt>
+                        <dd data-version>@inUse.Release.Version <span class="gd-muted">· @Day(inUse.Release.PublishedAt) ·</span> <MudLink Href="@inUse.Release.Page.ToString()" Target="_blank" rel="noopener noreferrer">Release</MudLink></dd>
+                        <dt class="gd-label">Games</dt>
+                        <dd data-games>@(state.Games.Count == 0 ? "None" : string.Join(", ", state.Games.Select(game => game.Name)))</dd>
+                    </dl>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Outlined="true" Class="gd-card pa-5 mud-height-full" data-waiting>
+                <MudText Typo="Typo.h6" HtmlTag="h2">Newer version</MudText>
+                @if (state.Waiting is { } waiting)
+                {
+                    <dl class="gd-facts mt-3">
+                        <dt class="gd-label">Version</dt>
+                        <dd data-version>@waiting.Release.Version <span class="gd-muted">· @Day(waiting.Release.PublishedAt) ·</span> <MudLink Href="@waiting.Release.Page.ToString()" Target="_blank" rel="noopener noreferrer">Release</MudLink></dd>
+                        <dt class="gd-label">Changes</dt>
+                        <dd data-summary>@Summary(state.Changes)</dd>
+                    </dl>
+                }
+                else
+                {
+                    <MudText Class="gd-muted mt-3" data-none-waiting>No newer version waits.</MudText>
+                }
+
+                @if (state.Refused is { } refused)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3" data-refused>
+                        Version @refused.Version was not offered: @refused.Error.Message
+                    </MudAlert>
+                }
+
+                <div class="d-flex flex-wrap align-center gap-2 mt-4">
+                    @if (state.Waiting is { } version)
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="() => UseAsync(version, state.Changes)" data-use>
+                            Use version @version.Release.Version
+                        </MudButton>
+                    }
+                    <MudButton Variant="@(state.Waiting is null ? Variant.Filled : Variant.Outlined)" Color="Color.Primary" Disabled="_busy" OnClick="CheckAsync" data-check>
+                        Check for a newer version
+                    </MudButton>
+                    @if (_checkedAt is { } at)
+                    {
+                        <MudText Typo="Typo.body2" Class="gd-muted" data-checked>Checked at @at.ToString("HH:mm", CultureInfo.InvariantCulture).</MudText>
+                    }
+                </div>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    @if (state.Waiting is { } shown)
+    {
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">What version @shown.Release.Version changes</MudText>
+        @if (state.Changes.Count == 0)
+        {
+            <MudPaper Outlined="true" Class="gd-empty mb-6" data-changes>
+                <MudText>It changes no game.</MudText>
+            </MudPaper>
+        }
+        else
+        {
+            <MudExpansionPanels MultiExpansion="true" Outlined="true" Elevation="0" Class="gd-card mb-6" data-changes>
+                @foreach (var change in state.Changes)
+                {
+                    <MudExpansionPanel data-change="@change.Id">
+                        <TitleContent>
+                            <div class="d-flex flex-wrap align-center gap-2">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="ColourOf(change)" data-kind>@KindOf(change.Kind)</MudChip>
+                                <MudText Typo="Typo.subtitle1" Style="font-weight: 600;">@change.Name</MudText>
+                                <MudText Typo="Typo.body2" Class="gd-muted" data-servers>@RunBy(change)</MudText>
+                            </div>
+                        </TitleContent>
+                        <ChildContent>
+                            <LineDiffView Lines="change.Diff" />
+                        </ChildContent>
+                    </MudExpansionPanel>
+                }
+            </MudExpansionPanels>
+        }
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Release notes</MudText>
+        <MudPaper Outlined="true" Class="gd-card pa-5" data-notes>
+            @if (string.IsNullOrWhiteSpace(shown.Release.Notes))
+            {
+                <MudText Class="gd-muted">The release has no notes.</MudText>
+            }
+            else
+            {
+                <pre class="gd-plain">@shown.Release.Notes</pre>
+            }
+        </MudPaper>
+    }
+}
+
+@code {
+    private Actor _actor = Actor.Anonymous;
+    private CatalogVersionsState? _state;
+    private DateTimeOffset? _checkedAt;
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Downloads.Changed += OnChanged;
+        _actor = (await AuthenticationState).User.ToActor();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var state = await Service.GetAsync(_actor);
+        _state = state.Succeeded ? state.Value : _state;
+        _error = state.Error?.Message ?? _error;
+    }
+
+    private async Task CheckAsync()
+    {
+        _busy = true;
+        _error = null;
+        var checkedNow = await Service.CheckAsync(_actor);
+        await LoadAsync();
+        _checkedAt = TimeZoneInfo.ConvertTime(Time.GetUtcNow(), Time.LocalTimeZone);
+
+        // A refused version is shown with the newer version, not twice.
+        if (checkedNow.Error is { } error && _state?.Refused?.Error != error)
+        {
+            _error = error.Message;
+        }
+
+        _busy = false;
+    }
+
+    private async Task UseAsync(CatalogVersion version, IReadOnlyList<GameChange> changes)
+    {
+        var number = version.Release.Version;
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Use version {number} of the catalog?",
+            Consequences(number, changes),
+            yesText: "Use",
+            cancelText: "Cancel");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _busy = true;
+        _error = null;
+        var used = await Service.UseAsync(_actor, number);
+        _error = used.Error?.Message;
+        await LoadAsync();
+        _busy = false;
+    }
+
+    private string Consequences(ReleaseVersion number, IReadOnlyList<GameChange> changes)
+    {
+        var said = _state?.InUse is { } inUse
+            ? $"GameDeck then handles games as version {number} says, and no longer keeps version {inUse.Release.Version}."
+            : $"GameDeck then handles games as version {number} says.";
+        foreach (var removed in changes.Where(change => change is { Kind: GameChangeKind.Removed, Servers.Count: > 0 }))
+        {
+            said += $" It removes {removed.Name}, which {Names(removed.Servers)} {(removed.Servers.Count == 1 ? "runs" : "run")}: GameDeck no longer knows that game, until you choose another for {(removed.Servers.Count == 1 ? "it" : "them")} in Edit on the Servers page.";
+        }
+
+        return said;
+    }
+
+    private static string Summary(IReadOnlyList<GameChange> changes)
+    {
+        if (changes.Count == 0)
+        {
+            return "None";
+        }
+
+        return string.Join(", ", Enum.GetValues<GameChangeKind>()
+            .Select(kind => (kind, count: changes.Count(change => change.Kind == kind)))
+            .Where(counted => counted.count > 0)
+            .Select(counted => $"{counted.count} {KindOf(counted.kind).ToLowerInvariant()}"));
+    }
+
+    private static string RunBy(GameChange change) =>
+        change.Servers.Count == 0 ? "No server runs it." : $"Run by {Names(change.Servers)}.";
+
+    private static string Names(IReadOnlyList<string> names) => names.Count switch
+    {
+        1 => names[0],
+        _ => $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}",
+    };
+
+    private static string KindOf(GameChangeKind kind) => kind switch
+    {
+        GameChangeKind.Added => "Added",
+        GameChangeKind.Removed => "Removed",
+        _ => "Changed",
+    };
+
+    // A game removed that a server runs needs attention; the rest are facts to notice.
+    private static Color ColourOf(GameChange change) =>
+        change is { Kind: GameChangeKind.Removed, Servers.Count: > 0 } ? Color.Warning : Color.Info;
+
+    private static string Day(DateTimeOffset at) => at.ToLocalTime().ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+
+    // Raised on the thread of whoever changed the versions: the hourly check, or another page.
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        if (!_busy)
+        {
+            await LoadAsync();
+            StateHasChanged();
+        }
+    });
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Downloads.Changed -= OnChanged;
+        }
+
+        base.Dispose(disposing);
+    }
+}
