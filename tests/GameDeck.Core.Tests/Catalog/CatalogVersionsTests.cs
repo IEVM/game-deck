@@ -1,5 +1,7 @@
 using GameDeck.Core.Activity;
 using GameDeck.Core.Catalog;
+using GameDeck.Core.GameData;
+using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using GameDeck.Simulation.Catalog;
 using GameDeck.Testing;
@@ -73,6 +75,66 @@ public sealed class CatalogVersionsTests : IAsyncLifetime
             (TestAccounts.OwnerName, "2026.12.20.1", "was 2026.12.19.1"),
             (TestAccounts.OwnerName, "2026.12.19.1", null),
         ]);
+    }
+
+    [Fact]
+    public async Task Shows_the_games_in_use_and_what_the_version_waiting_changes_for_the_servers_that_run_them()
+    {
+        (await StateAsync()).Changes.ShouldBeEmpty();
+        await _services.UseSampleCatalogAsync();
+        await AdoptAsync("Embervale", "enshrouded");
+        await AdoptAsync("Survival", "minecraft");
+        var minecraft = SampleCatalog.Manifests().Single(file => file.Name == "minecraft.yaml");
+        Feed.Publish("2026.12.20.1", [minecraft, _valheim]);
+        await Downloads.RefreshAsync(Cancellation);
+
+        var state = await StateAsync();
+
+        state.Games.Select(game => game.Name).ShouldBe(["Enshrouded", "Minecraft"]);
+        state.Changes.Select(change => (change.Name, change.Kind, string.Join(", ", change.Servers))).ShouldBe(
+        [
+            ("Enshrouded", GameChangeKind.Removed, "Embervale"),
+            ("Valheim", GameChangeKind.Added, ""),
+        ]);
+    }
+
+    [Fact]
+    public async Task Says_when_a_version_starts_and_stops_waiting_and_when_one_is_refused()
+    {
+        var changes = 0;
+        Downloads.Changed += (_, _) => changes++;
+        (await Downloads.FindWaitingAsync(Cancellation)).ShouldBeNull();
+
+        var first = Feed.Publish("2026.12.19.1", SampleCatalog.Manifests());
+        await Downloads.RefreshAsync(Cancellation);
+        (await Downloads.FindWaitingAsync(Cancellation)).ShouldBe(first);
+        changes.ShouldBe(1);
+
+        // Nothing newer: nothing to say.
+        await Downloads.RefreshAsync(Cancellation);
+        changes.ShouldBe(1);
+
+        Feed.Publish("2026.12.20.1", [_valheim with { Name = "viking.yaml" }]);
+        await Downloads.RefreshAsync(Cancellation);
+        await Downloads.RefreshAsync(Cancellation);
+        changes.ShouldBe(2);
+
+        (await WithAsync(versions => versions.UseAsync(_owner, first.Version, Cancellation))).Succeeded.ShouldBeTrue();
+        (await Downloads.FindWaitingAsync(Cancellation)).ShouldBeNull();
+        changes.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Knows_a_version_that_waited_before_the_panel_started()
+    {
+        await using (var scope = _services.CreateScope())
+        {
+            var release = Feed.Publish("2026.12.19.1", SampleCatalog.Manifests());
+            await scope.ServiceProvider.GetRequiredService<ICatalogStore>()
+                .KeepWaitingAsync(new CatalogVersion(release, _services.Time.GetUtcNow(), SampleCatalog.Manifests()), Cancellation);
+        }
+
+        (await Downloads.FindWaitingAsync(Cancellation)).ShouldNotBeNull().Version.ShouldBe(Version("2026.12.19.1"));
     }
 
     [Fact]
@@ -168,6 +230,13 @@ public sealed class CatalogVersionsTests : IAsyncLifetime
         }
 
         (await StateAsync()).InUse.ShouldBeNull();
+    }
+
+    private async Task AdoptAsync(string name, string game)
+    {
+        await using var scope = _services.CreateScope();
+        var adopted = (await scope.ServiceProvider.GetRequiredService<ServerManagement>().AdoptAsync(_owner, name, name.ToLowerInvariant(), Cancellation)).Value;
+        (await scope.ServiceProvider.GetRequiredService<ServerGames>().SetAsync(_owner, adopted.Id, game, null, Cancellation)).Succeeded.ShouldBeTrue();
     }
 
     private async Task<CatalogVersionsState> StateAsync() =>

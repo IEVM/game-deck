@@ -7,21 +7,52 @@ namespace GameDeck.Core.Catalog;
 /// Fetches the newest catalog version when it is newer than the one in use and the one
 /// waiting, checks it, and keeps it as the one waiting for the owner. A version is taken
 /// whole or not at all: if its archive is not the one published, or the panel cannot read
-/// one of its manifests, it is refused, and the versions kept stay as they are. It never
-/// puts a version in use; only the owner does.
+/// one of its manifests, it is refused, and the versions kept stay as they are. It puts the
+/// version that waits in use only when the owner says so, through <see cref="CatalogVersions"/>.
 /// </summary>
 public sealed partial class CatalogDownloads(ICatalogFeed feed, ICatalogStore store, TimeProvider time, ILogger<CatalogDownloads> logger) : IDisposable
 {
     private readonly SemaphoreSlim _one = new(1, 1);
     private volatile CatalogRefusal? _refused;
+    private volatile CatalogRelease? _waiting;
+    private volatile bool _waitingKnown;
+
+    /// <summary>Raised when a version starts or stops waiting, or another one is refused; on the thread that changed it.</summary>
+    public event EventHandler? Changed;
 
     /// <summary>The newest version it refused, and why, until it takes a version or finds nothing newer.</summary>
     public CatalogRefusal? Refused => _refused;
+
+    /// <summary>The version that waits for the owner; null if none does.</summary>
+    public async Task<CatalogRelease?> FindWaitingAsync(CancellationToken cancellationToken = default)
+    {
+        if (_waitingKnown)
+        {
+            return _waiting;
+        }
+
+        await _one.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_waitingKnown)
+            {
+                _waiting = (await store.FindAsync(CatalogVersionState.Waiting, cancellationToken))?.Release;
+                _waitingKnown = true;
+            }
+
+            return _waiting;
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
 
     /// <summary>Asks for the newest version and keeps it waiting if it is newer and can be used. One at a time.</summary>
     public async Task<Result> RefreshAsync(CancellationToken cancellationToken = default)
     {
         await _one.WaitAsync(cancellationToken);
+        var (waiting, refused) = (_waiting, _refused);
         try
         {
             CatalogRelease latest;
@@ -54,6 +85,7 @@ public sealed partial class CatalogDownloads(ICatalogFeed feed, ICatalogStore st
             }
 
             await store.KeepWaitingAsync(new CatalogVersion(latest, time.GetUtcNow(), files.Value), cancellationToken);
+            _waiting = latest;
             _refused = null;
             LogWaiting(logger, latest.Version);
             return Result.Success();
@@ -61,23 +93,51 @@ public sealed partial class CatalogDownloads(ICatalogFeed feed, ICatalogStore st
         finally
         {
             _one.Release();
+            if (_waiting != waiting || _refused != refused)
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
         }
+    }
+
+    /// <summary>
+    /// Puts the version that waits, if it is that one, in use, in place of the one in use;
+    /// false if no version or another one waits. Only for the owner's say, which
+    /// <see cref="CatalogVersions"/> checks.
+    /// </summary>
+    internal async Task<bool> UseWaitingAsync(ReleaseVersion version, CancellationToken cancellationToken)
+    {
+        await _one.WaitAsync(cancellationToken);
+        try
+        {
+            if (!await store.UseWaitingAsync(version, cancellationToken))
+            {
+                return false;
+            }
+
+            _waiting = null;
+            _waitingKnown = true;
+        }
+        finally
+        {
+            _one.Release();
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     public void Dispose() => _one.Dispose();
 
-    // Whether the version is the one in use or waiting, or older than either.
+    // Whether the version is the one in use or waiting, or older than either. Notes the one
+    // waiting on the way.
     private async Task<bool> IsKeptAsync(ReleaseVersion version, CancellationToken cancellationToken)
     {
-        foreach (var state in Enum.GetValues<CatalogVersionState>())
-        {
-            if (await store.FindAsync(state, cancellationToken) is { } kept && version <= kept.Release.Version)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        var inUse = await store.FindAsync(CatalogVersionState.InUse, cancellationToken);
+        var waiting = await store.FindAsync(CatalogVersionState.Waiting, cancellationToken);
+        _waiting = waiting?.Release;
+        _waitingKnown = true;
+        return new[] { inUse, waiting }.Any(kept => kept is not null && version <= kept.Release.Version);
     }
 
     private async Task<Result<IReadOnlyList<CatalogFile>>> DownloadAsync(ReleaseVersion version, CancellationToken cancellationToken)
