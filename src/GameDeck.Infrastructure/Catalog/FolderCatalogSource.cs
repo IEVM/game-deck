@@ -1,18 +1,15 @@
 using GameDeck.Core.Catalog;
-using Microsoft.Extensions.Options;
 
 namespace GameDeck.Infrastructure.Catalog;
 
-/// <summary>The manifests in the catalog's folder: its .yaml and .yml files, not those in folders inside it.</summary>
-public sealed class FolderCatalogSource(IOptions<CatalogOptions> options) : ICatalogSource
+/// <summary>
+/// The manifests in a folder: its .yaml and .yml files, not those in folders inside it. What
+/// <c>--check-catalog</c> reads; the panel's own catalog is the version in use.
+/// </summary>
+public sealed class FolderCatalogSource(string directory) : ICatalogSource
 {
     public async Task<IReadOnlyList<CatalogFile>> ListAsync(CancellationToken cancellationToken = default)
     {
-        if (options.Value.Directory is not { } directory)
-        {
-            return [];
-        }
-
         var files = new List<CatalogFile>();
         foreach (var path in Directory.EnumerateFiles(directory).Where(IsManifest))
         {

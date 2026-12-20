@@ -43,12 +43,6 @@ public static class InfrastructureServiceCollectionExtensions
             .ValidateOnStart();
         services.AddSingleton<IUpdater, FileUpdater>();
 
-        services.AddOptions<CatalogOptions>()
-            .BindConfiguration(CatalogOptions.Section)
-            .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "Catalog:Directory must be a full path, such as /data/catalog.")
-            .ValidateOnStart();
-        services.AddSingleton<ICatalogSource, FolderCatalogSource>();
-
         services.AddOptions<GameDataOptions>()
             .BindConfiguration(GameDataOptions.Section)
             .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "GameData:Directory must be a full path, such as /games.")
@@ -64,6 +58,7 @@ public static class InfrastructureServiceCollectionExtensions
             Timeout = TimeSpan.FromSeconds(15),
         });
         services.AddSingleton<IReleaseFeed, GitHubReleaseFeed>();
+        services.AddSingleton<ICatalogFeed, GitHubCatalogFeed>();
 
         return services;
     }

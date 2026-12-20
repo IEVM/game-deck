@@ -31,8 +31,8 @@ public static class SimulationServiceCollectionExtensions
         services.AddSingleton<IUpdater>(provider => provider.GetRequiredService<SimulatedUpdater>());
         services.AddSingleton<SimulatedReleaseFeed>();
         services.AddSingleton<IReleaseFeed>(provider => provider.GetRequiredService<SimulatedReleaseFeed>());
-        services.AddSingleton<SimulatedCatalogSource>();
-        services.AddSingleton<ICatalogSource>(provider => provider.GetRequiredService<SimulatedCatalogSource>());
+        services.AddSingleton<SimulatedCatalogFeed>();
+        services.AddSingleton<ICatalogFeed>(provider => provider.GetRequiredService<SimulatedCatalogFeed>());
         services.AddSingleton<SimulatedGameFiles>();
         services.AddSingleton<IGameFiles>(provider => provider.GetRequiredService<SimulatedGameFiles>());
 

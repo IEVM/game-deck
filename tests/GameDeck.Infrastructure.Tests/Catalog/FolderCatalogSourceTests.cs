@@ -1,6 +1,5 @@
 using GameDeck.Core.Catalog;
 using GameDeck.Infrastructure.Catalog;
-using Microsoft.Extensions.Options;
 
 namespace GameDeck.Infrastructure.Tests.Catalog;
 
@@ -11,10 +10,6 @@ public sealed class FolderCatalogSourceTests : IDisposable
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     public void Dispose() => _folder.Delete(recursive: true);
-
-    [Fact]
-    public async Task Without_a_folder_there_are_no_manifests() =>
-        (await new FolderCatalogSource(Options.Create(new CatalogOptions())).ListAsync(Cancellation)).ShouldBeEmpty();
 
     [Fact]
     public async Task Lists_the_YAML_files_in_the_folder_itself()
@@ -43,8 +38,7 @@ public sealed class FolderCatalogSourceTests : IDisposable
         GameManifestReader.Read(file.Text).Error.ShouldBe(CatalogErrors.TooLong);
     }
 
-    private FolderCatalogSource Source() =>
-        new(Options.Create(new CatalogOptions { Directory = _folder.FullName }));
+    private FolderCatalogSource Source() => new(_folder.FullName);
 
     private Task WriteAsync(string name, string text) =>
         File.WriteAllTextAsync(Path.Combine(_folder.FullName, name), text, Cancellation);

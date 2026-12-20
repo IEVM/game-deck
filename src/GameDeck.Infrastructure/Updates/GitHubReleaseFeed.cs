@@ -1,7 +1,6 @@
-using System.Net.Http.Headers;
 using System.Text.Json.Serialization;
-using GameDeck.Core;
 using GameDeck.Core.Updates;
+using GameDeck.Infrastructure.GitHub;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GameDeck.Infrastructure.Updates;
@@ -17,10 +16,7 @@ public sealed class GitHubReleaseFeed([FromKeyedServices(GitHubReleaseFeed.Clien
 
     public async Task<Release> GetLatestAsync(CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Latest);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("GameDeck", PanelVersion.Current));
-        request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+        using var request = GitHubRequests.Api(Latest);
 
         using var response = await client.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();

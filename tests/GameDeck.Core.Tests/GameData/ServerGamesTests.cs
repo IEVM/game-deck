@@ -1,5 +1,4 @@
 using GameDeck.Core.Activity;
-using GameDeck.Core.Catalog;
 using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
 using GameDeck.Simulation.Catalog;
@@ -22,6 +21,7 @@ public sealed class ServerGamesTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _services = await TestServices.StartAsync();
+        await _services.UseSampleCatalogAsync();
         _owner = await _services.CreateOwnerAsync();
     }
 
@@ -84,7 +84,7 @@ public sealed class ServerGamesTests : IAsyncLifetime
         Files.AddFolder("minecraft/data");
         (await SetAsync(_owner, minecraft, "minecraft", "minecraft/data")).Succeeded.ShouldBeTrue();
         Files.Remove("minecraft");
-        Catalog.Put(new CatalogFile("minecraft.yaml", "schema: 99\n"));
+        await DropAsync("minecraft.yaml");
 
         // As when the plan is changed in the same dialog.
         (await SetAsync(_owner, minecraft, "minecraft", "minecraft/data")).Succeeded.ShouldBeTrue();
@@ -141,7 +141,7 @@ public sealed class ServerGamesTests : IAsyncLifetime
         checks[terraria.Id].State.ShouldBe(WorldState.NoDataFolder);
         checks[palworld.Id].State.ShouldBe(WorldState.DataFolderMissing);
 
-        Catalog.Put(new CatalogFile("enshrouded.yaml", "schema: 99\n"));
+        await DropAsync("enshrouded.yaml");
         Files.IsAvailable = false;
         checks = (await WithAsync(games => games.CheckAsync(friend, Cancellation))).Value;
         checks[minecraft.Id].State.ShouldBe(WorldState.NoGameData);
@@ -149,7 +149,9 @@ public sealed class ServerGamesTests : IAsyncLifetime
         (await WithAsync(games => games.CheckAsync(Actor.Anonymous, Cancellation))).Error.ShouldBe(ServerErrors.NotSignedIn);
     }
 
-    private SimulatedCatalogSource Catalog => _services.Provider.GetRequiredService<SimulatedCatalogSource>();
+    // As a newer catalog without that game.
+    private async Task DropAsync(string file) =>
+        await _services.UseCatalogAsync(SampleCatalog.Manifests().Where(manifest => manifest.Name != file));
 
     private async Task<ServerSummary> AdoptAsync(string name, string? game = null, string? folder = null)
     {

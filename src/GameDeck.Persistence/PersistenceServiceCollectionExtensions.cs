@@ -1,6 +1,7 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
 using GameDeck.Core.Capacity;
+using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
@@ -8,6 +9,7 @@ using GameDeck.Core.Usage;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
 using GameDeck.Persistence.Capacity;
+using GameDeck.Persistence.Catalog;
 using GameDeck.Persistence.Combinations;
 using GameDeck.Persistence.Servers;
 using GameDeck.Persistence.Updates;
@@ -23,7 +25,7 @@ public static class PersistenceServiceCollectionExtensions
 {
     /// <summary>
     /// Adds the services of GameDeck.Persistence: the SQLite database, Identity's account
-    /// storage, the servers, the capacity limits, the activity log, and the cookie keys,
+    /// storage, the servers, the capacity limits, the activity log, the catalog versions, and the cookie keys,
     /// which are kept in the database so sign-ins survive restarts and updates.
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -54,6 +56,9 @@ public static class PersistenceServiceCollectionExtensions
         services.AddSingleton<IActivityLog, ActivityLog>();
         services.AddSingleton<IUsageHistory, UsageHistory>();
         services.AddSingleton<ICombinationStore, CombinationStore>();
+        services.AddSingleton<CatalogStore>();
+        services.AddSingleton<ICatalogStore>(provider => provider.GetRequiredService<CatalogStore>());
+        services.AddSingleton<ICatalogSource>(provider => provider.GetRequiredService<CatalogStore>());
 
         return services;
     }
