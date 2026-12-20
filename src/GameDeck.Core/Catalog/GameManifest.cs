@@ -4,13 +4,13 @@ using System.ComponentModel.DataAnnotations;
 namespace GameDeck.Core.Catalog;
 
 /// <summary>
-/// A game the panel knows, as the catalog describes it in a manifest: what it is called and
-/// where a server of it keeps its world. Manifests are YAML, read by
+/// A game the panel knows, as the catalog describes it in a manifest: what it is called,
+/// where a server of it keeps its world, and how to update it. Manifests are YAML, read by
 /// <see cref="GameManifestReader"/>. The attributes are the rules both for that reader and
 /// for schemas/game-manifest.schema.json, which <see cref="GameManifestSchema"/>
 /// generates from these records. Their messages follow the field's name.
 /// </summary>
-[Description("A game that GameDeck knows: what it is called and where a server of it keeps its world.")]
+[Description("A game that GameDeck knows: what it is called, where a server of it keeps its world, and how to update it.")]
 public sealed record GameManifest(
     [property: Description("The version of this schema the manifest is written for. A GameDeck too old for it leaves the game out and says so.")]
     [property: Range(1, GameManifest.SchemaVersion, ErrorMessage = "must be from {1} to {2}")]
@@ -30,10 +30,17 @@ public sealed record GameManifest(
 
     [property: Description("A sentence about the game or the image it runs in.")]
     [property: StringLength(GameManifest.MaxDescriptionLength, ErrorMessage = "must be at most {1} characters long")]
-    string? Description = null)
+    string? Description = null,
+
+    [property: Description("How to update the game, from schema 2: steps GameDeck runs in order, starting with stop. Each is stop, start, delete: <files> or wait-for-log: <text>. Once the server has stopped, GameDeck makes an undo point of the world; a server that was not running stays off, and start and wait-for-log are left out. Without update, a server of the game cannot be updated from GameDeck.")]
+    [property: Length(1, GameStep.MaxSteps, ErrorMessage = "must have from {1} to {2} steps")]
+    IReadOnlyList<GameStep>? Update = null)
 {
     /// <summary>The newest version of the schema this panel reads.</summary>
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
+
+    /// <summary>The first version of the schema with <see cref="Update"/>.</summary>
+    public const int UpdateSchemaVersion = 2;
 
     public const string IdPattern = "^[a-z0-9]+(-[a-z0-9]+)*$";
     public const int MaxIdLength = 40;

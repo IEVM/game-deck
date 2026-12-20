@@ -47,11 +47,11 @@ public sealed class GameManifestReaderTests
     [InlineData("name: ''", "name must be from 1 to 64 characters long.")]
     [InlineData("schema: '1'", "schema must be a whole number.")]
     [InlineData("schema: 1.5", "schema must be a whole number.")]
-    [InlineData("schema: 0", "schema must be from 1 to 1.")]
+    [InlineData("schema: 0", "schema must be from 1 to 2.")]
     [InlineData("id: Minecraft", "id must be lower-case letters and digits, with single hyphens between them, such as minecraft.")]
     [InlineData("id: mine--craft", "id must be lower-case letters and digits, with single hyphens between them, such as minecraft.")]
     [InlineData("id: ''", "id must be from 1 to 40 characters long.")]
-    [InlineData("colour: green", "colour is not a field of a manifest, which has schema, id, name, world, description.")]
+    [InlineData("colour: green", "colour is not a field of a manifest, which has schema, id, name, world, description, update.")]
     public void Says_what_is_wrong_with_a_field(string line, string problem)
     {
         var key = line[..line.IndexOf(':', StringComparison.Ordinal)];
@@ -116,12 +116,71 @@ public sealed class GameManifestReaderTests
     [Fact]
     public void Refuses_a_manifest_for_a_newer_schema_whatever_else_it_says()
     {
-        var read = GameManifestReader.Read("schema: 2\nid: minecraft\nsomething: new\n");
+        var read = GameManifestReader.Read("schema: 99\nid: minecraft\nsomething: new\n");
 
         read.Error!.Code.ShouldBe("catalog.newer-schema");
         read.Error.Message.ShouldBe(
-            "It is written for version 2 of the manifest schema, and this GameDeck reads up to version 1. A newer GameDeck reads it.");
+            $"It is written for version 99 of the manifest schema, and this GameDeck reads up to version {GameManifest.SchemaVersion}. A newer GameDeck reads it.");
     }
+
+    [Fact]
+    public void Reads_the_steps_of_an_update()
+    {
+        var read = GameManifestReader.Read(Updated("""
+              - stop
+              - delete: steamapps/appmanifest_*.acf
+              - start
+              - wait-for-log: "Server is ready"
+            """));
+
+        read.Value.Update.ShouldBe(
+        [
+            new GameStep(GameStepKind.Stop),
+            new GameStep(GameStepKind.Delete, "steamapps/appmanifest_*.acf"),
+            new GameStep(GameStepKind.Start),
+            new GameStep(GameStepKind.WaitForLog, "Server is ready"),
+        ]);
+    }
+
+    [Fact]
+    public void Takes_a_manifest_without_an_update() =>
+        GameManifestReader.Read(Minecraft.Replace("schema: 1", "schema: 2", StringComparison.Ordinal)).Value.Update.ShouldBeNull();
+
+    [Theory]
+    [InlineData("  - stop\n  - restart", "update[1] must be stop, start, or a mapping of delete or wait-for-log to its text, such as delete: steamapps/appmanifest_*.acf.")]
+    [InlineData("  - stop\n  - delete: 5", "update[1] must be stop, start, or a mapping of delete or wait-for-log to its text, such as delete: steamapps/appmanifest_*.acf.")]
+    [InlineData("  - stop\n  - delete: a.acf\n    start: now", "update[1] must be stop, start, or a mapping of delete or wait-for-log to its text, such as delete: steamapps/appmanifest_*.acf.")]
+    [InlineData("  - start\n  - stop", "update must start with stop, so the panel can make an undo point of the world before anything changes.")]
+    [InlineData("  - stop\n  - wait-for-log: ready\n  - start", "update[1] wait-for-log must come after a start, as only a running server writes to its log.")]
+    [InlineData("  - stop\n  - start\n  - stop\n  - wait-for-log: ready", "update[3] wait-for-log must come after a start, as only a running server writes to its log.")]
+    [InlineData("  - stop\n  - start\n  - wait-for-log: \"ready\\tnow\"", "update[2] wait-for-log must be the text of a log line, or part of one, on one line, from 1 to 200 characters long.")]
+    public void Says_what_is_wrong_with_an_update(string steps, string problem) =>
+        Refused(Updated(steps)).ShouldBe(problem);
+
+    [Theory]
+    [InlineData("update: stop", "update must be a list of steps, each stop, start, or a mapping of delete or wait-for-log to its text, such as delete: steamapps/appmanifest_*.acf.")]
+    [InlineData("update: []", "update must have from 1 to 20 steps.")]
+    public void Says_when_an_update_is_not_a_list_of_steps(string line, string problem) =>
+        Refused(Minecraft.Replace("schema: 1", "schema: 2", StringComparison.Ordinal) + "\n" + line).ShouldBe(problem);
+
+    [Fact]
+    public void Refuses_an_update_in_a_manifest_for_schema_1() =>
+        Refused(Minecraft + "\nupdate:\n  - stop\n").ShouldBe("update needs schema: 2 or later, so a GameDeck too old for it says so.");
+
+    [Theory]
+    [InlineData("steamapps/appmanifest_*.acf", true)]
+    [InlineData("server.jar", true)]
+    [InlineData("logs/*.log.gz", true)]
+    [InlineData("libraries/net/old?.jar", true)]
+    [InlineData("../server.jar", false)]
+    [InlineData("/srv/server.jar", false)]
+    [InlineData("steam*/appmanifest.acf", false)]
+    [InlineData("steamapps/", false)]
+    [InlineData("steamapps/..", false)]
+    [InlineData("./server.jar", false)]
+    [InlineData("C:server.jar", false)]
+    public void Deletes_only_files_inside_the_data_folder(string files, bool taken) =>
+        GameManifestReader.Read(Updated($"  - stop\n  - delete: '{files}'")).Succeeded.ShouldBe(taken);
 
     [Theory]
     [InlineData("", "It is empty.")]
@@ -155,6 +214,10 @@ public sealed class GameManifestReaderTests
 
         read.Error!.Message.ShouldBe("It is longer than 64 KiB, more than any manifest needs.");
     }
+
+    // Minecraft, as written for schema 2, with these steps as its update.
+    private static string Updated(string steps) =>
+        Minecraft.Replace("schema: 1", "schema: 2", StringComparison.Ordinal) + "\nupdate:\n" + steps.TrimEnd() + "\n";
 
     private static string Refused(string text)
     {
