@@ -1,3 +1,4 @@
+using GameDeck.Core.Catalog;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -6,7 +7,8 @@ namespace GameDeck.Core.Updates;
 /// <summary>
 /// Carries out the owner's update schedule while the panel runs. While checking is on, it
 /// asks for the newest release every hour; pages read it from <see cref="Latest"/> and hear
-/// about it through <see cref="Changed"/>. While installing is on too, it asks the updater
+/// about it through <see cref="Changed"/>. In the same hour it asks for the newest catalog
+/// version, which then waits for the owner (<see cref="CatalogDownloads"/>). While installing is on too, it asks the updater
 /// once a day, in the owner's hour on the host's clock (the hour after, on the night the
 /// clocks go forward over it), for that release if it is newer than the one that runs. It
 /// does not ask again for a release whose last update was rolled back, refused, or failed
@@ -17,6 +19,7 @@ public sealed partial class UpdateScheduler(
     IServiceScopeFactory scopes,
     IUpdateScheduleStore schedules,
     IReleaseFeed releases,
+    CatalogDownloads catalog,
     IUpdater updater,
     InstalledRelease installed,
     TimeProvider time,
@@ -102,6 +105,9 @@ public sealed partial class UpdateScheduler(
             // An hour until the next try, also when this one fails.
             _checkedAt = now;
             await CheckAsync(now, cancellationToken);
+
+            // It says itself why it could not, and the version in use stays.
+            await catalog.RefreshAsync(cancellationToken);
         }
 
         if (schedule.Installs && Latest is { IsNewer: true } check)
