@@ -40,7 +40,13 @@ Inspecting a container (`GET /containers/<id>/json`) is refused, because it show
 
 The proxy cannot narrow these requests to the panel's servers. A compromised panel could start, stop and restart any container on the host, and read any container's logs, which may hold secrets. The panel itself never does so for a container that is not one of its servers, and refuses outright GameDeck's own containers, which `compose.yaml` labels with `gamedeck.role`, so the owner cannot cut the panel off by mistake.
 
-The panel's container runs read-only and without Linux capabilities, as the user who owns the game data folder, never as root. Its only way to Docker is the proxy, on a network that leads nowhere else. It can reach the internet, to ask GitHub for the newest release.
+The panel's container runs read-only and without Linux capabilities, as the user who owns the game data folder, never as root. Its only way to Docker is the proxy, on a network that leads nowhere else. It can reach the internet, to ask GitHub for the newest release of itself and of the game catalog.
+
+## The game catalog
+
+The panel downloads the game catalog's releases from [game-deck-catalog](https://github.com/IEVM/game-deck-catalog) over HTTPS, without a token. It takes a version only whole: its archive must match the checksum published next to it, hold nothing but manifest files named for their games, and every manifest must be one the panel reads. It does not check who built the archive; the release has an attestation, which `gh attestation verify catalog.tar.gz --repo IEVM/game-deck-catalog` checks by hand. A new version waits until the owner puts it in use, and the activity log records that.
+
+A manifest says how a game keeps its data, in the panel's own terms. It never names a container, an image setting or a folder of the host, so a catalog cannot make the panel do more than it already may; the most a bad catalog version can do is point the panel at the wrong files inside the game data folder. Whoever can merge into the catalog's `main` decides what its next version holds, which is why none is used before the owner agrees.
 
 ## The game data folder
 
