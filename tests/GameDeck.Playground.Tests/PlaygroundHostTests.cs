@@ -25,6 +25,17 @@ public sealed class PlaygroundHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_sample_owner_finds_a_newer_catalog_version_waiting()
+    {
+        var page = await CreateBrowser().OpenAsync("/catalog", Cancellation);
+
+        page.Document.QuerySelector("[data-in-use] [data-version]")!.TextContent.ShouldStartWith("2026.12.19.1");
+        page.Document.QuerySelector("[data-waiting] [data-version]")!.TextContent.ShouldStartWith("2026.12.20.1");
+        page.Document.QuerySelector("[data-summary]")!.TextContent.ShouldBe("1 added, 1 removed, 1 changed");
+        page.Document.QuerySelector("[data-change=enshrouded] [data-servers]")!.TextContent.ShouldBe("Run by Enshrouded.");
+    }
+
+    [Fact]
     public async Task View_as_switches_to_the_sample_friend_who_cannot_manage_users()
     {
         var browser = CreateBrowser();
