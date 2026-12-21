@@ -70,6 +70,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<CatalogDownloads>();
         services.AddScoped<CatalogVersions>();
         services.AddScoped<ServerGames>();
+        services.AddSingleton<UndoPoints>();
 
         return services;
     }
