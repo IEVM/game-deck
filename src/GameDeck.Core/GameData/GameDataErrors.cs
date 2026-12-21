@@ -25,4 +25,12 @@ public static class GameDataErrors
     public static Error Unchangeable(string folder, string reason) => new(
         "game-data.unchangeable",
         $"{folder} in the game data folder could not be changed: {reason}");
+
+    public static Error NoRoom(string world, long size, long free) => new(
+        "game-data.no-room",
+        $"There is no room for an undo point of {world}: it needs {new MemorySize(size)}, with {new MemorySize(UndoPoints.Reserve)} to spare, and the disk has {new MemorySize(free)} free. Make room, then try again.");
+
+    public static Error NotAnUndoPoint(string folder) => new(
+        "game-data.not-an-undo-point",
+        $"{folder} is not an undo point of this world.");
 }
