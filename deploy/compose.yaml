@@ -68,7 +68,7 @@ services:
   # volume belongs to the image's own user, and an older release ran as that user. It
   # runs once on each start and has nothing but the panel's data.
   data-owner:
-    image: docker:29-cli@sha256:58be15472bcf1c174d3aac1364b098f164c27a27649ab8768cacc0193acae3af
+    image: docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
     labels:
       gamedeck.role: data-owner
     entrypoint: ["chown", "-R", "${GAMEDECK_UID}:${GAMEDECK_GID}", "/data"]
@@ -124,7 +124,7 @@ services:
   # at all and takes only releases signed by GameDeck's release workflow. It may change a
   # file's owner, to give the panel the folder it asks in.
   updater:
-    image: docker:29-cli@sha256:58be15472bcf1c174d3aac1364b098f164c27a27649ab8768cacc0193acae3af
+    image: docker:29-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439
     restart: unless-stopped
     labels:
       gamedeck.role: updater
