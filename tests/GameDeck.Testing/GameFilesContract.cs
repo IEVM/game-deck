@@ -1,3 +1,4 @@
+using GameDeck.Core;
 using GameDeck.Core.GameData;
 using Shouldly;
 using Xunit;
@@ -18,8 +19,8 @@ public abstract class GameFilesContract
     /// <summary>Puts the folder there, and the folders it is in.</summary>
     protected abstract void CreateFolder(string path);
 
-    /// <summary>Puts an empty file there, and the folders it is in.</summary>
-    protected abstract void CreateFile(string path);
+    /// <summary>Puts a file of that many bytes there, and the folders it is in.</summary>
+    protected abstract void CreateFile(string path, int size = 0);
 
     [Fact]
     public async Task Lists_the_folders_down_to_the_depth_asked_in_order_without_hidden_ones()
@@ -61,6 +62,119 @@ public abstract class GameFilesContract
         (await Files.HasFileAsync("minecraft/data/nether", "level.dat", Cancellation)).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task Lists_the_folders_in_a_folder_whose_names_match()
+    {
+        CreateFile("minecraft/data/world/level.dat");
+        CreateFolder("minecraft/data/world.backup-20261221-093000");
+        CreateFolder("minecraft/data/world.backup-20261220-093000/region");
+        CreateFolder("minecraft/data/worldly");
+        CreateFile("minecraft/data/world.backup-notes");
+
+        (await Files.ListFoldersInAsync("minecraft/data", "world.backup-*", Cancellation))
+            .ShouldBe(["world.backup-20261220-093000", "world.backup-20261221-093000"]);
+        (await Files.ListFoldersInAsync("", "mine*", Cancellation)).ShouldBe(["minecraft"]);
+        (await Files.ListFoldersInAsync("minecraft/nether", "*", Cancellation)).ShouldBeEmpty();
+        (await Files.ListFoldersInAsync("..", "*", Cancellation)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Measures_the_files_in_a_folder_and_in_the_folders_in_it()
+    {
+        CreateFile("minecraft/data/world/level.dat", 3);
+        CreateFile("minecraft/data/world/region/r.0.0.mca", 5);
+        CreateFile("minecraft/data/server.properties", 7);
+
+        (await Files.MeasureAsync("minecraft/data/world", Cancellation)).ShouldBe(8);
+        (await Files.MeasureAsync("minecraft/data/nether", Cancellation)).ShouldBe(0);
+        (await Files.FreeSpaceAsync(Cancellation)).ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task Copies_a_folder_with_everything_in_it_and_leaves_it_as_it_was()
+    {
+        CreateFile("minecraft/data/world/level.dat", 3);
+        CreateFile("minecraft/data/world/region/r.0.0.mca", 5);
+        CreateFolder("minecraft/data/world/empty");
+
+        (await Files.CopyFolderAsync("minecraft/data/world", "minecraft/data/world.copy", Cancellation)).Succeeded.ShouldBeTrue();
+
+        (await Files.MeasureAsync("minecraft/data/world.copy", Cancellation)).ShouldBe(8);
+        (await Files.HasFileAsync("minecraft/data/world.copy/region", "r.0.0.mca", Cancellation)).ShouldBeTrue();
+        (await Files.FolderExistsAsync("minecraft/data/world.copy/empty", Cancellation)).ShouldBeTrue();
+        (await Files.MeasureAsync("minecraft/data/world", Cancellation)).ShouldBe(8);
+    }
+
+    [Fact]
+    public async Task Moves_a_folder_with_everything_in_it()
+    {
+        CreateFile("minecraft/data/world/region/r.0.0.mca", 5);
+        CreateFolder("minecraft/old");
+
+        (await Files.MoveFolderAsync("minecraft/data/world", "minecraft/old/world", Cancellation)).Succeeded.ShouldBeTrue();
+
+        (await Files.FolderExistsAsync("minecraft/data/world", Cancellation)).ShouldBeFalse();
+        (await Files.HasFileAsync("minecraft/old/world/region", "r.0.0.mca", Cancellation)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Copies_and_moves_only_a_folder_there_is_to_a_place_that_is_free()
+    {
+        CreateFile("minecraft/data/world/level.dat");
+        CreateFolder("minecraft/data/taken");
+        CreateFile("minecraft/data/notes.txt");
+
+        foreach (var change in new Func<string, string, Task<Result>>[]
+        {
+            (from, to) => Files.CopyFolderAsync(from, to, Cancellation),
+            (from, to) => Files.MoveFolderAsync(from, to, Cancellation),
+        })
+        {
+            (await change("minecraft/data/world", "minecraft/data/taken")).Error.ShouldBe(GameDataErrors.FolderTaken("minecraft/data/taken"));
+            (await change("minecraft/data/world", "minecraft/data/notes.txt")).Error.ShouldBe(GameDataErrors.FolderTaken("minecraft/data/notes.txt"));
+            (await change("minecraft/data/world", "minecraft/gone/world")).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/gone"));
+            (await change("minecraft/data/nether", "minecraft/data/nether2")).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/data/nether"));
+            (await change("minecraft/data", "minecraft/data/world/data")).Error.ShouldBe(GameDataErrors.InvalidFolder);
+            (await change("minecraft/data/world", "../world")).Error.ShouldBe(GameDataErrors.InvalidFolder);
+            (await change("../minecraft", "minecraft/copy")).Error.ShouldBe(GameDataErrors.InvalidFolder);
+        }
+
+        (await Files.HasFileAsync("minecraft/data/world", "level.dat", Cancellation)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Deletes_a_folder_with_everything_in_it()
+    {
+        CreateFile("minecraft/data/world.backup-20261221-093000/region/r.0.0.mca", 5);
+        CreateFile("minecraft/data/world/level.dat");
+
+        (await Files.DeleteFolderAsync("minecraft/data/world.backup-20261221-093000", Cancellation)).Succeeded.ShouldBeTrue();
+
+        (await Files.FolderExistsAsync("minecraft/data/world.backup-20261221-093000", Cancellation)).ShouldBeFalse();
+        (await Files.HasFileAsync("minecraft/data/world", "level.dat", Cancellation)).ShouldBeTrue();
+        (await Files.DeleteFolderAsync("minecraft/data/nether", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/data/nether"));
+    }
+
+    [Fact]
+    public async Task Deletes_the_files_in_a_folder_whose_names_match_but_none_further_in()
+    {
+        CreateFile("enshrouded/data/steamapps/appmanifest_2278520.acf");
+        CreateFile("enshrouded/data/steamapps/appmanifest_1007.acf");
+        CreateFile("enshrouded/data/steamapps/libraryfolders.vdf");
+        CreateFile("enshrouded/data/steamapps/common/appmanifest_9.acf");
+        CreateFolder("enshrouded/data/steamapps/appmanifest_folder.acf");
+
+        var deleted = await Files.DeleteFilesAsync("enshrouded/data/steamapps", "appmanifest_*.acf", Cancellation);
+
+        deleted.Value.ShouldBe(2);
+        (await Files.HasFileAsync("enshrouded/data/steamapps", "appmanifest_*.acf", Cancellation)).ShouldBeFalse();
+        (await Files.HasFileAsync("enshrouded/data/steamapps", "libraryfolders.vdf", Cancellation)).ShouldBeTrue();
+        (await Files.HasFileAsync("enshrouded/data/steamapps/common", "appmanifest_9.acf", Cancellation)).ShouldBeTrue();
+        (await Files.FolderExistsAsync("enshrouded/data/steamapps/appmanifest_folder.acf", Cancellation)).ShouldBeTrue();
+        (await Files.DeleteFilesAsync("enshrouded/data/steamapps", "appmanifest_*.acf", Cancellation)).Value.ShouldBe(0);
+        (await Files.DeleteFilesAsync("enshrouded/data/nothing", "*", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("enshrouded/data/nothing"));
+    }
+
     [Theory]
     [InlineData(".")]
     [InlineData("..")]
@@ -70,9 +184,13 @@ public abstract class GameFilesContract
     [InlineData("minecraft/")]
     public async Task Never_leaves_the_game_data_folder(string path)
     {
-        CreateFile("minecraft/level.dat");
+        CreateFile("minecraft/level.dat", 3);
 
         (await Files.FolderExistsAsync(path, Cancellation)).ShouldBeFalse();
         (await Files.HasFileAsync(path, "level.dat", Cancellation)).ShouldBeFalse();
+        (await Files.MeasureAsync(path, Cancellation)).ShouldBe(0);
+        (await Files.DeleteFolderAsync(path, Cancellation)).Error.ShouldBe(GameDataErrors.InvalidFolder);
+        (await Files.DeleteFilesAsync(path, "*", Cancellation)).Error.ShouldBe(GameDataErrors.InvalidFolder);
+        (await Files.HasFileAsync("minecraft", "level.dat", Cancellation)).ShouldBeTrue();
     }
 }

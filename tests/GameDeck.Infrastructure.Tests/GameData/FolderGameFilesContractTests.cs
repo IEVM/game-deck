@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using GameDeck.Core.GameData;
 using GameDeck.Infrastructure.GameData;
 using GameDeck.Testing;
@@ -24,11 +25,11 @@ public sealed class FolderGameFilesContractTests : GameFilesContract, IDisposabl
 
     protected override void CreateFolder(string path) => Directory.CreateDirectory(Path.Combine(_root.FullName, path));
 
-    protected override void CreateFile(string path)
+    protected override void CreateFile(string path, int size = 0)
     {
         var file = new FileInfo(Path.Combine(_root.FullName, path));
         file.Directory!.Create();
-        file.Create().Dispose();
+        File.WriteAllBytes(file.FullName, new byte[size]);
     }
 
     [Fact]
@@ -54,5 +55,61 @@ public sealed class FolderGameFilesContractTests : GameFilesContract, IDisposabl
         (await Files.FolderExistsAsync("elsewhere/world", Cancellation)).ShouldBeFalse();
         (await Files.HasFileAsync("elsewhere/world", "level.dat", Cancellation)).ShouldBeFalse();
         (await Files.HasFileAsync("minecraft/data/world", "level.dat", Cancellation)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Leaves_links_out_of_copies_and_sizes_and_takes_them_away_without_following_them()
+    {
+        File.WriteAllBytes(Path.Combine(_outside.FullName, "secret"), new byte[100]);
+        CreateFile("minecraft/data/world/level.dat", 3);
+        Directory.CreateSymbolicLink(Path.Combine(_root.FullName, "minecraft/data/world/elsewhere"), _outside.FullName);
+        File.CreateSymbolicLink(Path.Combine(_root.FullName, "minecraft/data/world/secret.dat"), Path.Combine(_outside.FullName, "secret"));
+
+        (await Files.MeasureAsync("minecraft/data/world", Cancellation)).ShouldBe(3);
+        (await Files.CopyFolderAsync("minecraft/data/world", "minecraft/data/world.copy", Cancellation)).Succeeded.ShouldBeTrue();
+        Directory.EnumerateFileSystemEntries(Path.Combine(_root.FullName, "minecraft/data/world.copy")).Select(Path.GetFileName).ShouldBe(["level.dat"]);
+        (await Files.DeleteFilesAsync("minecraft/data/world", "*.dat", Cancellation)).Value.ShouldBe(1);
+        (await Files.DeleteFolderAsync("minecraft/data/world", Cancellation)).Succeeded.ShouldBeTrue();
+
+        File.Exists(Path.Combine(_outside.FullName, "secret")).ShouldBeTrue();
+        Directory.Exists(Path.Combine(_root.FullName, "minecraft/data/world")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Changes_nothing_through_a_link()
+    {
+        Directory.CreateDirectory(Path.Combine(_outside.FullName, "world"));
+        CreateFolder("minecraft/data");
+        Directory.CreateSymbolicLink(Path.Combine(_root.FullName, "minecraft/data/world"), Path.Combine(_outside.FullName, "world"));
+
+        (await Files.MoveFolderAsync("minecraft/data/world", "minecraft/data/world.old", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/data/world"));
+        (await Files.DeleteFolderAsync("minecraft/data/world", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/data/world"));
+        (await Files.CopyFolderAsync("minecraft/data", "minecraft/data-copy", Cancellation)).Succeeded.ShouldBeTrue();
+        (await Files.MoveFolderAsync("minecraft/data-copy", "minecraft/data/world/moved", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/data/world"));
+
+        Directory.Exists(Path.Combine(_outside.FullName, "world")).ShouldBeTrue();
+        Directory.EnumerateFileSystemEntries(Path.Combine(_outside.FullName, "world")).ShouldBeEmpty();
+    }
+
+    // Permissions as Linux has them, where the panel runs.
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public async Task Takes_a_copy_cut_short_away_again()
+    {
+        CreateFile("minecraft/data/world/level.dat", 3);
+        CreateFile("minecraft/data/world/region/r.0.0.mca", 5);
+        var unreadable = Path.Combine(_root.FullName, "minecraft/data/world/region");
+        File.SetUnixFileMode(unreadable, UnixFileMode.None);
+        try
+        {
+            var copied = await Files.CopyFolderAsync("minecraft/data/world", "minecraft/data/world.copy", Cancellation);
+
+            copied.Error!.Code.ShouldBe("game-data.unchangeable");
+            Directory.Exists(Path.Combine(_root.FullName, "minecraft/data/world.copy")).ShouldBeFalse();
+        }
+        finally
+        {
+            File.SetUnixFileMode(unreadable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 }

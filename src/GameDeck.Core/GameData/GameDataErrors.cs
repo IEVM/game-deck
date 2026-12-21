@@ -17,4 +17,12 @@ public static class GameDataErrors
     public static Error FolderMissing(string folder) => new(
         "game-data.folder-missing",
         $"There is no folder {folder} in the game data folder.");
+
+    public static Error FolderTaken(string folder) => new(
+        "game-data.folder-taken",
+        $"There is something at {folder} in the game data folder already, so nothing was put there.");
+
+    public static Error Unchangeable(string folder, string reason) => new(
+        "game-data.unchangeable",
+        $"{folder} in the game data folder could not be changed: {reason}");
 }

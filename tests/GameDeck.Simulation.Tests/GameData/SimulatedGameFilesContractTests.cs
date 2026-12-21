@@ -12,7 +12,7 @@ public sealed class SimulatedGameFilesContractTests : GameFilesContract
 
     protected override void CreateFolder(string path) => _files.AddFolder(path);
 
-    protected override void CreateFile(string path) => _files.AddFile(path);
+    protected override void CreateFile(string path, int size = 0) => _files.AddFile(path, size);
 
     [Fact]
     public async Task Without_a_game_data_folder_nothing_is_there()
@@ -23,6 +23,16 @@ public sealed class SimulatedGameFilesContractTests : GameFilesContract
         (await _files.ListFoldersAsync(2, Cancellation)).ShouldBeEmpty();
         (await _files.FolderExistsAsync("minecraft/data", Cancellation)).ShouldBeFalse();
         (await _files.HasFileAsync("minecraft/data/world", "level.dat", Cancellation)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Refuses_the_changes_it_is_told_to_as_a_broken_disk_would()
+    {
+        _files.AddFile("minecraft/data/world/level.dat");
+        _files.RefuseChangesTo("minecraft/data/world.copy");
+
+        (await _files.CopyFolderAsync("minecraft/data/world", "minecraft/data/world.copy", Cancellation)).Error!.Code.ShouldBe("game-data.unchangeable");
+        _files.Files().ShouldBe(["minecraft/data/world/level.dat"]);
     }
 
     [Fact]

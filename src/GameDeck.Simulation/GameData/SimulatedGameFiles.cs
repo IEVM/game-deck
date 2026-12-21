@@ -1,19 +1,25 @@
 using System.IO.Enumeration;
+using GameDeck.Core;
 using GameDeck.Core.GameData;
 
 namespace GameDeck.Simulation.GameData;
 
 /// <summary>
 /// A game data folder in memory, empty until files and folders are put into it. Paths are
-/// compared exactly, as on Linux, and hidden folders are not offered, as on disk.
+/// compared exactly, as on Linux, and hidden folders are not offered, as on disk. Files
+/// have a size but no content, and there are no links.
 /// </summary>
 public sealed class SimulatedGameFiles : IGameFiles
 {
     private readonly Lock _lock = new();
     private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _files = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _files = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _refused = new(StringComparer.Ordinal);
 
     public bool IsAvailable { get; set; } = true;
+
+    /// <summary>How many bytes the disk has free; 100 GiB unless set.</summary>
+    public long FreeSpace { get; set; } = 100L * 1024 * 1024 * 1024;
 
     /// <summary>Puts the folder there, and the folders it is in.</summary>
     public void AddFolder(string folder)
@@ -27,13 +33,13 @@ public sealed class SimulatedGameFiles : IGameFiles
         }
     }
 
-    /// <summary>Puts the file there, and the folders it is in.</summary>
-    public void AddFile(string file)
+    /// <summary>Puts the file there, holding that many bytes, and the folders it is in.</summary>
+    public void AddFile(string file, long size = 0)
     {
         AddFolder(Parent(file));
         lock (_lock)
         {
-            _files.Add(file);
+            _files[file] = size;
         }
     }
 
@@ -42,8 +48,29 @@ public sealed class SimulatedGameFiles : IGameFiles
     {
         lock (_lock)
         {
-            _folders.RemoveWhere(path => path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal));
-            _files.RemoveWhere(path => path.StartsWith(folder + "/", StringComparison.Ordinal));
+            _folders.RemoveWhere(path => IsWithin(path, folder));
+            foreach (var file in _files.Keys.Where(file => IsWithin(file, folder)).ToList())
+            {
+                _files.Remove(file);
+            }
+        }
+    }
+
+    /// <summary>The files there are, in order, for tests to see what a change did.</summary>
+    public IReadOnlyList<string> Files()
+    {
+        lock (_lock)
+        {
+            return [.. _files.Keys.Order(StringComparer.Ordinal)];
+        }
+    }
+
+    /// <summary>From now on, copying, moving or deleting anything to or at this path fails, as a full or broken disk would.</summary>
+    public void RefuseChangesTo(string path)
+    {
+        lock (_lock)
+        {
+            _refused.Add(path);
         }
     }
 
@@ -62,7 +89,7 @@ public sealed class SimulatedGameFiles : IGameFiles
     {
         lock (_lock)
         {
-            return Task.FromResult(IsAvailable && GameFolder.IsInside(folder) && _folders.Contains(folder));
+            return Task.FromResult(Exists(folder));
         }
     }
 
@@ -70,10 +97,149 @@ public sealed class SimulatedGameFiles : IGameFiles
     {
         lock (_lock)
         {
-            return Task.FromResult(IsAvailable && GameFolder.IsInside(folder) && _files.Any(file =>
-                Parent(file) == folder && FileSystemName.MatchesSimpleExpression(pattern, file.AsSpan(folder.Length + 1), ignoreCase: false)));
+            return Task.FromResult(Exists(folder) && _files.Keys.Any(file => Parent(file) == folder && Matches(pattern, file)));
         }
     }
 
+    public Task<IReadOnlyList<string>> ListFoldersInAsync(string folder, string pattern, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            IReadOnlyList<string> names = IsAvailable && (folder.Length == 0 || Exists(folder))
+                ? [.. _folders.Where(inner => Parent(inner) == folder && Matches(pattern, inner)).Select(Name).Order(StringComparer.Ordinal)]
+                : [];
+            return Task.FromResult(names);
+        }
+    }
+
+    public Task<long> MeasureAsync(string folder, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(Exists(folder) ? _files.Where(file => IsWithin(file.Key, folder)).Sum(file => file.Value) : 0);
+        }
+    }
+
+    public Task<long> FreeSpaceAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(IsAvailable ? FreeSpace : 0);
+
+    public Task<Result> CopyFolderAsync(string from, string to, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Change(from, to, (folders, files) =>
+        {
+            _folders.UnionWith(folders.Select(folder => Moved(folder, from, to)));
+            foreach (var (file, size) in files)
+            {
+                _files[Moved(file, from, to)] = size;
+            }
+        }));
+
+    public Task<Result> MoveFolderAsync(string from, string to, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Change(from, to, (folders, files) =>
+        {
+            _folders.ExceptWith(folders);
+            _folders.UnionWith(folders.Select(folder => Moved(folder, from, to)));
+            foreach (var (file, size) in files)
+            {
+                _files.Remove(file);
+                _files[Moved(file, from, to)] = size;
+            }
+        }));
+
+    public Task<Result> DeleteFolderAsync(string folder, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (Refusal(folder) is { } refused)
+            {
+                return Task.FromResult<Result>(refused);
+            }
+
+            if (!Exists(folder))
+            {
+                return Task.FromResult<Result>(GameDataErrors.FolderMissing(folder));
+            }
+
+            Remove(folder);
+            return Task.FromResult(Result.Success());
+        }
+    }
+
+    public Task<Result<int>> DeleteFilesAsync(string folder, string pattern, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (Refusal(folder) is { } refused)
+            {
+                return Task.FromResult(Result.Failure<int>(refused));
+            }
+
+            if (!Exists(folder))
+            {
+                return Task.FromResult(Result.Failure<int>(GameDataErrors.FolderMissing(folder)));
+            }
+
+            var deleted = _files.Keys.Where(file => Parent(file) == folder && Matches(pattern, file)).ToList();
+            foreach (var file in deleted)
+            {
+                _files.Remove(file);
+            }
+
+            return Task.FromResult(Result.Success(deleted.Count));
+        }
+    }
+
+    // Copies or moves a folder there is to one there is not yet, in a folder there is.
+    private Result Change(string from, string to, Action<IReadOnlyList<string>, IReadOnlyList<KeyValuePair<string, long>>> change)
+    {
+        lock (_lock)
+        {
+            if ((Refusal(from) ?? Refusal(to)) is { } refused)
+            {
+                return refused;
+            }
+
+            if (IsWithin(to, from))
+            {
+                return GameDataErrors.InvalidFolder;
+            }
+
+            if (!Exists(from))
+            {
+                return GameDataErrors.FolderMissing(from);
+            }
+
+            if (Parent(to) is { Length: > 0 } parent && !Exists(parent))
+            {
+                return GameDataErrors.FolderMissing(parent);
+            }
+
+            if (_folders.Contains(to) || _files.ContainsKey(to))
+            {
+                return GameDataErrors.FolderTaken(to);
+            }
+
+            change([.. _folders.Where(folder => IsWithin(folder, from))], [.. _files.Where(file => IsWithin(file.Key, from))]);
+            return Result.Success();
+        }
+    }
+
+    private Error? Refusal(string path) =>
+        !IsAvailable ? GameDataErrors.NoGameData
+        : !GameFolder.IsInside(path) ? GameDataErrors.InvalidFolder
+        : _refused.Contains(path) ? GameDataErrors.Unchangeable(path, "The simulated disk refuses it.")
+        : null;
+
+    private bool Exists(string folder) => IsAvailable && GameFolder.IsInside(folder) && _folders.Contains(folder);
+
+    private static bool Matches(string pattern, string path) =>
+        FileSystemName.MatchesSimpleExpression(pattern, Name(path), ignoreCase: false);
+
+    private static bool IsWithin(string path, string folder) =>
+        path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal);
+
+    private static string Moved(string path, string from, string to) => to + path[from.Length..];
+
     private static string Parent(string path) => path.LastIndexOf('/') is var slash and >= 0 ? path[..slash] : "";
+
+    private static string Name(string path) => path[(path.LastIndexOf('/') + 1)..];
 }
