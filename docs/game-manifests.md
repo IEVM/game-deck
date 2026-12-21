@@ -1,6 +1,6 @@
 # Game manifests
 
-GameDeck knows a game from its manifest: a YAML file in the game catalog that says what the game is called and where a server of it keeps its world. The panel's catalog is a version of [game-deck-catalog](https://github.com/IEVM/game-deck-catalog), published there as a release, that the owner has agreed to use. The panel downloads the newest version and checks that its archive is the one published and that it can read every manifest in it, each named for its game; a version that fails any of that is not offered at all, and the **Catalog** page says why. A version that passes waits there, with the games it adds, removes or changes, the servers that run each, every changed manifest line by line, and the release notes. **Use** puts it in use; the version in use before is not kept. A server whose game a version removes keeps it as its game, which the panel then no longer knows, until the owner chooses another. Later steps add how to back a game up safely, its actions, such as updating it, and the settings for creating a server of it; see the [implementation plan](implementation-plan.md#game-catalog).
+GameDeck knows a game from its manifest: a YAML file in the game catalog that says what the game is called, where a server of it keeps its world, and how to [update](#updating-a-game) it. The panel's catalog is a version of [game-deck-catalog](https://github.com/IEVM/game-deck-catalog), published there as a release, that the owner has agreed to use. The panel downloads the newest version and checks that its archive is the one published and that it can read every manifest in it, each named for its game; a version that fails any of that is not offered at all, and the **Catalog** page says why. A version that passes waits there, with the games it adds, removes or changes, the servers that run each, every changed manifest line by line, and the release notes. **Use** puts it in use; the version in use before is not kept. A server whose game a version removes keeps it as its game, which the panel then no longer knows, until the owner chooses another. Later steps add how to back a game up safely and the settings for creating a server of it; see the [implementation plan](implementation-plan.md#game-catalog).
 
 ## An example
 
@@ -23,14 +23,39 @@ The panel's own samples, which the playground uses, are in [`src/GameDeck.Simula
 
 | Field | What it is |
 | --- | --- |
-| `schema` | The version of the manifest schema it is written for, now 1. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
+| `schema` | The version of the manifest schema it is written for: 1, or 2 for a manifest with `update`. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
 | `id` | What GameDeck knows the game by, such as `minecraft`: lower-case letters and digits, with single hyphens between them, at most 40. Two manifests for the same id: the one whose file name sorts first counts. |
 | `name` | The game's name as people know it, at most 64 characters. |
 | `description` | Optional: a sentence about the game or the image it runs in, at most 300 characters. |
 | `world.folder` | The world's folder inside the server's data folder, such as `world`, or `.` for the data folder itself. Folders are separated by `/`; none may be `.` or `..`, so it cannot lead out of the data folder. |
 | `world.marker` | A file in the world's folder that shows a world is there, such as `level.dat`. `*` stands for any characters and `?` for one, as in `*.ksd`. |
+| `update` | Optional, from schema 2: the steps that update the game, at most 20; see [Updating a game](#updating-a-game). Without it, a server of the game is not updated from GameDeck. |
 
 Any other field is refused, so a misspelt one does not go unnoticed.
+
+## Updating a game
+
+`update` lists the steps that update a server of the game, which GameDeck runs in order. Most images update their game when they start, so an update is often a restart; some need a file removed first, so their game updater sees there is something to do:
+
+```yaml
+schema: 2
+# The other fields, as above.
+update:
+  - stop
+  # SteamCMD updates the game when this is gone.
+  - delete: steamapps/appmanifest_*.acf
+  - start
+  - wait-for-log: Server is ready
+```
+
+| Step | What it does |
+| --- | --- |
+| `stop` | Stops the server, if it runs. The first step is always `stop`: once the server has stopped, GameDeck copies the world to an undo point next to it, so the update can be undone. |
+| `start` | Starts the server again, if it was running before the update. A server that was off stays off, and `wait-for-log` is left out with it. |
+| `delete: <files>` | Deletes the files inside the server's data folder that it names, such as `steamapps/appmanifest_*.acf`: folders separated by `/`, none of them `.` or `..`, then a file name, in which `*` stands for any characters and `?` for one. Only files, never folders, and none through a link. |
+| `wait-for-log: <text>` | Waits until the server's log has a line holding the text, as written, so the update ends once the game is up. It comes after a `start`. |
+
+GameDeck runs these steps itself; a manifest cannot run commands or reach outside the server's data folder. This release reads and checks them; **Update** on a server's card, which runs them, comes later in step 4.
 
 ## YAML, kept plain
 
@@ -48,7 +73,7 @@ A manifest is one YAML document of fields, lists and values, as plain as JSON:
 check-jsonschema --schemafile https://raw.githubusercontent.com/IEVM/game-deck/main/schemas/game-manifest.schema.json *.yaml
 ```
 
-The schema checks the fields, but not that the YAML is kept plain, nor that two manifests are for the same game. The panel's image checks a folder of manifests exactly as the panel reads its catalog, and says which games it knows, or which manifests it would leave out and why; it exits with 1 if it would leave one out, or finds none:
+The schema checks the fields, but not that the YAML is kept plain, that an update's steps come in an order GameDeck can run, nor that two manifests are for the same game. The panel's image checks a folder of manifests exactly as the panel reads its catalog, and says which games it knows, or which manifests it would leave out and why; it exits with 1 if it would leave one out, or finds none:
 
 ```sh
 docker run --rm --network none -v "$PWD:/catalog:ro" ghcr.io/ievm/game-deck:latest --check-catalog /catalog

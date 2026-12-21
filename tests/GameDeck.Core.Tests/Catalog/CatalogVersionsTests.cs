@@ -169,13 +169,13 @@ public sealed class CatalogVersionsTests : IAsyncLifetime
     public async Task Refuses_a_whole_version_with_a_manifest_it_cannot_read_and_keeps_what_it_had()
     {
         await _services.UseSampleCatalogAsync();
-        var future = new CatalogFile("valheim.yaml", "schema: 2\nid: valheim\n");
+        var future = new CatalogFile("valheim.yaml", "schema: 99\nid: valheim\n");
         Feed.Publish("2026.12.20.1", [.. SampleCatalog.Manifests(), future]);
 
         var refused = await WithAsync(versions => versions.CheckAsync(_owner, Cancellation));
 
         refused.Error.ShouldNotBeNull().Code.ShouldBe("catalog.newer-schema");
-        refused.Error.Message.ShouldStartWith("valheim.yaml: It is written for version 2 of the manifest schema");
+        refused.Error.Message.ShouldStartWith("valheim.yaml: It is written for version 99 of the manifest schema");
         var state = await StateAsync();
         state.Waiting.ShouldBeNull();
         state.Refused.ShouldBe(new CatalogRefusal(Version("2026.12.20.1"), refused.Error));
