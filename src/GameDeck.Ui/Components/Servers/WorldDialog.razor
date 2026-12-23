@@ -1,0 +1,144 @@
+@* A server's world and its undo points, for whoever may change its files to restore one. *@
+@inherits OwningComponentBase<WorldRestores>
+@inject TimeProvider Time
+@inject IDialogService Dialogs
+
+<MudDialog>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+        }
+
+        @if (_world is null)
+        {
+            @if (_error is null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+        }
+        else
+        {
+            <MudText Class="mb-4" data-world>
+                @if (_world.Size is { } size)
+                {
+                    @($"The world is in {_world.World}, {new MemorySize(size)}.")
+                }
+                else
+                {
+                    @($"There is no world in {_world.World} yet.")
+                }
+            </MudText>
+
+            @if (_world.Points.Count == 0)
+            {
+                <MudText Class="gd-muted" data-no-points>No undo points yet. The panel keeps one before each update and each restore.</MudText>
+            }
+            else
+            {
+                <MudSimpleTable Dense="true" Elevation="0">
+                    <thead>
+                        <tr>
+                            <th>Undo point</th>
+                            <th>Size</th>
+                            <th><span class="gd-visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var point in _world.Points)
+                        {
+                            var when = WorldRestoreText.When(point.At, Time.LocalTimeZone);
+                            <tr data-point="@point.Folder">
+                                <td>@when <span class="gd-muted">· @WorldRestoreText.Ago(Time.GetUtcNow() - point.At)</span></td>
+                                <td class="gd-nowrap">@(new MemorySize(point.Size))</td>
+                                <td>
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Restore"
+                                               Disabled="!CanRestore || _busy" OnClick="() => RestoreAsync(point, when)"
+                                               aria-label="@($"Restore the world from {when}")">Restore</MudButton>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+                @if (!CanRestore)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3" data-hint>
+                        A world can be restored while the server runs or is stopped, and nothing else is going on with it.
+                    </MudText>
+                }
+                <MudText Typo="Typo.caption" Class="gd-muted d-block mt-3">
+                    The newest @UndoPoints.Kept undo points are kept. Restoring one makes the world there now an undo point in turn.
+                </MudText>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Close()">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private WorldUndoPoints? _world;
+    private string? _error;
+    private bool _busy;
+    private Actor _actor = Actor.Anonymous;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ServerId Server { get; set; }
+
+    [Parameter, EditorRequired]
+    public string ServerName { get; set; } = "";
+
+    /// <summary>Whether the server runs, so restoring stops and starts it.</summary>
+    [Parameter]
+    public bool Running { get; set; }
+
+    /// <summary>Whether a world can be restored now: the server runs or is stopped, and is not busy.</summary>
+    [Parameter]
+    public bool CanRestore { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthenticationState).User.ToActor();
+        var listed = await Service.ListAsync(_actor, Server);
+        _world = listed.Succeeded ? listed.Value : null;
+        _error = listed.Error?.Message;
+    }
+
+    /// <summary>Says what restoring does, begins it once confirmed, and closes; the card follows it.</summary>
+    private async Task RestoreAsync(UndoPoint point, string when)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Restore the world of {ServerName}?",
+            WorldRestoreText.Confirm(when, Running),
+            yesText: "Restore",
+            cancelText: "Cancel");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var begun = await Service.RestoreAsync(_actor, Server, point.Folder);
+            if (!begun.Succeeded)
+            {
+                _error = begun.Error.Message;
+                return;
+            }
+
+            Dialog.Close();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
