@@ -18,5 +18,8 @@ public enum ServerPermissions
     /// <summary>Read its console output.</summary>
     Logs = 4,
 
-    All = Start | StopRestart | Logs,
+    /// <summary>Change its world: put back an undo point, which stops and starts it if it runs.</summary>
+    Files = 8,
+
+    All = Start | StopRestart | Logs | Files,
 }
