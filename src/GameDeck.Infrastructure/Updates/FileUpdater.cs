@@ -1,4 +1,5 @@
 using System.Globalization;
+using GameDeck.Core;
 using GameDeck.Core.Updates;
 using Microsoft.Extensions.Options;
 
@@ -21,10 +22,24 @@ public sealed class FileUpdater(IOptions<UpdaterOptions> options) : IUpdater
 
     private string Requests => Path.Combine(Directory, "requests");
 
-    public Task RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default)
+    public async Task<Result> RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(version);
-        return WriteAsync(Path.Combine(Requests, "request"), version + "\n", cancellationToken);
+        try
+        {
+            await WriteAsync(Path.Combine(Requests, "request"), version + "\n", cancellationToken);
+            return Result.Success();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // The folder is another user's, as when the updater has not given it to the
+            // user the panel runs as now.
+            return UpdateErrors.MayNotAsk;
+        }
+        catch (IOException exception)
+        {
+            return UpdateErrors.CannotAsk(exception.Message);
+        }
     }
 
     public Task<bool> HasRequestAsync(CancellationToken cancellationToken = default) =>

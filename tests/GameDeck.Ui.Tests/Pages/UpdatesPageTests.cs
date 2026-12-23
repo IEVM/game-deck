@@ -156,6 +156,23 @@ public sealed class UpdatesPageTests : PageTests
     }
 
     [Fact]
+    public void Says_why_the_updater_could_not_be_asked()
+    {
+        Releases.Latest = new Release(_newer, _notes, DateTimeOffset.UnixEpoch);
+        Updater.Refusal = UpdateErrors.MayNotAsk;
+        var dialogs = Render<MudDialogProvider>();
+        var page = Render<Updates>();
+        page.Find("[data-check]").Click();
+
+        page.WaitForElement("[data-update]").Click();
+        ButtonIn(dialogs.WaitForElement(".mud-dialog"), "Update").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-error]").TextContent.ShouldContain(UpdateErrors.MayNotAsk.Message));
+        page.Find("[data-history]").TextContent.ShouldContain("Could not install release 2026.12.17.1");
+        page.Find("[data-update]").HasAttribute("disabled").ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Follows_the_update_and_lists_how_it_ended()
     {
         Releases.Latest = new Release(_newer, _notes, DateTimeOffset.UnixEpoch);

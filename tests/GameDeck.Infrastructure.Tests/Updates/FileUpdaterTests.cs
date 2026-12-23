@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using GameDeck.Core.Updates;
 using GameDeck.Infrastructure.Updates;
 using Microsoft.Extensions.Options;
@@ -34,6 +35,27 @@ public sealed class FileUpdaterTests : IDisposable
         _updater.IsAvailable.ShouldBeTrue();
         (await File.ReadAllTextAsync(Path.Combine(_folder.FullName, "requests", "request"), Cancellation)).ShouldBe("2026.12.17.1\n");
         Directory.GetFiles(Path.Combine(_folder.FullName, "requests")).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public async Task Says_so_when_it_may_not_write_in_the_updaters_folder()
+    {
+        // As when the folder still belongs to the user an older release ran as.
+        var requests = Path.Combine(_folder.FullName, "requests");
+        File.SetUnixFileMode(requests, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        ReleaseVersion.TryParse("2026.12.17.1", out var version).ShouldBeTrue();
+
+        try
+        {
+            (await _updater.RequestAsync(version, Cancellation)).Error.ShouldBe(UpdateErrors.MayNotAsk);
+        }
+        finally
+        {
+            File.SetUnixFileMode(requests, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Directory.GetFiles(requests).ShouldBeEmpty();
     }
 
     [Fact]

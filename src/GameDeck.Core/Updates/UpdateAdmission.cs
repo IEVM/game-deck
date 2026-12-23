@@ -16,9 +16,9 @@ public sealed class UpdateAdmission(IUpdater updater, ServerOperations operation
 
     /// <summary>
     /// Runs <paramref name="request"/>, which asks the updater for a release, once nothing
-    /// stands in its way; otherwise refuses with why.
+    /// stands in its way, and answers how that went; otherwise refuses with why.
     /// </summary>
-    internal async Task<Result> AdmitAsync(Func<CancellationToken, Task> request, CancellationToken cancellationToken)
+    internal async Task<Result> AdmitAsync(Func<CancellationToken, Task<Result>> request, CancellationToken cancellationToken)
     {
         // Another request being admitted is busy too, rather than next in line.
         if (!await _admitting.WaitAsync(TimeSpan.Zero, cancellationToken))
@@ -39,8 +39,7 @@ public sealed class UpdateAdmission(IUpdater updater, ServerOperations operation
                 return UpdateErrors.ServersBusy;
             }
 
-            await request(cancellationToken);
-            return Result.Success();
+            return await request(cancellationToken);
         }
         finally
         {

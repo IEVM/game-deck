@@ -153,7 +153,16 @@ public sealed partial class PanelUpdates(
                 await activity.RecordAsync(
                     new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateRequested, actorId, actorName, requested.ToString()),
                     admitted);
-                await updater.RequestAsync(requested, admitted);
+                var asked = await updater.RequestAsync(requested, admitted);
+                if (asked.Error is { } refused)
+                {
+                    // The request is in the log already; this says it never reached the updater.
+                    await activity.RecordAsync(
+                        new ActivityEntry(time.GetUtcNow(), ActivityAction.UpdateFailed, actorId, actorName, requested.ToString(), refused.Message),
+                        CancellationToken.None);
+                }
+
+                return asked;
             },
             cancellationToken);
     }

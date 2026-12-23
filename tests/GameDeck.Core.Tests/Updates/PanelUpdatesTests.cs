@@ -83,6 +83,22 @@ public sealed class PanelUpdatesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Says_so_when_the_request_cannot_reach_the_updater_and_the_activity_log_too()
+    {
+        Updater.Refusal = UpdateErrors.MayNotAsk;
+
+        var asked = await WithAsync(updates => updates.RequestAsync(_owner, "2026.12.17.1", Cancellation));
+
+        asked.Error.ShouldBe(UpdateErrors.MayNotAsk);
+        Updater.Requests.ShouldBeEmpty();
+        var activity = await ActivityAsync();
+        activity.Take(2).Select(entry => entry.Action).ShouldBe([ActivityAction.UpdateFailed, ActivityAction.UpdateRequested]);
+        activity[0].ActorId.ShouldBe(_owner.UserId);
+        activity[0].SubjectName.ShouldBe("2026.12.17.1");
+        activity[0].Details.ShouldBe(UpdateErrors.MayNotAsk.Message);
+    }
+
+    [Fact]
     public async Task A_friend_can_neither_check_nor_ask()
     {
         var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");

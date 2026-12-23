@@ -9,8 +9,12 @@ public interface IUpdater
     /// <summary>Whether the panel runs next to an updater. Without one, the panel cannot update itself.</summary>
     bool IsAvailable { get; }
 
-    /// <summary>Asks for an update to the release. A request made before the updater took it is replaced.</summary>
-    Task RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Asks for an update to the release. A request made before the updater took it is
+    /// replaced. Refused with <see cref="UpdateErrors.MayNotAsk"/> or
+    /// <see cref="UpdateErrors.CannotAsk"/> if the request cannot be left for the updater.
+    /// </summary>
+    Task<Result> RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default);
 
     /// <summary>Whether a request waits that the updater has not taken over yet.</summary>
     Task<bool> HasRequestAsync(CancellationToken cancellationToken = default);
