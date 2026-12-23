@@ -247,6 +247,12 @@ say "Starting GameDeck in $dir."
 docker compose up --detach --wait --wait-timeout 180 --pull missing --remove-orphans --quiet-pull \
   || fail "GameDeck did not start; see: cd $dir && docker compose logs"
 
+# The updater runs the updater.sh it read when it started, and Compose leaves a container
+# whose settings did not change as it is; an older script would go on giving the folder
+# for requests to the user an older panel ran as.
+docker compose restart updater >/dev/null \
+  || fail "the updater did not restart; see: cd $dir && docker compose logs updater"
+
 # Healthy is not enough: the panel checks that its pages and Docker work, which an update
 # goes back on if they do not.
 running=$(docker compose ps --format '{{.Image}}' panel)
