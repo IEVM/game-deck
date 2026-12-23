@@ -68,6 +68,19 @@ GameDeck runs these steps itself; a manifest cannot run commands or reach outsid
 - A game that has not saved a world yet is updated without an undo point.
 - The activity log has each update, with its undo point and the files it deleted, or the step it failed at.
 
+## Restoring a world
+
+The panel keeps the newest 3 undo points of each world, in folders next to it named for when they were made, in UTC, such as `world.backup-20261222-180000`. They are on the same disk as the world, so they undo a change at once, but they are not backups.
+
+**World…** on a server's card shows its world's folder and size, and its undo points, newest first, with when each was made and its size. It is there for a server whose game and data folder are set; the owner may use it on every server, a friend needs the Files permission on it.
+
+**Restore** on an undo point says first what it does, then runs in the background, and the card shows "Restoring…" until it ends. It waits while the server is busy, or its container is missing, paused or restarting.
+
+- A server that runs is stopped for it and started again; one that was off stays off.
+- The world there now becomes an undo point in turn, so a restore can be undone too.
+- If the undo point cannot be put back, the world is as it was, and a server that ran is started again. The card says why.
+- The activity log has each restore, with the undo point put back and the one the world before became.
+
 ## YAML, kept plain
 
 A manifest is one YAML document of fields, lists and values, as plain as JSON:
