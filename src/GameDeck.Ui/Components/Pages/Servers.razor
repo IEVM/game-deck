@@ -139,6 +139,10 @@ else
                         var updatable = _worlds.GetValueOrDefault(server.Id) is { Game.Update.Count: > 0, WorldFolder: not null } check ? check : null;
                         var canUpdate = idle && updatable is not null && state is (ServerState.Running or ServerState.Stopped) && allowed.HasFlag(ServerPermissions.StopRestart);
 
+                        // Its world and undo points, for whoever may change its files; restoring one waits until nothing else goes on with it.
+                        var canSeeWorld = !own && _worlds.GetValueOrDefault(server.Id) is { WorldFolder: not null } && allowed.HasFlag(ServerPermissions.Files);
+                        var canRestore = idle && state is (ServerState.Running or ServerState.Stopped);
+
                         // Unknown while Docker cannot be asked; starting then says why it cannot.
                         var counted = _forecast is not { } forecast || forecast.Counts(server.Id);
                         var rival = counted ? null : _forecast!.RivalOf(server);
@@ -157,7 +161,7 @@ else
                             Needs @server.MemoryToPlanFor of RAM; @FreeInWords() free.
                         </MudText>
                     }
-                    @if (canStart || canStop || canUpdate || canReadLogs || _isOwner)
+                    @if (canStart || canStop || canUpdate || canSeeWorld || canReadLogs || _isOwner)
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
@@ -177,6 +181,10 @@ else
                             @if (canUpdate)
                             {
                                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.SystemUpdateAlt" OnClick="() => UpdateAsync(server, updatable!, state == ServerState.Running)" data-update>Update</MudButton>
+                            }
+                            @if (canSeeWorld)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Public" OnClick="() => WorldAsync(server, state == ServerState.Running, canRestore)" data-world-button>World…</MudButton>
                             }
                             @if (canReadLogs)
                             {
@@ -495,6 +503,15 @@ else
         }
     }
 
+    private Task WorldAsync(ServerSummary server, bool running, bool canRestore) =>
+        Dialogs.ShowAsync<WorldDialog>($"World of {server.Name}", new DialogParameters<WorldDialog>
+        {
+            { dialog => dialog.Server, server.Id },
+            { dialog => dialog.ServerName, server.Name },
+            { dialog => dialog.Running, running },
+            { dialog => dialog.CanRestore, canRestore },
+        }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+
     /// <summary>Begins an operation; it runs on after this returns, and the card follows it.</summary>
     private async Task ControlAsync(Func<ServerControl, Task<Result>> operation)
     {
@@ -507,7 +524,8 @@ else
         ServerOperation.Start => "Starting",
         ServerOperation.Stop => "Stopping",
         ServerOperation.Restart => "Restarting",
-        _ => "Updating",
+        ServerOperation.Update => "Updating",
+        _ => "Restoring",
     };
 
     private async Task RemoveAsync(ServerSummary server)
