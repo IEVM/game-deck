@@ -29,6 +29,13 @@ public sealed class GameManifestReaderTests
 
         samples.Keys.ShouldBe(["enshrouded.yaml", "minecraft.yaml"], ignoreOrder: true);
         samples["enshrouded.yaml"].Value.World.ShouldBe(new WorldManifest("savegame", "*.ksd"));
+        samples["enshrouded.yaml"].Value.Update.ShouldBe([
+            new GameStep(GameStepKind.Stop),
+            new GameStep(GameStepKind.Delete, "steamapps/appmanifest_*.acf"),
+            new GameStep(GameStepKind.Delete, "enshrouded_server.exe"),
+            new GameStep(GameStepKind.Start),
+            new GameStep(GameStepKind.WaitForLog, "[Session] 'HostOnline' (up)!"),
+        ]);
         samples["minecraft.yaml"].Value.Id.ShouldBe("minecraft");
     }
 
