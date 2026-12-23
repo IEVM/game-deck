@@ -54,12 +54,13 @@ public static class ServerErrors
 
     public static Error OperationFailed(ServerOperation operation) => new(
         "servers.operation-failed",
-        $"Docker did not finish {Doing(operation)} the server. The panel's log has the details.");
+        $"The panel did not finish {Doing(operation)} the server. The panel's log has the details.");
 
     private static string Doing(ServerOperation operation) => operation switch
     {
         ServerOperation.Start => "starting",
         ServerOperation.Stop => "stopping",
-        _ => "restarting",
+        ServerOperation.Restart => "restarting",
+        _ => "updating",
     };
 }

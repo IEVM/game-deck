@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace GameDeck.Core.Servers;
 
 /// <summary>
-/// Runs starts, stops and restarts in the background, at most one at a time per server,
+/// Runs starts, stops, restarts and game updates in the background, at most one at a time per server,
 /// so they finish whatever happens to the page that asked. Pages read what is running,
 /// and what failed last, and hear about changes through <see cref="Changed"/>.
 /// </summary>
@@ -142,7 +142,26 @@ public sealed partial class ServerOperations(
     /// Begins the operation like <see cref="Begin"/>; once begun, returns a task that ends
     /// when the operation has, with how it went.
     /// </summary>
-    internal Result<Task<Result>> BeginFollowed(Server server, ServerOperation operation, User requestedBy, string? note = null)
+    internal Result<Task<Result>> BeginFollowed(Server server, ServerOperation operation, User requestedBy, string? note = null) =>
+        BeginWork(server, operation, requestedBy, async () =>
+        {
+            // Not cancelled by anyone: a server is never left half stopped.
+            var done = operation switch
+            {
+                ServerOperation.Start => await runtime.StartAsync(server.ContainerName, CancellationToken.None),
+                ServerOperation.Stop => await runtime.StopAsync(server.ContainerName, CancellationToken.None),
+                ServerOperation.Restart => await runtime.RestartAsync(server.ContainerName, CancellationToken.None),
+                _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "Not an operation of a server's container."),
+            };
+            return done.Succeeded ? note : done.Error;
+        });
+
+    /// <summary>
+    /// Begins an operation that <paramref name="work"/> does, unless one is running on the
+    /// server already. The work answers the note for the activity log, or why it failed;
+    /// it is never cancelled. Once begun, returns a task that ends when the operation has.
+    /// </summary>
+    internal Result<Task<Result>> BeginWork(Server server, ServerOperation operation, User requestedBy, Func<Task<Result<string?>>> work)
     {
         var status = new ServerOperationStatus(operation, requestedBy.UserName ?? string.Empty, time.GetUtcNow());
         lock (_lock)
@@ -168,36 +187,31 @@ public sealed partial class ServerOperations(
 
         // It goes on after the request that began it has ended. RunAsync handles every
         // failure itself.
-        return RunAsync(server, status, requestedBy, note);
+        return RunAsync(server, status, requestedBy, work);
     }
 
     public void Dispose() => _admitting.Dispose();
 
-    private async Task<Result> RunAsync(Server server, ServerOperationStatus status, User requestedBy, string? note)
+    private async Task<Result> RunAsync(Server server, ServerOperationStatus status, User requestedBy, Func<Task<Result<string?>>> work)
     {
         // Yields first, so the caller gets its answer before any work is done.
         await Task.Yield();
 
-        Result result;
+        Result<string?> done;
         try
         {
-            // Not cancelled by anyone: a server is never left half stopped.
-            result = status.Operation switch
-            {
-                ServerOperation.Start => await runtime.StartAsync(server.ContainerName, CancellationToken.None),
-                ServerOperation.Stop => await runtime.StopAsync(server.ContainerName, CancellationToken.None),
-                ServerOperation.Restart => await runtime.RestartAsync(server.ContainerName, CancellationToken.None),
-                _ => throw new ArgumentOutOfRangeException(nameof(status), status.Operation, "An operation the panel does not know."),
-            };
+            done = await work();
         }
         catch (Exception exception)
         {
             LogOperationFailed(logger, exception, status.Operation, server.Name);
-            result = ServerErrors.OperationFailed(status.Operation);
+            done = ServerErrors.OperationFailed(status.Operation);
         }
 
+        var result = done.Succeeded ? Result.Success() : Result.Failure(done.Error);
+
         // Recorded first, so whoever sees the operation end finds it in the activity log.
-        await RecordAsync(server, status.Operation, requestedBy, result.Error, note);
+        await RecordAsync(server, status.Operation, requestedBy, result.Error, done.Succeeded ? done.Value : null);
 
         lock (_lock)
         {
@@ -230,9 +244,11 @@ public sealed partial class ServerOperations(
             (ServerOperation.Start, null) => ActivityAction.ServerStarted,
             (ServerOperation.Stop, null) => ActivityAction.ServerStopped,
             (ServerOperation.Restart, null) => ActivityAction.ServerRestarted,
+            (ServerOperation.Update, null) => ActivityAction.GameUpdated,
             (ServerOperation.Start, _) => ActivityAction.ServerStartFailed,
             (ServerOperation.Stop, _) => ActivityAction.ServerStopFailed,
-            _ => ActivityAction.ServerRestartFailed,
+            (ServerOperation.Restart, _) => ActivityAction.ServerRestartFailed,
+            _ => ActivityAction.GameUpdateFailed,
         };
 
         try

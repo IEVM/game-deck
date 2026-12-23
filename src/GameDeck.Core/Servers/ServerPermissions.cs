@@ -12,7 +12,7 @@ public enum ServerPermissions
     /// <summary>Start it, within the capacity rules.</summary>
     Start = 1,
 
-    /// <summary>Stop and restart it, which disconnects its players.</summary>
+    /// <summary>Stop and restart it, which disconnects its players, and update its game, which does both.</summary>
     StopRestart = 2,
 
     /// <summary>Read its console output.</summary>
