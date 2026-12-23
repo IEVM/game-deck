@@ -1,3 +1,4 @@
+using GameDeck.Core;
 using GameDeck.Core.Updates;
 
 namespace GameDeck.Simulation.Updates;
@@ -46,9 +47,17 @@ public sealed class SimulatedUpdater : IUpdater
         get { lock (_lock) { return _recorded; } }
     }
 
-    public Task RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default)
+    /// <summary>Why requests cannot reach it, as when the panel may not write in its folder; null while they can.</summary>
+    public Error? Refusal { get; set; }
+
+    public Task<Result> RequestAsync(ReleaseVersion version, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(version);
+        if (Refusal is { } refusal)
+        {
+            return Task.FromResult<Result>(refusal);
+        }
+
         lock (_lock)
         {
             _requests.Add(version);
@@ -56,7 +65,7 @@ public sealed class SimulatedUpdater : IUpdater
         }
 
         Requested?.Invoke(this, version);
-        return Task.CompletedTask;
+        return Task.FromResult(Result.Success());
     }
 
     public Task<bool> HasRequestAsync(CancellationToken cancellationToken = default)

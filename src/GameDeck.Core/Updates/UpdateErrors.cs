@@ -27,6 +27,14 @@ public static class UpdateErrors
         "updates.feed-unreachable",
         "The panel could not ask GitHub for the newest release. Try again in a moment.");
 
+    public static Error MayNotAsk { get; } = new(
+        "updates.may-not-ask",
+        "The panel may not leave its request in the updater's folder, so nothing was asked for. On the host, run docker compose restart updater in GameDeck's folder, which gives the folder to the panel again, then try again.");
+
+    public static Error CannotAsk(string reason) => new(
+        "updates.cannot-ask",
+        $"The panel could not leave its request in the updater's folder, so nothing was asked for: {reason}");
+
     public static Error NotNewer(ReleaseVersion requested, ReleaseVersion installed) => new(
         "updates.not-newer",
         $"Release {requested} is not newer than {installed}, which runs now.");
