@@ -35,18 +35,22 @@ Any other field is refused, so a misspelt one does not go unnoticed.
 
 ## Updating a game
 
-`update` lists the steps that update a server of the game, which GameDeck runs in order. Most images update their game when they start, so an update is often a restart; some need a file removed first, so their game updater sees there is something to do:
+`update` lists the steps that update a server of the game, which GameDeck runs in order. Many images update their game when they start, so an update is often a restart, such as Minecraft's. Some need files removed first, so their game updater runs, or sees there is something to do. Enshrouded's, from the catalog:
 
 ```yaml
 schema: 2
 # The other fields, as above.
 update:
   - stop
-  # SteamCMD updates the game when this is gone.
+  # Without its app manifest, SteamCMD does not take the game for up to date.
   - delete: steamapps/appmanifest_*.acf
+  # The image runs SteamCMD when it starts only if the server's exe is missing.
+  - delete: enshrouded_server.exe
   - start
-  - wait-for-log: Server is ready
+  - wait-for-log: "[Session] 'HostOnline' (up)!"
 ```
+
+Check what an image does when it starts before writing its steps: an update whose steps change nothing still ends as updated.
 
 | Step | What it does |
 | --- | --- |
