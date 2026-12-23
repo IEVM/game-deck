@@ -56,6 +56,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<ServerCapacity>();
         UsesScoped<ServerCombinations>();
         UsesScoped<ServerGames>();
+        UsesScoped<GameUpdates>();
         UsesScoped<AccountManagement>();
         UsesScoped<PanelUpdates>();
         UsesScoped<CatalogVersions>();

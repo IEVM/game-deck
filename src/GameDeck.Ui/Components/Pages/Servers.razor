@@ -135,6 +135,10 @@ else
                         var canStop = idle && state == ServerState.Running && allowed.HasFlag(ServerPermissions.StopRestart);
                         var canReadLogs = !own && state != ServerState.Missing && allowed.HasFlag(ServerPermissions.Logs);
 
+                        // Only a game whose manifest says how, with its world where the panel can keep an undo point of it.
+                        var updatable = _worlds.GetValueOrDefault(server.Id) is { Game.Update.Count: > 0, WorldFolder: not null } check ? check : null;
+                        var canUpdate = idle && updatable is not null && state is (ServerState.Running or ServerState.Stopped) && allowed.HasFlag(ServerPermissions.StopRestart);
+
                         // Unknown while Docker cannot be asked; starting then says why it cannot.
                         var counted = _forecast is not { } forecast || forecast.Counts(server.Id);
                         var rival = counted ? null : _forecast!.RivalOf(server);
@@ -153,7 +157,7 @@ else
                             Needs @server.MemoryToPlanFor of RAM; @FreeInWords() free.
                         </MudText>
                     }
-                    @if (canStart || canStop || canReadLogs || _isOwner)
+                    @if (canStart || canStop || canUpdate || canReadLogs || _isOwner)
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
@@ -169,6 +173,10 @@ else
                             {
                                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.RestartAlt" OnClick="() => RestartAsync(server)">Restart</MudButton>
                                 <MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" StartIcon="@Icons.Material.Filled.Stop" OnClick="() => StopAsync(server)">Stop</MudButton>
+                            }
+                            @if (canUpdate)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.SystemUpdateAlt" OnClick="() => UpdateAsync(server, updatable!, state == ServerState.Running)" data-update>Update</MudButton>
                             }
                             @if (canReadLogs)
                             {
@@ -473,6 +481,20 @@ else
         }
     }
 
+    private async Task UpdateAsync(ServerSummary server, WorldCheck check, bool running)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Update {server.Name}?",
+            GameUpdateText.Of(check.Game!.Update!, check.WorldFolder!, running),
+            yesText: "Update",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            var begun = await ScopedServices.GetRequiredService<GameUpdates>().UpdateAsync(_actor, server.Id);
+            _error = begun.Error?.Message;
+        }
+    }
+
     /// <summary>Begins an operation; it runs on after this returns, and the card follows it.</summary>
     private async Task ControlAsync(Func<ServerControl, Task<Result>> operation)
     {
@@ -484,7 +506,8 @@ else
     {
         ServerOperation.Start => "Starting",
         ServerOperation.Stop => "Stopping",
-        _ => "Restarting",
+        ServerOperation.Restart => "Restarting",
+        _ => "Updating",
     };
 
     private async Task RemoveAsync(ServerSummary server)
