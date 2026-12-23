@@ -18,14 +18,14 @@ internal sealed class DockerLogs(HttpClient http)
     private const string Raw = "application/vnd.docker.raw-stream";
 
     /// <summary>
-    /// The container's last <paramref name="tail"/> lines, then each new one, until it
-    /// stops; or null if there is no container with this ID.
+    /// The container's lines from where <paramref name="from"/> says, then each new one,
+    /// until it stops; or null if there is no container with this ID.
     /// </summary>
-    public async Task<MultiplexedStream?> FollowAsync(string id, int tail, CancellationToken cancellationToken)
+    public async Task<MultiplexedStream?> FollowAsync(string id, From from, CancellationToken cancellationToken)
     {
-        var path = string.Create(
-            CultureInfo.InvariantCulture,
-            $"containers/{Uri.EscapeDataString(id)}/logs?stdout=1&stderr=1&follow=1&tail={tail}");
+        ArgumentNullException.ThrowIfNull(from);
+
+        var path = $"containers/{Uri.EscapeDataString(id)}/logs?stdout=1&stderr=1&follow=1&{from.Query}";
         var response = await http.GetAsync(new Uri(path, UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
@@ -44,6 +44,24 @@ internal sealed class DockerLogs(HttpClient http)
         // Closing the stream closes the response.
         var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         return new MultiplexedStream(stream, multiplexed: response.Content.Headers.ContentType?.MediaType != Raw);
+    }
+
+    /// <summary>Which of the lines a container wrote before come first.</summary>
+    public sealed record From(string Query)
+    {
+        /// <summary>The last lines, as many as given.</summary>
+        public static From Tail(int lines) => new(string.Create(CultureInfo.InvariantCulture, $"tail={lines}"));
+
+        /// <summary>
+        /// Every line written at or after the time, which Docker takes in seconds since 1970,
+        /// to the nanosecond.
+        /// </summary>
+        public static From Since(DateTimeOffset time)
+        {
+            var ticks = (time - DateTimeOffset.UnixEpoch).Ticks;
+            var seconds = Math.DivRem(ticks, TimeSpan.TicksPerSecond, out var rest);
+            return new(string.Create(CultureInfo.InvariantCulture, $"tail=all&since={seconds}.{rest * TimeSpan.NanosecondsPerTick:D9}"));
+        }
     }
 
     /// <summary>A client for Docker's API at <c>unix://</c> or <c>tcp://</c>, which waits as long as a log goes on.</summary>

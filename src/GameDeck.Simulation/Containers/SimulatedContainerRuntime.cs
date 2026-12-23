@@ -58,6 +58,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
                 container.StopDuration,
                 container.CpuLimit)
             {
+                StartLog = container.StartLog,
                 Memory = container.Memory,
                 Cpu = container.Cpu,
                 CountedUntil = time.GetUtcNow(),
@@ -110,11 +111,17 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
                 throw new InvalidOperationException($"There is no running container named {name} to write to.");
             }
 
-            entry.Log.Add(line);
-            foreach (var follower in entry.Followers)
-            {
-                follower.TryWrite(line);
-            }
+            Write(entry, line);
+        }
+    }
+
+    // As Docker keeps it: with the time it was written, so it can be followed from a time on.
+    private void Write(Entry entry, string line)
+    {
+        entry.Log.Add((time.GetUtcNow(), line));
+        foreach (var follower in entry.Followers)
+        {
+            follower.TryWrite(line);
         }
     }
 
@@ -195,6 +202,10 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
             if (entry.Info.State != ContainerState.Running)
             {
                 SetState(entry, ContainerState.Running);
+                foreach (var line in entry.StartLog)
+                {
+                    Write(entry, line);
+                }
             }
 
             return Task.FromResult(Result.Success());
@@ -253,7 +264,17 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     public Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(tail);
+        return FollowAsync(name, log => log.TakeLast(tail), cancellationToken);
+    }
 
+    public Task<Result<IAsyncEnumerable<string>>> FollowLogsSinceAsync(string name, DateTimeOffset since, CancellationToken cancellationToken = default) =>
+        FollowAsync(name, log => log.Where(entry => entry.At >= since), cancellationToken);
+
+    private Task<Result<IAsyncEnumerable<string>>> FollowAsync(
+        string name,
+        Func<IEnumerable<(DateTimeOffset At, string Line)>, IEnumerable<(DateTimeOffset At, string Line)>> first,
+        CancellationToken cancellationToken)
+    {
         var channel = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
         lock (_gate)
         {
@@ -268,7 +289,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
                 return Task.FromResult<Result<IAsyncEnumerable<string>>>(ContainerErrors.PartOfGameDeck(name));
             }
 
-            foreach (var line in entry.Log.TakeLast(tail))
+            foreach (var (_, line) in first(entry.Log))
             {
                 channel.Writer.TryWrite(line);
             }
@@ -477,7 +498,9 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         public TaskCompletionSource? Stopping { get; set; }
 
         /// <summary>Everything the container has written, kept like Docker's log.</summary>
-        public List<string> Log { get; } = [];
+        public IReadOnlyList<string> StartLog { get; init; } = [];
+
+        public List<(DateTimeOffset At, string Line)> Log { get; } = [];
 
         /// <summary>Those following the log, until the container stops.</summary>
         public List<ChannelWriter<string>> Followers { get; } = [];
