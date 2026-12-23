@@ -55,15 +55,15 @@ public sealed class ServerAccessTests : IAsyncLifetime
         var minecraft = await AdoptAsync("Minecraft");
         var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
 
-        var set = await SetAsync(friend, minecraft, ServerPermissions.Start | ServerPermissions.Logs);
+        var set = await SetAsync(friend, minecraft, ServerPermissions.Start | ServerPermissions.Logs | ServerPermissions.Files);
 
         set.Succeeded.ShouldBeTrue();
-        (await ListForAsync(friend))[minecraft.Id].ShouldBe(ServerPermissions.Start | ServerPermissions.Logs);
+        (await ListForAsync(friend))[minecraft.Id].ShouldBe(ServerPermissions.Start | ServerPermissions.Logs | ServerPermissions.Files);
         var logged = await LatestActivityAsync();
         logged.Action.ShouldBe(ActivityAction.PermissionsChanged);
         logged.ActorName.ShouldBe(TestAccounts.OwnerName);
         logged.SubjectName.ShouldBe("anna");
-        logged.Details.ShouldBe("Minecraft: start, logs");
+        logged.Details.ShouldBe("Minecraft: start, logs, files");
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class ServerAccessTests : IAsyncLifetime
         (await SetAsync(_owner, minecraft, ServerPermissions.Start)).Error.ShouldBe(AccountErrors.NotForOwner);
         (await SetAsync(Actor.ForUser(new UserId(Guid.NewGuid())), minecraft, ServerPermissions.Start)).Error.ShouldBe(AccountErrors.NotFound);
         (await SetAsync(friend, new ServerSummary(ServerId.New(), "Gone", "gone", default), ServerPermissions.Start)).Error.ShouldBe(ServerErrors.NotFound);
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => SetAsync(friend, minecraft, (ServerPermissions)8));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => SetAsync(friend, minecraft, (ServerPermissions)16));
     }
 
     private async Task<ServerSummary> AdoptAsync(string name)
