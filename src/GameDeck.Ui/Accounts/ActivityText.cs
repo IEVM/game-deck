@@ -49,6 +49,8 @@ public static class ActivityText
             ActivityAction.CombinationRemoved => $"Removed the quick combination {entry.SubjectName}",
             ActivityAction.CombinationSwitched => $"Switched to the quick combination {entry.SubjectName}",
             ActivityAction.CombinationSwitchFailed => $"Could not finish switching to the quick combination {entry.SubjectName}",
+            ActivityAction.GameUpdated => $"Updated the game of {entry.SubjectName}",
+            ActivityAction.GameUpdateFailed => $"Could not update the game of {entry.SubjectName}",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };

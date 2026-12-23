@@ -71,6 +71,8 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<CatalogVersions>();
         services.AddScoped<ServerGames>();
         services.AddSingleton<UndoPoints>();
+        services.AddSingleton<GameUpdateRun>();
+        services.AddScoped<GameUpdates>();
 
         return services;
     }

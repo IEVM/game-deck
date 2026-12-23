@@ -87,6 +87,15 @@ public sealed partial record GameStep(GameStepKind Kind, string? Text = null)
         return problems;
     }
 
+    /// <summary>What the step does, in words for a person, such as "delete steamapps/appmanifest_*.acf".</summary>
+    public string Describe() => Kind switch
+    {
+        GameStepKind.Stop => "stop the server",
+        GameStepKind.Start => "start the server",
+        GameStepKind.Delete => $"delete {Text}",
+        _ => $"wait until the log says \u201c{Text}\u201d",
+    };
+
     /// <summary>The step as a manifest writes it.</summary>
     internal JsonNode? ToNode() => Kind switch
     {

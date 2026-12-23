@@ -1,6 +1,6 @@
 namespace GameDeck.Core.Servers;
 
-/// <summary>A start, stop or restart that is running, or the last one, if it failed.</summary>
+/// <summary>An operation on a server that is running, or the last one, if it failed.</summary>
 /// <param name="Operation">What was asked for.</param>
 /// <param name="RequestedBy">The user name of who asked.</param>
 /// <param name="StartedAt">When it began.</param>

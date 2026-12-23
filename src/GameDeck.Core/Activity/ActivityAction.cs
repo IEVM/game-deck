@@ -42,4 +42,6 @@ public enum ActivityAction
     CombinationRemoved,
     CombinationSwitched,
     CombinationSwitchFailed,
+    GameUpdated,
+    GameUpdateFailed,
 }
