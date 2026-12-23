@@ -8,9 +8,13 @@ world:
   folder: savegame
   # Quoted, as an unquoted * starts an alias.
   marker: "*.ksd"
-# Steam updates the game when the image starts, but only without its app manifest.
+# The image runs SteamCMD when it starts only if the server's exe is missing, or with
+# UPDATE_ON_START=true. Without its app manifest, SteamCMD does not take the game for up
+# to date, and fetches what changed. The image copies the server's own log into its
+# output, where "[Session] 'HostOnline' (up)!" says the server is up.
 update:
   - stop
   - delete: steamapps/appmanifest_*.acf
+  - delete: enshrouded_server.exe
   - start
-  - wait-for-log: Server is ready
+  - wait-for-log: "[Session] 'HostOnline' (up)!"

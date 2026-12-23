@@ -7,7 +7,9 @@ description: Java Edition, in the itzg/minecraft-server image.
 world:
   folder: world
   marker: level.dat
-# The image downloads the newest server when it starts, with VERSION=LATEST.
+# The image downloads the newest server each time it starts, as long as VERSION is
+# LATEST, its default; a server held to one VERSION is only restarted. The server writes
+# "Done (" once it is up.
 update:
   - stop
   - start

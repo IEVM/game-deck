@@ -71,7 +71,7 @@ internal static class SampleServers
         {
             State = ContainerState.Running,
             StopDuration = TimeSpan.FromSeconds(20),
-            StartLog = ["[Session] Server is ready, waiting for players"],
+            StartLog = ["[Session] 'HostOnline' (up)!"],
             Memory = MemorySize.FromGibibytes(12),
             Cpu = 2.5,
             CpuLimit = 2,
@@ -103,7 +103,7 @@ internal static class SampleServers
             containers.WriteLog("minecraft", line);
         }
 
-        containers.WriteLog("enshrouded", "[Session] Server is ready, waiting for players");
+        containers.WriteLog("enshrouded", "[Session] 'HostOnline' (up)!");
 
         await using var scope = services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
@@ -158,6 +158,7 @@ internal static class SampleServers
         files.AddFile("minecraft/data/server.properties");
         files.AddFolder("enshrouded/data/savegame");
         files.AddFile("enshrouded/data/enshrouded_server.json");
+        files.AddFile("enshrouded/data/enshrouded_server.exe");
         files.AddFile("enshrouded/data/steamapps/appmanifest_2278520.acf");
         files.AddFolder("valheim/data/worlds_local");
         files.AddFolder("palworld/data");
