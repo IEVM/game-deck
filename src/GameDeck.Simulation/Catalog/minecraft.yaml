@@ -1,9 +1,14 @@
 # Minecraft: Java Edition, as the itzg/minecraft-server image runs it. The server's data
 # folder is the one the image keeps at /data.
-schema: 1
+schema: 2
 id: minecraft
 name: Minecraft
 description: Java Edition, in the itzg/minecraft-server image.
 world:
   folder: world
   marker: level.dat
+# The image downloads the newest server when it starts, with VERSION=LATEST.
+update:
+  - stop
+  - start
+  - wait-for-log: Done (

@@ -51,6 +51,7 @@ internal static class SampleServers
         containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server:java21")
         {
             State = ContainerState.Running,
+            StartLog = ["[Server thread/INFO]: Preparing level \"world\"", "[Server thread/INFO]: Done (4.215s)! For help, type \"help\""],
             ComposeProject = "minecraft",
             ComposeConfigFiles = "/srv/minecraft/compose.yaml",
             Memory = MemorySize.FromGibibytes(4.5m),
@@ -70,6 +71,7 @@ internal static class SampleServers
         {
             State = ContainerState.Running,
             StopDuration = TimeSpan.FromSeconds(20),
+            StartLog = ["[Session] Server is ready, waiting for players"],
             Memory = MemorySize.FromGibibytes(12),
             Cpu = 2.5,
             CpuLimit = 2,
@@ -156,6 +158,7 @@ internal static class SampleServers
         files.AddFile("minecraft/data/server.properties");
         files.AddFolder("enshrouded/data/savegame");
         files.AddFile("enshrouded/data/enshrouded_server.json");
+        files.AddFile("enshrouded/data/steamapps/appmanifest_2278520.acf");
         files.AddFolder("valheim/data/worlds_local");
         files.AddFolder("palworld/data");
 
