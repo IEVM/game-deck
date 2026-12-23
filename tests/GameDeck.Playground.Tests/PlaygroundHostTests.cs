@@ -1,6 +1,13 @@
 using System.Net;
+using GameDeck.Core;
+using GameDeck.Core.Accounts;
+using GameDeck.Core.Activity;
+using GameDeck.Core.GameData;
+using GameDeck.Core.Servers;
 using GameDeck.Testing;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GameDeck.Playground.Tests;
 
@@ -33,6 +40,24 @@ public sealed class PlaygroundHostTests : IAsyncLifetime
         page.Document.QuerySelector("[data-waiting] [data-version]")!.TextContent.ShouldStartWith("2026.12.20.1");
         page.Document.QuerySelector("[data-summary]")!.TextContent.ShouldBe("1 added, 1 removed, 1 changed");
         page.Document.QuerySelector("[data-change=enshrouded] [data-servers]")!.TextContent.ShouldBe("Run by Enshrouded.");
+    }
+
+    [Fact]
+    public async Task The_sample_owner_updates_Minecraft_and_it_runs_again()
+    {
+        // The host and its sample servers start with the first request.
+        await CreateBrowser().OpenAsync("/", Cancellation);
+        await using var scope = _playground.Services.CreateAsyncScope();
+        var owner = await scope.ServiceProvider.GetRequiredService<UserManager<User>>().FindByNameAsync("owner");
+        var actor = Actor.ForUser(owner!.UserId);
+        var minecraft = (await scope.ServiceProvider.GetRequiredService<ServerManagement>().ListAsync(actor, Cancellation)).Value.Single(server => server.Name == "Minecraft");
+
+        (await scope.ServiceProvider.GetRequiredService<GameUpdates>().UpdateAsync(actor, minecraft.Id, Cancellation)).Succeeded.ShouldBeTrue();
+
+        await Eventually.TrueAsync(() => _playground.Services.GetRequiredService<ServerOperations>().Find(minecraft.Id) is null);
+        var logged = (await _playground.Services.GetRequiredService<IActivityLog>().ListRecentAsync(1, Cancellation)).Single();
+        logged.Action.ShouldBe(ActivityAction.GameUpdated);
+        logged.Details.ShouldStartWith("undo point minecraft/data/world.backup-");
     }
 
     [Fact]
