@@ -273,6 +273,7 @@ Only someone who can use Docker on the host can do this, the same people who cou
 - `docker compose logs panel` shows the panel's log. "Lost the connection to the container runtime" means it cannot reach Docker through the proxy.
 - `docker compose logs docker-proxy | grep "blocked request"` lists what the proxy refused. The panel never asks for anything else, so an entry here is a bug: please report it.
 - `docker compose exec updater cat /updates/status /updates/install.log` shows how the last update went, and what the release's `install.sh` printed.
+- "The panel may not leave its request in the updater's folder" means that folder still belongs to the user an older release ran as, which an updater still running an older `updater.sh` leaves as it is. `docker compose restart updater` has it run the current one, which gives the folder to the panel within seconds. Each `install.sh` restarts the updater, so this happens only after an installation by an older one.
 - `docker compose logs panel | grep "host's clock"` shows the time zone the panel found. If it is not the one `timedatectl` shows on the host, the host's time zone changed after the panel started: `docker compose up -d --force-recreate panel`.
 - `tailscale serve status` shows what Tailscale serves.
 

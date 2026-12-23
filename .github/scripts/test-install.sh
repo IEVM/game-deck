@@ -3,10 +3,11 @@
 # repair and next to another tailscale serve setup. Checks that the panel runs on the port
 # asked for, as the owner of the game data folder it guessed from the game servers' mounts,
 # that tailscale serve is set up through sudo once and then left alone, that the setup
-# code is shown, that a repair restores the files, keeps .env and the data, and gives back
-# files that root wrote, as older self-updates did, and that a game data folder that holds
-# the installation or belongs to root is refused. Tailscale and sudo are stand-ins that
-# record how they are called.
+# code is shown, that a repair restores the files, keeps .env and the data, gives back
+# files that root wrote, as older self-updates did, and has the updater run the new
+# updater.sh, which gives the panel the folder for requests, and that a game data folder
+# that holds the installation or belongs to root is refused. Tailscale and sudo are
+# stand-ins that record how they are called.
 #
 # usage: test-install.sh <install.sh>
 set -euo pipefail
@@ -121,6 +122,16 @@ grep -q "open https://deck.example.ts.net/account/setup and enter the setup code
 grep -q -x "GAMEDECK_PORT=$port" "$dir/.env" || fail ".env does not have the port."
 volume=$(docker volume inspect --format '{{.CreatedAt}}' "${COMPOSE_PROJECT_NAME}_data")
 
+# An updater that still runs an older updater.sh, which leaves the folder for requests to
+# the user an older panel ran as: the repair has it run the new one, which gives the folder
+# to the panel.
+sed 's/^prepare() {$/prepare() { return 0/' "$dir/updater.sh" >"$work/old-updater.sh"
+cp "$dir/updater.sh" "$work/updater.sh"
+cp "$work/old-updater.sh" "$dir/updater.sh"
+(cd "$dir" && docker compose restart updater >/dev/null)
+cp "$work/updater.sh" "$dir/updater.sh"
+docker run --rm --label gamedeck.test --volume "${COMPOSE_PROJECT_NAME}_updates:/updates" busybox:1.37 chown -R 1654:0 /updates/requests
+
 # A repair: a lost file comes back; the port, .env's other lines and the data stay; files
 # that root wrote are the installer's again.
 rm "$dir/compose.yaml"
@@ -135,6 +146,14 @@ for file in .env updater.sh; do
 done
 [ "$(docker volume inspect --format '{{.CreatedAt}}' "${COMPOSE_PROJECT_NAME}_data")" = "$volume" ] \
   || fail "The repair replaced the data volume."
+requests_owner() {
+  docker run --rm --label gamedeck.test --volume "${COMPOSE_PROJECT_NAME}_updates:/updates" busybox:1.37 stat -c %u /updates/requests
+}
+for _ in $(seq 1 20); do
+  [ "$(requests_owner)" = "$(id -u)" ] && break
+  sleep 1
+done
+[ "$(requests_owner)" = "$(id -u)" ] || fail "After the repair, the updater left the folder for requests to $(requests_owner), not to the panel's user."
 grep -q "already serves GameDeck" "$work/output" || fail "The repair did not see that tailscale serve serves GameDeck."
 [ "$(wc -l <"$work/serve.log")" -eq 1 ] || fail "The repair set up tailscale serve again."
 
