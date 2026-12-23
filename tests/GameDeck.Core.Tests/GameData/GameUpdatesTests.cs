@@ -106,9 +106,10 @@ public sealed class GameUpdatesTests : IAsyncLifetime
     [Fact]
     public async Task Only_the_log_since_the_start_counts_and_waiting_ends_in_time()
     {
-        // Said the last time it ran; it says nothing once started again.
+        // Said the last time it ran, a moment before the update; it says nothing once started again.
         var server = await AdoptAsync(ContainerState.Running);
         _services.Containers.WriteLog("enshrouded", Ready);
+        _services.Time.Advance(TimeSpan.FromSeconds(1));
 
         (await UpdateAsync(_owner, server)).Succeeded.ShouldBeTrue();
 
@@ -122,7 +123,7 @@ public sealed class GameUpdatesTests : IAsyncLifetime
         (await StateOfAsync()).ShouldBe(ContainerState.Running);
         var failure = _operations.Find(server.Id)!.Failure!;
         failure.Message.ShouldStartWith("Step 4, wait until the log says \u201cServer is ready\u201d, failed: The log did not say \u201cServer is ready\u201d within 15 minutes. It runs on.");
-        failure.Message.ShouldEndWith("The undo point enshrouded/data/savegame.backup-20261214-120000 keeps the world as it was before.");
+        failure.Message.ShouldEndWith("The undo point enshrouded/data/savegame.backup-20261214-120001 keeps the world as it was before.");
         var logged = await LatestActivityAsync();
         logged.Action.ShouldBe(ActivityAction.GameUpdateFailed);
         logged.Details.ShouldBe(failure.Message);
