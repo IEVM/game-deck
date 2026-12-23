@@ -51,6 +51,8 @@ public static class ActivityText
             ActivityAction.CombinationSwitchFailed => $"Could not finish switching to the quick combination {entry.SubjectName}",
             ActivityAction.GameUpdated => $"Updated the game of {entry.SubjectName}",
             ActivityAction.GameUpdateFailed => $"Could not update the game of {entry.SubjectName}",
+            ActivityAction.WorldRestored => $"Restored the world of {entry.SubjectName} from an undo point",
+            ActivityAction.WorldRestoreFailed => $"Could not restore the world of {entry.SubjectName}",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };

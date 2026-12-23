@@ -9,4 +9,7 @@ public enum ServerOperation
 
     /// <summary>Updating its game, by the steps its manifest gives (see <see cref="GameData.GameUpdates"/>).</summary>
     Update,
+
+    /// <summary>Putting an undo point back as its world (see <see cref="GameData.WorldRestores"/>).</summary>
+    Restore,
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Capacity;
@@ -25,7 +26,8 @@ namespace GameDeck.Playground.Servers;
 /// combinations, Weekend fits and the sample friend may switch to it; Big night does not
 /// fit; All off stops everything. The catalog in use is the sample one, downloaded and put
 /// in use as the owner would. In the game data folder, Minecraft's world is where its game
-/// keeps it, Enshrouded has not saved one yet, and Valheim's data folder is set without a
+/// keeps it, with undo points from a day and from three days before, Enshrouded has not
+/// saved one yet, and Valheim's data folder is set without a
 /// game, which the sample catalog does not have. A newer catalog version waits for the
 /// owner: it adds Valheim, changes Minecraft's description, and drops Enshrouded, which a
 /// server runs.
@@ -154,7 +156,13 @@ internal static class SampleServers
         }
 
         var files = services.GetRequiredService<SimulatedGameFiles>();
-        files.AddFile("minecraft/data/world/level.dat");
+        files.AddFile("minecraft/data/world/level.dat", 180L * 1024 * 1024);
+        var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
+        foreach (var (daysAgo, size) in (ReadOnlySpan<(int, long)>)[(1, 176L * 1024 * 1024), (3, 151L * 1024 * 1024)])
+        {
+            files.AddFile(string.Create(CultureInfo.InvariantCulture, $"minecraft/data/world.backup-{now.AddDays(-daysAgo):yyyyMMdd-HHmmss}/level.dat"), size);
+        }
+
         files.AddFile("minecraft/data/server.properties");
         files.AddFolder("enshrouded/data/savegame");
         files.AddFile("enshrouded/data/enshrouded_server.json");

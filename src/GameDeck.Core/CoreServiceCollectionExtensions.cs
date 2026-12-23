@@ -73,6 +73,8 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<UndoPoints>();
         services.AddSingleton<GameUpdateRun>();
         services.AddScoped<GameUpdates>();
+        services.AddSingleton<WorldRestoreRun>();
+        services.AddScoped<WorldRestores>();
 
         return services;
     }

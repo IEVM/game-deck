@@ -31,6 +31,10 @@ public sealed class UndoPoints(IGameFiles files, TimeProvider time)
         return points;
     }
 
+    /// <summary>Whether the folder is one of the world's undo points.</summary>
+    public async Task<bool> HasAsync(string world, string point, CancellationToken cancellationToken = default) =>
+        (await FindAsync(world, cancellationToken)).Any(found => found.Folder == point);
+
     /// <summary>
     /// Copies the world to a new undo point, if the disk has room for it and
     /// <see cref="Reserve"/> to spare, for a change made in place, such as a game update.
@@ -81,7 +85,7 @@ public sealed class UndoPoints(IGameFiles files, TimeProvider time)
     /// </summary>
     public async Task<Result<UndoPoint?>> RestoreAsync(string world, string point, CancellationToken cancellationToken = default)
     {
-        if (!(await FindAsync(world, cancellationToken)).Any(found => found.Folder == point))
+        if (!await HasAsync(world, point, cancellationToken))
         {
             return GameDataErrors.NotAnUndoPoint(point);
         }
