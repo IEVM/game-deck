@@ -61,6 +61,7 @@ public abstract class ContainerRuntimeContract
         (await Runtime.StopAsync(running, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
         (await Runtime.RestartAsync(running, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
         (await Runtime.FollowLogsAsync(running, tail: 10, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
+        (await Runtime.FollowLogsSinceAsync(running, DateTimeOffset.UnixEpoch, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
         (await Runtime.StartAsync(exited, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(exited));
 
         (await StateOfAsync(running)).ShouldBe(ContainerState.Running);
@@ -125,6 +126,7 @@ public abstract class ContainerRuntimeContract
         (await Runtime.StopAsync(name, Cancellation)).Error.ShouldBe(missing);
         (await Runtime.RestartAsync(name, Cancellation)).Error.ShouldBe(missing);
         (await Runtime.FollowLogsAsync(name, tail: 10, Cancellation)).Error.ShouldBe(missing);
+        (await Runtime.FollowLogsSinceAsync(name, DateTimeOffset.UnixEpoch, Cancellation)).Error.ShouldBe(missing);
     }
 
     [Fact]
@@ -173,6 +175,24 @@ public abstract class ContainerRuntimeContract
         (await NextLineAsync(lines)).ShouldBe("Done! For help, type \"help\"");
         await WriteLogAsync(name, "anna joined the game");
         (await NextLineAsync(lines)).ShouldBe("anna joined the game");
+        await following.CancelAsync();
+    }
+
+    [Fact]
+    public async Task Logs_since_a_time_leave_out_the_lines_before_it_and_follow_new_ones()
+    {
+        var name = await CreateContainerAsync(running: true);
+        await WriteLogAsync(name, "Done! For help, type \"help\"");
+        var since = await BetweenLinesAsync();
+        await WriteLogAsync(name, "Loading world");
+        using var following = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+
+        var logs = await Runtime.FollowLogsSinceAsync(name, since, following.Token);
+
+        await using var lines = logs.Value.GetAsyncEnumerator(following.Token);
+        (await NextLineAsync(lines)).ShouldBe("Loading world");
+        await WriteLogAsync(name, "Done! For help, type \"help\"");
+        (await NextLineAsync(lines)).ShouldBe("Done! For help, type \"help\"");
         await following.CancelAsync();
     }
 
@@ -247,6 +267,16 @@ public abstract class ContainerRuntimeContract
 
         // Any machine that runs game servers has more than this.
         memory.ShouldBeGreaterThan(MemorySize.FromMebibytes(512));
+    }
+
+    // A time between the lines written before it and those written after, on the host's
+    // clock, which the runtime stamps each line by.
+    private static async Task<DateTimeOffset> BetweenLinesAsync()
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(100), Cancellation);
+        var now = DateTimeOffset.UtcNow;
+        await Task.Delay(TimeSpan.FromMilliseconds(100), Cancellation);
+        return now;
     }
 
     private static async Task<string> NextLineAsync(IAsyncEnumerator<string> lines)

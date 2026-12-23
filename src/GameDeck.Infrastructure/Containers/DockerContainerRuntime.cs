@@ -51,10 +51,17 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
             WithContainerAsync(name, id => docker.Containers.RestartContainerAsync(id, new ContainerRestartParameters(), CancellationToken.None), CancellationToken.None),
             cancellationToken);
 
-    public async Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default)
+    public Task<Result<IAsyncEnumerable<string>>> FollowLogsAsync(string name, int tail, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(tail);
+        return FollowAsync(name, DockerLogs.From.Tail(tail), cancellationToken);
+    }
 
+    public Task<Result<IAsyncEnumerable<string>>> FollowLogsSinceAsync(string name, DateTimeOffset since, CancellationToken cancellationToken = default) =>
+        FollowAsync(name, DockerLogs.From.Since(since), cancellationToken);
+
+    private async Task<Result<IAsyncEnumerable<string>>> FollowAsync(string name, DockerLogs.From from, CancellationToken cancellationToken)
+    {
         if (await FindAsync(name, cancellationToken) is not { } container)
         {
             return ContainerErrors.NotFound(name);
@@ -66,7 +73,7 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
         }
 
         // Removed in the meantime, the container has no log either.
-        return await logs.FollowAsync(container.ID, tail, cancellationToken) is { } output
+        return await logs.FollowAsync(container.ID, from, cancellationToken) is { } output
             ? Result.Success(ReadLinesAsync(output, cancellationToken))
             : ContainerErrors.NotFound(name);
     }

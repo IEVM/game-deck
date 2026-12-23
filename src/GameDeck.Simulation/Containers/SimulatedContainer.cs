@@ -28,4 +28,7 @@ public sealed record SimulatedContainer(string Name, string Image)
 
     /// <summary>The cores it may use at most, as <c>cpus:</c> in Compose sets; null for no limit.</summary>
     public double? CpuLimit { get; init; }
+
+    /// <summary>What the game in it writes each time it starts, such as that it is ready for players.</summary>
+    public IReadOnlyList<string> StartLog { get; init; } = [];
 }

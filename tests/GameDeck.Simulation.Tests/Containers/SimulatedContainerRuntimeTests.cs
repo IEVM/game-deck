@@ -156,6 +156,26 @@ public sealed class SimulatedContainerRuntimeTests
     }
 
     [Fact]
+    public async Task A_game_writes_its_start_log_each_time_it_starts()
+    {
+        _runtime.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server")
+        {
+            StartLog = ["Preparing level \"world\"", "Done (4.215s)! For help, type \"help\""],
+        });
+        await _runtime.StartAsync("minecraft", Cancellation);
+        await _runtime.StopAsync("minecraft", Cancellation);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var since = _time.GetUtcNow();
+
+        await _runtime.StartAsync("minecraft", Cancellation);
+        var logs = await _runtime.FollowLogsSinceAsync("minecraft", since, Cancellation);
+        await _runtime.StopAsync("minecraft", Cancellation);
+
+        (await logs.Value.ToListAsync(Cancellation)).ShouldBe(["Preparing level \"world\"", "Done (4.215s)! For help, type \"help\""]);
+        (await (await _runtime.FollowLogsAsync("minecraft", tail: 10, Cancellation)).Value.CountAsync(Cancellation)).ShouldBe(4);
+    }
+
+    [Fact]
     public async Task The_host_has_as_much_RAM_as_the_test_gives_it()
     {
         (await _runtime.GetHostMemoryAsync(Cancellation)).ShouldBe(SimulatedContainerRuntime.DefaultHostMemory);
