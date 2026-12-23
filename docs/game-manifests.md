@@ -55,7 +55,14 @@ update:
 | `delete: <files>` | Deletes the files inside the server's data folder that it names, such as `steamapps/appmanifest_*.acf`: folders separated by `/`, none of them `.` or `..`, then a file name, in which `*` stands for any characters and `?` for one. Only files, never folders, and none through a link. |
 | `wait-for-log: <text>` | Waits until the server's log has a line holding the text, as written, so the update ends once the game is up. It comes after a `start`. |
 
-GameDeck runs these steps itself; a manifest cannot run commands or reach outside the server's data folder. This release reads and checks them; **Update** on a server's card, which runs them, comes later in step 4.
+GameDeck runs these steps itself; a manifest cannot run commands or reach outside the server's data folder.
+
+**Update** on a server's card runs them, for a server whose game has `update` steps and whose data folder is set, once it is running or stopped. It says first what it will do, then runs in the background like a start or a stop, and the card shows "Updating…" until it ends. The owner may update every server; a friend needs the Stop/Restart permission on it, as an update stops and starts it.
+
+- A `wait-for-log` step counts only what the server writes after the update started it, never a line from the time before, and waits at most 15 minutes.
+- If a step fails, the update ends there. A server that was running and is stopped then is started again, so its players are not left without it. The card says which step failed and why, and where the undo point is.
+- A game that has not saved a world yet is updated without an undo point.
+- The activity log has each update, with its undo point and the files it deleted, or the step it failed at.
 
 ## YAML, kept plain
 
