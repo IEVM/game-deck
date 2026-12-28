@@ -153,6 +153,90 @@ public sealed class FolderGameFiles(IOptions<GameDataOptions> options) : IGameFi
         return Task.FromResult(changed.Succeeded ? Result.Success(deleted) : Result.Failure<int>(changed.Error));
     }
 
+    public Task<Result> CreateFolderAsync(string folder, CancellationToken cancellationToken = default)
+    {
+        var place = Place(folder);
+        return Task.FromResult(place.Succeeded ? Change(folder, () => Directory.CreateDirectory(place.Value)) : place.Error);
+    }
+
+    public async Task<Result<long>> WriteFileAsync(string file, Stream content, long most, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var place = Place(file);
+        if (!place.Succeeded)
+        {
+            return place.Error;
+        }
+
+        FileStream written;
+        try
+        {
+            // CreateNew fails if anything is there by now, a link included, rather than follow it.
+            written = new FileStream(place.Value, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = FileOptions.Asynchronous });
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return GameDataErrors.Unchangeable(file, exception.Message);
+        }
+
+        var kept = false;
+        try
+        {
+            await using (written)
+            {
+                var buffer = new byte[81920];
+                int read;
+                while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    if (written.Length + read > most)
+                    {
+                        return GameDataErrors.TooLarge(file, most);
+                    }
+
+                    await written.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                }
+            }
+
+            kept = true;
+            return new FileInfo(place.Value).Length;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return GameDataErrors.Unchangeable(file, exception.Message);
+        }
+        finally
+        {
+            if (!kept)
+            {
+                File.Delete(place.Value);
+            }
+        }
+    }
+
+    public Task<Result<Stream>> OpenFileAsync(string file, CancellationToken cancellationToken = default)
+    {
+        if (Unavailable(file) is { } refused)
+        {
+            return Task.FromResult(Result.Failure<Stream>(refused));
+        }
+
+        var slash = file.LastIndexOf('/');
+        var found = (slash < 0 ? Root() : Find(file[..slash])) is { } folder ? new FileInfo(Path.Combine(folder.FullName, file[(slash + 1)..])) : null;
+        if (found is not { Exists: true, LinkTarget: null })
+        {
+            return Task.FromResult(Result.Failure<Stream>(GameDataErrors.FileMissing(file)));
+        }
+
+        try
+        {
+            return Task.FromResult(Result.Success<Stream>(new FileStream(found.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous)));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return Task.FromResult(Result.Failure<Stream>(GameDataErrors.Unchangeable(file, exception.Message)));
+        }
+    }
+
     private static long Measure(DirectoryInfo folder, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -212,6 +296,27 @@ public sealed class FolderGameFiles(IOptions<GameDataOptions> options) : IGameFi
         }
 
         return Task.Run(() => Change(to, () => change(source, target)), CancellationToken.None);
+    }
+
+    // Where a new file or folder goes on disk: in a folder there is, where nothing is yet.
+    private Result<string> Place(string path)
+    {
+        if (Unavailable(path) is { } refused)
+        {
+            return refused;
+        }
+
+        var slash = path.LastIndexOf('/');
+        var parent = slash >= 0 ? path[..slash] : "";
+        if ((parent.Length == 0 ? Root() : Find(parent)) is not { } into)
+        {
+            return GameDataErrors.FolderMissing(parent);
+        }
+
+        var target = Path.Combine(into.FullName, path[(slash + 1)..]);
+        return File.Exists(target) || Directory.Exists(target) || new FileInfo(target).LinkTarget is not null
+            ? GameDataErrors.FolderTaken(path)
+            : target;
     }
 
     private Error? Unavailable(string path) =>

@@ -80,13 +80,27 @@ public sealed class UndoPointsTests
         (await _points.CopyAsync("minecraft/data/nether", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/data/nether"));
 
     [Fact]
-    public async Task Sets_the_world_aside_for_another_to_take_its_place()
+    public async Task Puts_a_folder_in_the_worlds_place_and_keeps_the_world_as_an_undo_point()
     {
-        var aside = await _points.SetAsideAsync(World, Cancellation);
+        _files.AddFile("minecraft/data/.upload/world/level.dat", 5);
 
-        aside.Value.ShouldBe(new UndoPoint("minecraft/data/world.backup-20261221-093000", _time.GetUtcNow(), 8));
-        (await _files.FolderExistsAsync(World, Cancellation)).ShouldBeFalse();
-        (await _points.SetAsideAsync(World, Cancellation)).Value.ShouldBeNull();
+        var replaced = await _points.ReplaceAsync(World, "minecraft/data/.upload/world", Cancellation);
+
+        replaced.Value.ShouldBe(new UndoPoint("minecraft/data/world.backup-20261221-093000", _time.GetUtcNow(), 8));
+        (await _files.MeasureAsync(World, Cancellation)).ShouldBe(5);
+        (await _files.FolderExistsAsync("minecraft/data/.upload/world", Cancellation)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Puts_a_folder_where_there_is_no_world_and_keeps_nothing()
+    {
+        _files.Remove(World);
+        _files.AddFile("minecraft/data/.upload/world/level.dat", 5);
+
+        (await _points.ReplaceAsync(World, "minecraft/data/.upload/world", Cancellation)).Value.ShouldBeNull();
+
+        (await _files.MeasureAsync(World, Cancellation)).ShouldBe(5);
+        (await _points.ListAsync(World, Cancellation)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -106,7 +120,8 @@ public sealed class UndoPointsTests
     [Fact]
     public async Task Puts_an_undo_point_back_where_there_is_no_world()
     {
-        var point = (await _points.SetAsideAsync(World, Cancellation)).Value!;
+        var point = (await _points.CopyAsync(World, Cancellation)).Value;
+        _files.Remove(World);
 
         (await _points.RestoreAsync(World, point.Folder, Cancellation)).Value.ShouldBeNull();
 

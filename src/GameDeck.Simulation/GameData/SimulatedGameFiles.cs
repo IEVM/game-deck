@@ -6,14 +6,15 @@ namespace GameDeck.Simulation.GameData;
 
 /// <summary>
 /// A game data folder in memory, empty until files and folders are put into it. Paths are
-/// compared exactly, as on Linux, and hidden folders are not offered, as on disk. Files
-/// have a size but no content, and there are no links.
+/// compared exactly, as on Linux, and hidden folders are not offered, as on disk. A file
+/// put there by a test has a size but reads as empty; one written holds what was written.
+/// There are no links.
 /// </summary>
 public sealed class SimulatedGameFiles : IGameFiles
 {
     private readonly Lock _lock = new();
     private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, long> _files = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Entry> _files = new(StringComparer.Ordinal);
     private readonly HashSet<string> _refused = new(StringComparer.Ordinal);
 
     public bool IsAvailable { get; set; } = true;
@@ -39,7 +40,7 @@ public sealed class SimulatedGameFiles : IGameFiles
         AddFolder(Parent(file));
         lock (_lock)
         {
-            _files[file] = size;
+            _files[file] = new Entry(size, []);
         }
     }
 
@@ -116,7 +117,7 @@ public sealed class SimulatedGameFiles : IGameFiles
     {
         lock (_lock)
         {
-            return Task.FromResult(Exists(folder) ? _files.Where(file => IsWithin(file.Key, folder)).Sum(file => file.Value) : 0);
+            return Task.FromResult(Exists(folder) ? _files.Where(file => IsWithin(file.Key, folder)).Sum(file => file.Value.Size) : 0);
         }
     }
 
@@ -127,9 +128,9 @@ public sealed class SimulatedGameFiles : IGameFiles
         Task.FromResult(Change(from, to, (folders, files) =>
         {
             _folders.UnionWith(folders.Select(folder => Moved(folder, from, to)));
-            foreach (var (file, size) in files)
+            foreach (var (file, entry) in files)
             {
-                _files[Moved(file, from, to)] = size;
+                _files[Moved(file, from, to)] = entry;
             }
         }));
 
@@ -138,10 +139,10 @@ public sealed class SimulatedGameFiles : IGameFiles
         {
             _folders.ExceptWith(folders);
             _folders.UnionWith(folders.Select(folder => Moved(folder, from, to)));
-            foreach (var (file, size) in files)
+            foreach (var (file, entry) in files)
             {
                 _files.Remove(file);
-                _files[Moved(file, from, to)] = size;
+                _files[Moved(file, from, to)] = entry;
             }
         }));
 
@@ -161,6 +162,69 @@ public sealed class SimulatedGameFiles : IGameFiles
 
             Remove(folder);
             return Task.FromResult(Result.Success());
+        }
+    }
+
+    public Task<Result> CreateFolderAsync(string folder, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            if (Free(folder) is { } refused)
+            {
+                return Task.FromResult<Result>(refused);
+            }
+
+            _folders.Add(folder);
+            return Task.FromResult(Result.Success());
+        }
+    }
+
+    public async Task<Result<long>> WriteFileAsync(string file, Stream content, long most, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        lock (_lock)
+        {
+            if (Free(file) is { } refused)
+            {
+                return refused;
+            }
+        }
+
+        // Read before it is put there, as a disk would have it only once written.
+        using var written = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await content.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (written.Length + read > most)
+            {
+                return GameDataErrors.TooLarge(file, most);
+            }
+
+            written.Write(buffer, 0, read);
+        }
+
+        lock (_lock)
+        {
+            if (Free(file) is { } refused)
+            {
+                return refused;
+            }
+
+            _files[file] = new Entry(written.Length, written.ToArray());
+            return written.Length;
+        }
+    }
+
+    public Task<Result<Stream>> OpenFileAsync(string file, CancellationToken cancellationToken = default)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(
+                !IsAvailable ? Result.Failure<Stream>(GameDataErrors.NoGameData)
+                : !GameFolder.IsInside(file) ? Result.Failure<Stream>(GameDataErrors.InvalidFolder)
+                : _files.TryGetValue(file, out var entry) ? Result.Success<Stream>(new MemoryStream(entry.Content, writable: false))
+                : Result.Failure<Stream>(GameDataErrors.FileMissing(file)));
         }
     }
 
@@ -189,7 +253,7 @@ public sealed class SimulatedGameFiles : IGameFiles
     }
 
     // Copies or moves a folder there is to one there is not yet, in a folder there is.
-    private Result Change(string from, string to, Action<IReadOnlyList<string>, IReadOnlyList<KeyValuePair<string, long>>> change)
+    private Result Change(string from, string to, Action<IReadOnlyList<string>, IReadOnlyList<KeyValuePair<string, Entry>>> change)
     {
         lock (_lock)
         {
@@ -223,6 +287,22 @@ public sealed class SimulatedGameFiles : IGameFiles
         }
     }
 
+    // Whether a new file or folder can be put at the path: in a folder there is, where nothing is yet.
+    private Error? Free(string path)
+    {
+        if (Refusal(path) is { } refused)
+        {
+            return refused;
+        }
+
+        if (Parent(path) is { Length: > 0 } parent && !Exists(parent))
+        {
+            return GameDataErrors.FolderMissing(parent);
+        }
+
+        return _folders.Contains(path) || _files.ContainsKey(path) ? GameDataErrors.FolderTaken(path) : null;
+    }
+
     private Error? Refusal(string path) =>
         !IsAvailable ? GameDataErrors.NoGameData
         : !GameFolder.IsInside(path) ? GameDataErrors.InvalidFolder
@@ -238,6 +318,9 @@ public sealed class SimulatedGameFiles : IGameFiles
         path == folder || path.StartsWith(folder + "/", StringComparison.Ordinal);
 
     private static string Moved(string path, string from, string to) => to + path[from.Length..];
+
+    // A file: how many bytes it holds, and those it was written with, if it was.
+    private readonly record struct Entry(long Size, byte[] Content);
 
     private static string Parent(string path) => path.LastIndexOf('/') is var slash and >= 0 ? path[..slash] : "";
 

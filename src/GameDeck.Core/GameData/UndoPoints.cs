@@ -65,46 +65,36 @@ public sealed class UndoPoints(IGameFiles files, TimeProvider time)
     }
 
     /// <summary>
-    /// Moves the world aside as a new undo point, so another can take its place, such as
-    /// one uploaded; null if there is no world to move.
-    /// </summary>
-    public async Task<Result<UndoPoint?>> SetAsideAsync(string world, CancellationToken cancellationToken = default)
-    {
-        var aside = await MoveAsideAsync(world, cancellationToken);
-        if (aside.Succeeded)
-        {
-            await PruneAsync(world, cancellationToken);
-        }
-
-        return aside;
-    }
-
-    /// <summary>
     /// Puts the undo point back as the world. The world there now becomes an undo point in
     /// turn, so this, too, can be undone; it is put back if the undo point cannot be.
     /// </summary>
-    public async Task<Result<UndoPoint?>> RestoreAsync(string world, string point, CancellationToken cancellationToken = default)
-    {
-        if (!await HasAsync(world, point, cancellationToken))
-        {
-            return GameDataErrors.NotAnUndoPoint(point);
-        }
+    public async Task<Result<UndoPoint?>> RestoreAsync(string world, string point, CancellationToken cancellationToken = default) =>
+        await HasAsync(world, point, cancellationToken)
+            ? await ReplaceAsync(world, point, cancellationToken)
+            : GameDataErrors.NotAnUndoPoint(point);
 
+    /// <summary>
+    /// Moves the folder into the world's place, such as a world uploaded. The world there
+    /// becomes an undo point, which this gives, or null if there was none; it is put back
+    /// if the folder cannot take its place.
+    /// </summary>
+    public async Task<Result<UndoPoint?>> ReplaceAsync(string world, string folder, CancellationToken cancellationToken = default)
+    {
         var aside = await MoveAsideAsync(world, cancellationToken);
         if (!aside.Succeeded)
         {
             return aside;
         }
 
-        var restored = await files.MoveFolderAsync(point, world, cancellationToken);
-        if (!restored.Succeeded)
+        var moved = await files.MoveFolderAsync(folder, world, cancellationToken);
+        if (!moved.Succeeded)
         {
             if (aside.Value is { } current)
             {
                 await files.MoveFolderAsync(current.Folder, world, CancellationToken.None);
             }
 
-            return restored.Error;
+            return moved.Error;
         }
 
         await PruneAsync(world, cancellationToken);
