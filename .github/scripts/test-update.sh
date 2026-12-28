@@ -12,7 +12,7 @@
 # umask, the installation's files stay the installer's and readable by everyone
 # throughout, as the updater must read them. The panel runs as the game data folder's
 # owner, and an update gives it the data and the updater's requests that a release from
-# before ran as the image's own user. Signatures are checked by a stand-in for cosign,
+# before ran as the image's own user, and the secret key that release had none of. Signatures are checked by a stand-in for cosign,
 # which only signs what it is told to and only for GameDeck's release workflow.
 #
 # usage: test-update.sh <image>
@@ -142,7 +142,11 @@ kept() { # <after what>
   for file in .env compose.yaml socket-proxy.env updater.sh; do
     [ "$(stat -c %u:%a "$dir/$file")" = "$(id -u):644" ] || fail "After $1, $file is not the installer's and readable by everyone."
   done
+  # The secret key stays as it was made, the game data owner's alone.
+  [ "$(stat -c %u:%a "$dir/secret-key")" = "$(id -u):400" ] || fail "After $1, the panel's secret key is not the installer's alone."
+  cmp -s "$dir/secret-key" "$work/secret-key" || fail "After $1, the panel's secret key is not the one it had."
 }
+cp -f "$dir/secret-key" "$work/secret-key"
 kept "installing"
 
 # Runs a command in the updates volume as the user the panel runs as: the game data's owner.
@@ -163,11 +167,12 @@ requests_given() { # <after what>
 requests_given "installing"
 
 # As a release from before left them, which ran as the image's own user: its data and its
-# requests are that user's.
+# requests are that user's. It had no secret key either.
 image_user=$(docker image inspect --format '{{.Config.User}}' "$base")
 compose stop panel >/dev/null 2>&1
 compose stop updater >/dev/null 2>&1
 data chown -R "$image_user:$image_user" /data
+mv "$dir/secret-key" "$work/secret-key-before"
 docker run --rm --label gamedeck.test --volume "${project}_updates:/updates" busybox:1.37 \
   sh -c "touch /updates/requests/left-before && chown -R $image_user:0 /updates/requests"
 compose start updater >/dev/null 2>&1
@@ -243,6 +248,9 @@ if as_panel touch /updates/status 2>/dev/null; then
   fail "The panel can write the updater's status."
 fi
 grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail ".env does not name $good."
+# The update made the panel's secret key, which the updater cannot read, for the panel.
+[ "$(base64 -d "$dir/secret-key" | wc -c)" -eq 32 ] || fail "The update did not make the panel's secret key."
+cp -f "$dir/secret-key" "$work/secret-key"
 [ "$(backups)" -eq 1 ] || fail "The update did not back up the data first."
 kept "an update"
 owners=$(data find /data ! -user "$(id -u)" -o ! -group "$(id -g)")

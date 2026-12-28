@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs GameDeck @VERSION@ on this machine, as docs/deployment.md does by hand: the
 # panel and its socket proxy with Docker Compose, served on the tailnet by tailscale serve.
-# Running it again repairs an installation, or moves it to this release; the panel's data
-# and any settings you added to .env are kept.
+# Running it again repairs an installation, or moves it to this release; the panel's data,
+# any settings you added to .env and the panel's secret key are kept.
 #
 # usage: sh install.sh [--dir <folder>] [--games <folder>] [--port <port>] [--no-tailscale] [--yes]
 #   --dir <folder>     where GameDeck's files go; /opt/gamedeck if not given
@@ -242,6 +242,21 @@ set_setting GAMEDECK_UID "$games_uid"
 set_setting GAMEDECK_GID "$games_gid"
 set_setting GAMEDECK_IMAGE "$image"
 set_setting GAMEDECK_PORT "$port"
+
+# The panel's secret key, made once and then kept as it is: with another key, the panel
+# cannot read what it encrypted with this one. Only the panel's user may read it, also a
+# copy put back by hand. It is made as whoever runs this, root when the updater does, and
+# then given to that user.
+if [ ! -s secret-key ]; then
+  (umask 077 && head -c 32 /dev/urandom | base64 >secret-key.new) || fail "the panel's secret key could not be made in $dir."
+  chmod 400 secret-key.new
+  [ "$(stat -c %u:%g secret-key.new)" = "$games_uid:$games_gid" ] || as_root chown "$games_uid:$games_gid" secret-key.new
+  mv secret-key.new secret-key
+  say "Made the panel's secret key, $dir/secret-key. Keep a copy where you keep your backups' password: without it, a new installation cannot read the backup settings this one keeps."
+else
+  [ "$(stat -c %u:%g secret-key)" = "$games_uid:$games_gid" ] || as_root chown "$games_uid:$games_gid" secret-key
+  [ "$(stat -c %a secret-key)" = 400 ] || chmod 400 secret-key 2>/dev/null || as_root chmod 400 secret-key
+fi
 
 say "Starting GameDeck in $dir."
 docker compose up --detach --wait --wait-timeout 180 --pull missing --remove-orphans --quiet-pull \

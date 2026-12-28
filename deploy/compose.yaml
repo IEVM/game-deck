@@ -12,6 +12,10 @@
 #                    the game servers' data, which the panel reads and writes
 #   GAMEDECK_UID     the user and group the game data folder belongs to, which the panel
 #   GAMEDECK_GID     runs as, so the files it writes there are theirs: never root
+#
+# The panel's secret key is in secret-key next to this file, which install.sh makes once:
+# 32 random bytes in base64, readable only by GAMEDECK_UID. It encrypts the panel's sign-in
+# keys and backup secrets; keep a copy where you keep the backup password.
 name: gamedeck
 
 services:
@@ -37,6 +41,11 @@ services:
       # Where the panel asks the updater for a release and reads how it went.
       Updater__Directory: /updates
       GameData__Directory: /games
+      Secrets__KeyFile: /run/secrets/secret-key
+    # Mounted as it is on the host, so only the panel's user can read it; a setting would
+    # show in docker inspect.
+    secrets:
+      - secret-key
     ports:
       - 127.0.0.1:${GAMEDECK_PORT:-5080}:8080
     volumes:
@@ -149,6 +158,10 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: 64m
+
+secrets:
+  secret-key:
+    file: ./secret-key
 
 networks:
   # Between the panel and the proxy only, with no way out.
