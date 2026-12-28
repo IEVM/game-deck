@@ -1,5 +1,6 @@
 using GameDeck.Ui.Accounts;
 using GameDeck.Ui.Components;
+using GameDeck.Ui.GameData;
 using GameDeck.Ui.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,6 +43,7 @@ public static class UiWebApplicationExtensions
             .AddInteractiveServerRenderMode()
             .AddAdditionalAssemblies([.. options.AdditionalPageAssemblies]);
         app.MapAccountEndpoints();
+        app.MapWorldUploadEndpoint();
 
         return app;
     }

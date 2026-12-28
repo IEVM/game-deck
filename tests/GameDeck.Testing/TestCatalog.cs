@@ -13,16 +13,28 @@ public static class TestCatalog
         services.UseCatalogAsync(SampleCatalog.Manifests());
 
     /// <summary>Puts those manifests in use, as a version numbered after the one in use before, which goes.</summary>
-    public static async Task<ReleaseVersion> UseCatalogAsync(this TestServices services, IEnumerable<CatalogFile> files)
+    public static Task<ReleaseVersion> UseCatalogAsync(this TestServices services, IEnumerable<CatalogFile> files)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        return UseCatalogAsync(services.Provider, files);
+    }
+
+    /// <summary>
+    /// Puts those manifests in use in the panel with these services, as a version numbered
+    /// after the one in use before, which goes.
+    /// </summary>
+    public static async Task<ReleaseVersion> UseCatalogAsync(IServiceProvider services, IEnumerable<CatalogFile> files)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(files);
 
-        var store = services.Provider.GetRequiredService<ICatalogStore>();
+        var now = services.GetRequiredService<TimeProvider>().GetUtcNow();
+        var store = services.GetRequiredService<ICatalogStore>();
         var before = await store.FindAsync(CatalogVersionState.InUse);
         var version = Version(before is null ? 1 : before.Release.Version.Number + 1);
-        var release = new CatalogRelease(version, new Uri($"https://github.com/IEVM/game-deck-catalog/releases/tag/{version}"), services.Time.GetUtcNow(), "");
-        await store.KeepWaitingAsync(new CatalogVersion(release, services.Time.GetUtcNow(), [.. files]));
+        var release = new CatalogRelease(version, new Uri($"https://github.com/IEVM/game-deck-catalog/releases/tag/{version}"), now, "");
+        await store.KeepWaitingAsync(new CatalogVersion(release, now, [.. files]));
         await store.UseWaitingAsync(version);
         return version;
     }
