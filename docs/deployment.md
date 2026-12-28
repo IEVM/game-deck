@@ -20,7 +20,7 @@ This guide installs GameDeck on the machine that runs the game servers, with the
 
 ## Install with the script
 
-Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files, the updater and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`), the game data folder and the port (`5080`); Enter takes the default. For the game data folder it suggests the folder that holds all the folders your running containers mount, if there is one. It uses `sudo` only to create the folder and for `tailscale serve`.
+Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files, the updater and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`), the game data folder and the port (`5080`); Enter takes the default. For the game data folder it suggests the folder that holds all the folders your running containers mount, if there is one. It also makes the panel's [secret key](#the-panels-secret-key), of which you should keep a copy. It uses `sudo` only to create the folder, to give the secret key to the game data's owner if that is someone else, and for `tailscale serve`.
 
 Download it from the newest release, read it if you like, and run it:
 
@@ -39,7 +39,7 @@ To check the download first, the release has its checksum, `install.sh.sha256`, 
 
 Options, for running it without questions: `--dir <folder>`, `--games <folder>`, `--port <port>`, `--no-tailscale` to leave Tailscale alone, and `--yes` to take the defaults. If `tailscale serve` already serves something else on the machine, the script leaves it alone and prints the command to serve GameDeck instead.
 
-Running it again repairs an installation: it rewrites the Compose files and starts GameDeck again, and keeps the port, the game data folder, any lines you added to `.env`, and the panel's data. It also picks up a new owner of the game data folder.
+Running it again repairs an installation: it rewrites the Compose files and starts GameDeck again, and keeps the port, the game data folder, any lines you added to `.env`, the panel's data and its secret key. It also picks up a new owner of the game data folder.
 
 ## Install by hand
 
@@ -77,6 +77,13 @@ These are the steps the script takes.
    ```
 
    The updater reads these files as a root that may not read other users' private files, so everyone may read them, whatever your umask. None holds a secret.
+
+   Make the panel's [secret key](#the-panels-secret-key), which only the game data's owner, whom the panel runs as, may read. Keep a copy:
+
+   ```sh
+   (umask 077 && head -c 32 /dev/urandom | base64 > secret-key)
+   chmod 400 secret-key && sudo chown "$(stat -c %u:%g "$GAMES")" secret-key
+   ```
 
    The panel listens on `127.0.0.1:5080`. If that port is taken, add `GAMEDECK_PORT=<another port>` and use that port below.
 
@@ -118,6 +125,7 @@ These are the steps the script takes.
 | `compose.yaml`, `socket-proxy.env`, `updater.sh` | GameDeck, on every install and update. Do not change them. |
 | `.env` | Both. GameDeck sets `DOCKER_GID`, `GAMEDECK_DIR`, `GAMEDECK_GAMES`, `GAMEDECK_UID`, `GAMEDECK_GID`, `GAMEDECK_IMAGE` and `GAMEDECK_PORT`; any other line you add stays. |
 | `compose.override.yaml` | You. GameDeck never writes it. |
+| `secret-key` | `install.sh`, once; see [the panel's secret key](#the-panels-secret-key). |
 
 Changes to the containers go in `compose.override.yaml`, in the installation's folder. Docker Compose reads it together with `compose.yaml` and merges the two, so it only needs what you change. For example, to keep the panel's log smaller:
 
@@ -133,6 +141,29 @@ services:
 Make it readable by everyone, like GameDeck's files, as the updater reads it without owning it: `chmod 644 compose.override.yaml`. Then run `docker compose up --detach` in the folder. Updates and going back to a backup leave the file as it is and start GameDeck with it, so a change that a newer release no longer accepts makes its update roll back. If `.env` sets `COMPOSE_FILE`, Compose reads only the files that names, so it has to name `compose.yaml` and your file.
 
 An override can also undo what keeps GameDeck contained, such as the read-only containers, the dropped capabilities or the proxy's allow-list. [Security](security.md) assumes it does not.
+
+## The panel's secret key
+
+`secret-key` in the installation's folder holds the panel's secret key, which encrypts the keys that sign the sign-in cookies, and with them what the panel keeps secret in its database. `install.sh` makes it, and keeps it when it runs again; an update to a release from before it makes it too. Only the game data's owner may read it; see [Security](security.md#the-secret-key).
+
+Keep a copy where you keep your backups' passwords, as no backup holds it:
+
+```sh
+sudo cat /opt/gamedeck/secret-key
+```
+
+Without it, a new installation from the panel's data signs everyone out, and asks for the backup destinations' settings again. To move GameDeck to another machine, put the copy in the new installation's folder, as `secret-key`, before running `install.sh` there, which then keeps it and makes it the game data owner's alone.
+
+To make a new key, as after a compromise, move the old one aside and run the installed release's `install.sh` again. That signs everyone out, and the backup destinations have to be set up again:
+
+```sh
+cd /opt/gamedeck
+VERSION=$(sed -n 's/^GAMEDECK_IMAGE=.*://p' .env)
+curl -fsSLO "https://github.com/IEVM/game-deck/releases/download/$VERSION/install.sh"
+mv secret-key secret-key.old
+sh install.sh --dir "$PWD"
+rm -f install.sh secret-key.old
+```
 
 ## The game data folder
 
@@ -239,7 +270,7 @@ Before installing, the updater stops the panel and backs up its data and the ins
 
 If Docker or the host restarts during an update, the updater ends the update when it runs again: it goes back to the backup, or, if the update had not got past the backup, starts the panel as it was. The panel shows the update as under way until then.
 
-An installation from before the updater gets it from a newer release's `install.sh`, run once in the same folder; it keeps your settings and data. A new release may change the database when it starts, so going back to an older release by changing `GAMEDECK_IMAGE` is not safe once it has run; go back to a backup instead.
+An installation from before the updater gets it from a newer release's `install.sh`, run once in the same folder; it keeps your settings and data. One from before the secret key gets it with its next update, which signs everyone out once; keep a copy of it as [above](#the-panels-secret-key). A new release may change the database when it starts, so going back to an older release by changing `GAMEDECK_IMAGE` is not safe once it has run; go back to a backup instead.
 
 ### Going back to a backup
 

@@ -1,12 +1,13 @@
 # Security
 
-How GameDeck is protected, what each part of it may do, and what it does not protect against. This page describes GameDeck as it is now. The ADRs record why it came to be this way: accounts in [ADR 4](adr/0004-accounts-and-sign-in.md), the image, the socket proxy and HTTPS in [ADR 6](adr/0006-releases-and-running-on-the-host.md), and the updater in [ADR 7](adr/0007-self-update.md). A change that makes this page wrong updates it.
+How GameDeck is protected, what each part of it may do, and what it does not protect against. This page describes GameDeck as it is now. The ADRs record why it came to be this way: accounts in [ADR 4](adr/0004-accounts-and-sign-in.md), the image, the socket proxy and HTTPS in [ADR 6](adr/0006-releases-and-running-on-the-host.md), the updater in [ADR 7](adr/0007-self-update.md), and the secret key in [ADR 9](adr/0009-the-panels-secret-key.md). A change that makes this page wrong updates it.
 
 ## What is worth protecting
 
 - **The host.** Whatever can use Docker's socket is root on the machine, and the machine runs other services as well as the game servers.
 - **The other containers on the host**, which the panel can see, start and stop.
 - **The panel's data**: accounts with their password hashes and authenticator keys, what friends may do, settings, the activity log, 30 days of what the host and each server used, and the keys that sign sign-in cookies. It is one SQLite database in the `data` volume. The updater's backups in the `updates` volume hold copies of it.
+- **The panel's secret key**, which encrypts the keys that sign sign-in cookies, so that a copy of the database is not enough to sign in.
 
 ## Who can reach the panel
 
@@ -81,9 +82,17 @@ A release's image and `install.sh` come with SLSA provenance signed by GitHub Ac
 
 ## Files on the host
 
-The installation's folder holds `compose.yaml`, `socket-proxy.env`, `updater.sh` and `.env`. `install.sh` writes them whole every time, so an update replaces any change made to the first three; settings belong in `.env`, whose other lines are kept.
+The installation's folder holds `compose.yaml`, `socket-proxy.env`, `updater.sh`, `.env` and `secret-key`. `install.sh` writes the first four whole every time, so an update replaces any change made to the first three; settings belong in `.env`, whose other lines are kept.
 
-The folder and its files belong to whoever the folder belongs to, also after the updater has written them as root, so its owner can change `.env` without `sudo`. Everyone on the host may read them, whatever the umask: the updater reads them as a root that may not read other users' private files. None of them holds a secret, and `.env` is no place for one.
+The folder and those four files belong to whoever the folder belongs to, also after the updater has written them as root, so its owner can change `.env` without `sudo`. Everyone on the host may read them, whatever the umask: the updater reads them as a root that may not read other users' private files. None of them holds a secret, and `.env` is no place for one.
+
+## The secret key
+
+`secret-key` holds the panel's secret key, which `install.sh` makes once and then keeps: 32 random bytes, readable only by the game data's owner, whom the panel runs as. Compose gives it to the panel as a secret, at `/run/secrets/secret-key`; the updater runs Compose but never reads the file, nor backs it up.
+
+The panel encrypts Data Protection's keys with it, which sign the sign-in cookies and protect what the panel keeps secret in its database. A copy of the database, from the `data` volume or the updater's backups, is then not enough to sign in as anyone or to read those secrets. Keys stored without a secret key, by a release from before, are taken away when the panel starts with one, which signs everyone out once.
+
+Losing the key, or making a new one, signs everyone out. It does not protect against anyone who can read it: root on the host, the `docker` group, the game data's owner, and a compromised panel.
 
 ## Not protected against
 
@@ -97,5 +106,5 @@ The folder and its files belong to whoever the folder belongs to, also after the
 
 - **A friend's account:** disable it on **Users**; its sessions end within a minute. The activity log shows what it did.
 - **The owner's account:** sign in, change the password, set up the authenticator app again, and check the activity log, the friends' accounts and what they may do. If whoever took it changed the password, reset the owner on the host, as the [deployment guide](deployment.md#locked-out-as-the-owner) says. Whoever held it could start, stop and read any container that is not part of GameDeck, and update GameDeck to a newer release, but could not run code on the host.
-- **The panel's container:** treat every container on the host as possibly started, stopped or read, and change any secret that a container's logs show. Recreate the panel's container (`docker compose up -d --force-recreate panel`). Its data may have been read, password hashes and authenticator keys included, so change every password and set up every authenticator app again.
+- **The panel's container:** treat every container on the host as possibly started, stopped or read, and change any secret that a container's logs show. Recreate the panel's container (`docker compose up -d --force-recreate panel`). Its data and its secret key may have been read, password hashes and authenticator keys included, so change every password and set up every authenticator app again, and make a new secret key, as the [deployment guide](deployment.md#the-panels-secret-key) says.
 - **The updater, the socket proxy, or anything else with Docker's socket:** treat the host as compromised and set it up again. Restore the panel's data only from a backup made before the compromise.
