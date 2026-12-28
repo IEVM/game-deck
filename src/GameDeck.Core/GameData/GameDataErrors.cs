@@ -18,6 +18,14 @@ public static class GameDataErrors
         "game-data.folder-missing",
         $"There is no folder {folder} in the game data folder.");
 
+    public static Error FileMissing(string file) => new(
+        "game-data.file-missing",
+        $"There is no file {file} in the game data folder.");
+
+    public static Error TooLarge(string file, long most) => new(
+        "game-data.too-large",
+        $"{file} would hold more than {new MemorySize(most)}, so it was not kept.");
+
     public static Error FolderTaken(string folder) => new(
         "game-data.folder-taken",
         $"There is something at {folder} in the game data folder already, so nothing was put there.");

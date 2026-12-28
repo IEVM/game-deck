@@ -48,4 +48,17 @@ public interface IGameFiles
     /// <see cref="HasFileAsync"/>, but neither folders nor links: how many it deleted.
     /// </summary>
     Task<Result<int>> DeleteFilesAsync(string folder, string pattern, CancellationToken cancellationToken = default);
+
+    /// <summary>Makes a folder that is not there yet, in a folder that is.</summary>
+    Task<Result> CreateFolderAsync(string folder, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Writes a file that is not there yet, in a folder that is, with what the stream holds:
+    /// how many bytes. It fails once the stream holds more than <paramref name="most"/>
+    /// bytes, and a file cut short is taken away again.
+    /// </summary>
+    Task<Result<long>> WriteFileAsync(string file, Stream content, long most, CancellationToken cancellationToken = default);
+
+    /// <summary>Opens a file there is, and that is no link, to read; the caller disposes of the stream.</summary>
+    Task<Result<Stream>> OpenFileAsync(string file, CancellationToken cancellationToken = default);
 }

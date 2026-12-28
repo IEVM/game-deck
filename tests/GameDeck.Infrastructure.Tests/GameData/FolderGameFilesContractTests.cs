@@ -91,6 +91,24 @@ public sealed class FolderGameFilesContractTests : GameFilesContract, IDisposabl
         Directory.EnumerateFileSystemEntries(Path.Combine(_outside.FullName, "world")).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task Writes_and_reads_nothing_through_a_link()
+    {
+        File.WriteAllBytes(Path.Combine(_outside.FullName, "secret"), [1, 2, 3]);
+        CreateFolder("minecraft/data");
+        Directory.CreateSymbolicLink(Path.Combine(_root.FullName, "minecraft/data/elsewhere"), _outside.FullName);
+        File.CreateSymbolicLink(Path.Combine(_root.FullName, "minecraft/data/secret"), Path.Combine(_outside.FullName, "secret"));
+
+        (await Files.WriteFileAsync("minecraft/data/elsewhere/upload.zip", new MemoryStream([9]), 1, Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/data/elsewhere"));
+        (await Files.WriteFileAsync("minecraft/data/secret", new MemoryStream([9]), 1, Cancellation)).Error.ShouldBe(GameDataErrors.FolderTaken("minecraft/data/secret"));
+        (await Files.CreateFolderAsync("minecraft/data/elsewhere/upload", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/data/elsewhere"));
+        (await Files.OpenFileAsync("minecraft/data/secret", Cancellation)).Error.ShouldBe(GameDataErrors.FileMissing("minecraft/data/secret"));
+        (await Files.OpenFileAsync("minecraft/data/elsewhere/secret", Cancellation)).Error.ShouldBe(GameDataErrors.FileMissing("minecraft/data/elsewhere/secret"));
+
+        Directory.EnumerateFileSystemEntries(_outside.FullName).Select(Path.GetFileName).ShouldBe(["secret"]);
+        File.ReadAllBytes(Path.Combine(_outside.FullName, "secret")).ShouldBe([1, 2, 3]);
+    }
+
     // Permissions as Linux has them, where the panel runs.
     [Fact]
     [SupportedOSPlatform("linux")]
