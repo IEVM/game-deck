@@ -33,9 +33,20 @@ COPY deploy/ deploy/
 COPY .github/scripts/build-install.sh .github/scripts/
 RUN .github/scripts/build-install.sh "$GAMEDECK_VERSION" "$GAMEDECK_IMAGE:$GAMEDECK_VERSION" > /app/install.sh
 
-# restic, which makes the backups: one program without dependencies, taken from its own
-# image, with the licence it comes under.
-FROM restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a AS restic
+# restic, which makes the backups, built from the source of its release. Its own binaries
+# keep the Go they were built with until its next release, and the scan fails for every
+# fix Go has had since; built here, it gets the Go of this image, which Dependabot moves on.
+# The source is pinned by the checksum restic publishes in SHA256SUMS, signed with its
+# release key CF8F18F2844575973F79D4E191A6868BD3F7A907. golang.org/x/net goes to the
+# release with the fix that restic's own does not have yet.
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS restic
+ADD --checksum=sha256:7def5bbe05e62640f7b030b865b6f304701fd876f7836f5a6a603b56e1f4e30a \
+    https://github.com/restic/restic/releases/download/v0.20.0/restic-0.20.0.tar.gz /restic.tar.gz
+WORKDIR /restic
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+RUN tar --extract --gzip --file /restic.tar.gz --strip-components=1 \
+    && go get golang.org/x/net@v0.64.0 \
+    && go build -trimpath -ldflags "-s -w" -o /out/restic ./cmd/restic
 
 # Chiseled: no shell and no package manager, and it runs as a user without rights. The
 # "extra" variant brings time zones and culture data, for schedules in local time.
@@ -49,8 +60,8 @@ LABEL org.opencontainers.image.source="https://github.com/IEVM/game-deck" \
 WORKDIR /app
 COPY --from=build /app ./
 
-COPY --from=restic /usr/bin/restic /usr/local/bin/restic
-COPY deploy/licenses/restic.txt /usr/share/licenses/restic/LICENSE
+COPY --from=restic /out/restic /usr/local/bin/restic
+COPY --from=restic /restic/LICENSE /usr/share/licenses/restic/LICENSE
 ENV Backups__Restic=/usr/local/bin/restic
 
 # Everything the panel keeps, in a volume. The folder belongs to the app's user, so a new
