@@ -1,8 +1,4 @@
-using GameDeck.Core.Accounts;
-using GameDeck.Core.Catalog;
-using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
-using Microsoft.AspNetCore.Identity;
 
 namespace GameDeck.Core.GameData;
 
@@ -14,11 +10,7 @@ namespace GameDeck.Core.GameData;
 /// Both need the Files permission.
 /// </summary>
 public sealed class WorldRestores(
-    UserManager<User> users,
-    IServerStore servers,
-    ContainerMonitor containers,
-    ServerAccess access,
-    GameCatalog catalog,
+    WorldAccess access,
     IGameFiles files,
     UndoPoints undoPoints,
     ServerOperations operations,
@@ -27,7 +19,7 @@ public sealed class WorldRestores(
     /// <summary>The server's world, with its size if it is there, and its undo points, newest first.</summary>
     public async Task<Result<WorldUndoPoints>> ListAsync(Actor actor, ServerId id, CancellationToken cancellationToken = default)
     {
-        var found = await FindAsync(actor, id, cancellationToken);
+        var found = await access.FindAsync(actor, id, cancellationToken);
         if (!found.Succeeded)
         {
             return found.Error;
@@ -45,25 +37,19 @@ public sealed class WorldRestores(
     /// <param name="cancellationToken">Ends the checks before it begins.</param>
     public async Task<Result> RestoreAsync(Actor actor, ServerId id, string point, CancellationToken cancellationToken = default)
     {
-        var found = await FindAsync(actor, id, cancellationToken);
+        var found = await access.FindAsync(actor, id, cancellationToken);
         if (!found.Succeeded)
         {
             return found.Error;
         }
 
-        var (user, server, world) = found.Value;
+        var (user, server, world, _) = found.Value;
         if (!await undoPoints.HasAsync(world, point, cancellationToken))
         {
             return GameDataErrors.NotAnUndoPoint(point);
         }
 
-        var wasRunning = containers.StateOf(ServerSummary.Of(server)) switch
-        {
-            ServerState.Running => true,
-            ServerState.Stopped => false,
-            _ => (bool?)null,
-        };
-        if (wasRunning is not { } running)
+        if (access.IsRunning(server) is not { } running)
         {
             return WorldRestoreErrors.NotNow(server.Name);
         }
@@ -72,52 +58,6 @@ public sealed class WorldRestores(
         return operations.BeginWork(server, ServerOperation.Restore, user, () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
-    }
-
-    // The user, the server and where its world is, if the user may change it.
-    private async Task<Result<(User User, Server Server, string World)>> FindAsync(Actor actor, ServerId id, CancellationToken cancellationToken)
-    {
-        if (await users.FindActiveAsync(actor) is not { } user)
-        {
-            return ServerErrors.NotSignedIn;
-        }
-
-        if (await servers.FindAsync(id, cancellationToken) is not { } server)
-        {
-            return ServerErrors.NotFound;
-        }
-
-        if (containers.IsPartOfGameDeck(server.ContainerName))
-        {
-            return ServerErrors.PartOfGameDeck(server.ContainerName);
-        }
-
-        if (!await access.MayAsync(user, id, ServerPermissions.Files, cancellationToken))
-        {
-            return WorldRestoreErrors.NotAllowed(server.Name);
-        }
-
-        if (server.Game is not { } gameId)
-        {
-            return WorldRestoreErrors.NoGame(server.Name);
-        }
-
-        if (await catalog.FindAsync(gameId, cancellationToken) is not { } game)
-        {
-            return GameDataErrors.UnknownGame(gameId);
-        }
-
-        if (server.DataFolder is not { } dataFolder)
-        {
-            return WorldRestoreErrors.NoDataFolder(server.Name);
-        }
-
-        if (!files.IsAvailable)
-        {
-            return GameDataErrors.NoGameData;
-        }
-
-        return (user, server, GameFolder.World(dataFolder, game.World));
     }
 }
 
