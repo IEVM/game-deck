@@ -3,7 +3,7 @@
 # The panel's release image: the production host only, never the playground or the
 # simulation. Both base images are pinned by digest; Dependabot proposes new ones.
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 WORKDIR /src
 
 # Restore from the project files alone first, so a code change does not download the
