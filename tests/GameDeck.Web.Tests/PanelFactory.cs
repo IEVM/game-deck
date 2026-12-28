@@ -3,6 +3,7 @@ using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Containers;
 using GameDeck.Core.Updates;
+using GameDeck.Persistence.Secrets;
 using GameDeck.Simulation;
 using GameDeck.Testing;
 using Microsoft.AspNetCore.Hosting;
@@ -19,9 +20,9 @@ using Microsoft.Extensions.Time.Testing;
 namespace GameDeck.Web.Tests;
 
 /// <summary>
-/// The production host on a fresh database in its own temporary folder, with a clock the
-/// test controls and its log kept for assertions. Its containers, updater and releases are
-/// simulated, so the tests need neither Docker nor GitHub; the adapters have their own tests.
+/// The production host on a fresh database in its own temporary folder, with a secret key
+/// of its own unless made without, a clock the test controls, and its log kept for
+/// assertions. Its containers, updater and releases are simulated, so the tests need neither Docker nor GitHub; the adapters have their own tests.
 /// </summary>
 public sealed class PanelFactory : WebApplicationFactory<Program>
 {
@@ -36,15 +37,23 @@ public sealed class PanelFactory : WebApplicationFactory<Program>
     private bool _handedOver;
 
     public PanelFactory()
-        : this(Directory.CreateTempSubdirectory("gamedeck-web-tests-"), DateTimeOffset.UtcNow)
+        : this(Directory.CreateTempSubdirectory("gamedeck-web-tests-"), DateTimeOffset.UtcNow, SecretKey.Generate())
     {
     }
 
-    private PanelFactory(DirectoryInfo dataDirectory, DateTimeOffset now)
+    private PanelFactory(DirectoryInfo dataDirectory, DateTimeOffset now, string? secretKey)
     {
         _dataDirectory = dataDirectory;
         Clock = new FakeTimeProvider(now);
+        SecretKeyValue = secretKey;
     }
+
+    /// <summary>The panel's secret key, as install.sh writes it, or nothing for a panel without one.</summary>
+    public string? SecretKeyValue { get; }
+
+    /// <summary>A panel without a secret key, as in development or before install.sh made one.</summary>
+    public static PanelFactory WithoutSecretKey() =>
+        new(Directory.CreateTempSubdirectory("gamedeck-web-tests-"), DateTimeOffset.UtcNow, secretKey: null);
 
     public DirectoryInfo DataDirectory => _dataDirectory;
 
@@ -70,12 +79,15 @@ public sealed class PanelFactory : WebApplicationFactory<Program>
     /// Stops this panel and starts it again on the same data, as an update or a reboot
     /// would. The new panel owns the data folder from then on.
     /// </summary>
-    public async Task<PanelFactory> RestartAsync()
+    public Task<PanelFactory> RestartAsync() => RestartAsync(SecretKeyValue);
+
+    /// <summary>Restarts the panel, as <see cref="RestartAsync()"/> does, with another secret key, or none.</summary>
+    public async Task<PanelFactory> RestartAsync(string? secretKey)
     {
         var now = Clock.GetUtcNow();
         await base.DisposeAsync();
         _handedOver = true;
-        return new PanelFactory(_dataDirectory, now);
+        return new PanelFactory(_dataDirectory, now, secretKey);
     }
 
     /// <summary>Sets up the panel as its owner would, two-factor included; returns the authenticator key.</summary>
@@ -123,6 +135,14 @@ public sealed class PanelFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("DataDirectory", _dataDirectory.FullName);
+        if (SecretKeyValue is not null)
+        {
+            // In the data folder only to go away with it; install.sh keeps it outside.
+            var keyFile = Path.Combine(_dataDirectory.FullName, "secret-key");
+            File.WriteAllText(keyFile, SecretKeyValue + "\n");
+            builder.UseSetting("Secrets:KeyFile", keyFile);
+        }
+
         builder.ConfigureLogging(logging => logging.AddFakeLogging());
         builder.ConfigureTestServices(services =>
         {
