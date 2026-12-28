@@ -44,4 +44,6 @@ public enum ActivityAction
     CombinationSwitchFailed,
     GameUpdated,
     GameUpdateFailed,
+    WorldRestored,
+    WorldRestoreFailed,
 }
