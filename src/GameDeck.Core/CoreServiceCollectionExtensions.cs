@@ -76,6 +76,9 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<WorldAccess>();
         services.AddSingleton<WorldRestoreRun>();
         services.AddScoped<WorldRestores>();
+        services.AddSingleton(WorldUploadLimits.Default);
+        services.AddSingleton<WorldUploadRun>();
+        services.AddScoped<WorldUploads>();
 
         return services;
     }

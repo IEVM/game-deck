@@ -46,4 +46,6 @@ public enum ActivityAction
     GameUpdateFailed,
     WorldRestored,
     WorldRestoreFailed,
+    WorldUploaded,
+    WorldUploadFailed,
 }

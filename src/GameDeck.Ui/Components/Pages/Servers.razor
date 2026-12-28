@@ -525,7 +525,8 @@ else
         ServerOperation.Stop => "Stopping",
         ServerOperation.Restart => "Restarting",
         ServerOperation.Update => "Updating",
-        _ => "Restoring",
+        ServerOperation.Restore => "Restoring",
+        _ => "Replacing world",
     };
 
     private async Task RemoveAsync(ServerSummary server)

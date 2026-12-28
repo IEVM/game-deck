@@ -53,6 +53,8 @@ public static class ActivityText
             ActivityAction.GameUpdateFailed => $"Could not update the game of {entry.SubjectName}",
             ActivityAction.WorldRestored => $"Restored the world of {entry.SubjectName} from an undo point",
             ActivityAction.WorldRestoreFailed => $"Could not restore the world of {entry.SubjectName}",
+            ActivityAction.WorldUploaded => $"Replaced the world of {entry.SubjectName} with an upload",
+            ActivityAction.WorldUploadFailed => $"Could not replace the world of {entry.SubjectName} with an upload",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };
