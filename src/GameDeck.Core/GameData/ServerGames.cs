@@ -54,7 +54,7 @@ public sealed class ServerGames(
 
         var gameId = string.IsNullOrWhiteSpace(game) ? null : game.Trim();
         var folder = string.IsNullOrWhiteSpace(dataFolder) ? null : dataFolder.Trim().TrimEnd('/');
-        if (folder is not null && !GameFolder.IsInside(folder))
+        if (folder is not null && (folder.Length > Server.MaxDataFolderLength || !GameFolder.IsInside(folder)))
         {
             return GameDataErrors.InvalidFolder;
         }

@@ -231,6 +231,24 @@ public abstract class GameFilesContract
         (await Files.OpenFileAsync("minecraft/nothing/level.dat", Cancellation)).Error.ShouldBe(GameDataErrors.FileMissing("minecraft/nothing/level.dat"));
     }
 
+    [Fact]
+    public async Task Takes_paths_and_names_as_long_as_Linux_does()
+    {
+        CreateFolder("minecraft/data");
+        var path = "minecraft/data";
+        for (var depth = 0; depth < 4; depth++)
+        {
+            path += "/" + new string((char)('a' + depth), 100);
+            (await Files.CreateFolderAsync(path, Cancellation)).Succeeded.ShouldBeTrue();
+        }
+
+        var longest = $"{path}/{new string('z', GameFolder.MaxNameLength)}";
+        (await Files.WriteFileAsync(longest, new MemoryStream([1]), 1, Cancellation)).Value.ShouldBe(1);
+        (await Files.MeasureAsync("minecraft/data", Cancellation)).ShouldBe(1);
+        (await Files.WriteFileAsync($"{path}/{new string('z', GameFolder.MaxNameLength + 1)}", new MemoryStream([1]), 1, Cancellation)).Error
+            .ShouldBe(GameDataErrors.InvalidFolder);
+    }
+
     [Theory]
     [InlineData(".")]
     [InlineData("..")]
