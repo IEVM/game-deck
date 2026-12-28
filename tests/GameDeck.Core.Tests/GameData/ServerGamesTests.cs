@@ -70,6 +70,7 @@ public sealed class ServerGamesTests : IAsyncLifetime
     [InlineData("/srv/minecraft")]
     [InlineData("minecraft/../valheim")]
     [InlineData("minecraft\\data")]
+    [InlineData("minecraft/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
     public async Task Refuses_a_data_folder_outside_the_game_data_folder(string folder)
     {
         var minecraft = await AdoptAsync("Minecraft");
