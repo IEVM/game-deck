@@ -61,6 +61,7 @@ public static class ServerErrors
         ServerOperation.Start => "starting",
         ServerOperation.Stop => "stopping",
         ServerOperation.Restart => "restarting",
-        _ => "updating",
+        ServerOperation.Update => "updating",
+        _ => "restoring",
     };
 }

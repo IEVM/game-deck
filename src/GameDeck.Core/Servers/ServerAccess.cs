@@ -104,6 +104,11 @@ public sealed class ServerAccess(
             words.Add("logs");
         }
 
+        if (granted.HasFlag(ServerPermissions.Files))
+        {
+            words.Add("files");
+        }
+
         return words.Count > 0 ? string.Join(", ", words) : "nothing";
     }
 

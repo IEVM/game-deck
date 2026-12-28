@@ -17,7 +17,7 @@ Tailscale does not decide who signs in: everyone who reaches the panel still nee
 ## Accounts
 
 - **The owner** may do everything: add containers as servers, start, stop and read every server, manage friends' accounts and what they may do, read the activity log, and update GameDeck. The owner must use an authenticator app. A new panel can only be claimed with the one-time setup code it writes to its log, which only someone on the host can read.
-- **Friends** see only the servers the owner granted them something on, and may do only what was granted on each: start it (within the capacity rules), stop and restart it, which also lets them update its game, read its console. They cannot add servers, see other accounts, read the activity log or update GameDeck.
+- **Friends** see only the servers the owner granted them something on, and may do only what was granted on each: start it (within the capacity rules), stop and restart it, which also lets them update its game, read its console, and change its files, which lets them restore its world from an undo point, stopping and starting it for that. They cannot add servers, see other accounts, read the activity log or update GameDeck.
 
 Passwords, lockout, two-factor, sessions and forged requests are handled by ASP.NET Core Identity and the framework's antiforgery protection ([ADR 4](adr/0004-accounts-and-sign-in.md)). A disabled account or a reset password ends its sessions within a minute. Every account event, failed sign-ins included, goes in the activity log.
 

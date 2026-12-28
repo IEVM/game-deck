@@ -61,6 +61,26 @@ public sealed class PlaygroundHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_sample_owner_restores_Minecrafts_world_from_the_day_before()
+    {
+        await CreateBrowser().OpenAsync("/", Cancellation);
+        await using var scope = _playground.Services.CreateAsyncScope();
+        var owner = await scope.ServiceProvider.GetRequiredService<UserManager<User>>().FindByNameAsync("owner");
+        var actor = Actor.ForUser(owner!.UserId);
+        var minecraft = (await scope.ServiceProvider.GetRequiredService<ServerManagement>().ListAsync(actor, Cancellation)).Value.Single(server => server.Name == "Minecraft");
+        var restores = scope.ServiceProvider.GetRequiredService<WorldRestores>();
+        var points = (await restores.ListAsync(actor, minecraft.Id, Cancellation)).Value.Points;
+        points.Count.ShouldBe(2);
+
+        (await restores.RestoreAsync(actor, minecraft.Id, points[0].Folder, Cancellation)).Succeeded.ShouldBeTrue();
+
+        await Eventually.TrueAsync(() => _playground.Services.GetRequiredService<ServerOperations>().Find(minecraft.Id) is null);
+        var logged = (await _playground.Services.GetRequiredService<IActivityLog>().ListRecentAsync(1, Cancellation)).Single();
+        logged.Action.ShouldBe(ActivityAction.WorldRestored);
+        logged.Details.ShouldStartWith($"put back {points[0].Folder}; the world before is undo point minecraft/data/world.backup-");
+    }
+
+    [Fact]
     public async Task View_as_switches_to_the_sample_friend_who_cannot_manage_users()
     {
         var browser = CreateBrowser();
