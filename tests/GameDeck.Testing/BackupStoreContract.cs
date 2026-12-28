@@ -1,0 +1,148 @@
+using GameDeck.Core.Backups;
+using GameDeck.Core.Servers;
+using Shouldly;
+using Xunit;
+
+namespace GameDeck.Testing;
+
+/// <summary>
+/// What every <see cref="IBackupStore"/> must do, run against restic and against the
+/// simulated store. A test class inherits this, says where new repositories go, and how to
+/// put files into a game data folder of its own, which starts empty.
+/// </summary>
+public abstract class BackupStoreContract
+{
+    protected const string World = "minecraft/data/world";
+
+    protected static readonly ServerId Minecraft = new(Guid.Parse("8d4c6f0e-0b7a-4f53-9a0e-2f1d3c4b5a69"));
+    protected static readonly ServerId Valheim = new(Guid.Parse("1f0e9d8c-7b6a-4c5d-8e3f-a2b1c0d9e8f7"));
+
+    // Whole seconds, as a backup keeps the time.
+    protected static readonly DateTimeOffset Noon = new(2026, 12, 14, 12, 0, 0, TimeSpan.Zero);
+
+    protected static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    protected abstract IBackupStore Store { get; }
+
+    /// <summary>A location no repository is in yet, of its own for each call.</summary>
+    protected abstract BackupLocation NewLocation();
+
+    /// <summary>Puts a file of that many bytes there, and the folders it is in.</summary>
+    protected abstract void CreateFile(string path, int size);
+
+    [Fact]
+    public async Task Makes_a_repository_where_there_is_none_and_opens_it()
+    {
+        var repository = new BackupRepository(NewLocation(), "correct horse battery staple");
+
+        (await Store.OpenAsync(repository, Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
+        (await Store.CreateAsync(repository, Cancellation)).Succeeded.ShouldBeTrue();
+
+        (await Store.OpenAsync(repository, Cancellation)).Succeeded.ShouldBeTrue();
+        (await Store.ListAsync(repository, server: null, Cancellation)).Value.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Leaves_a_repository_that_is_there_alone()
+    {
+        var repository = await CreateAsync();
+
+        var again = await Store.CreateAsync(repository with { Password = "another password" }, Cancellation);
+
+        again.Error!.Code.ShouldBe(BackupErrors.AlreadyThereCode);
+        (await Store.OpenAsync(repository, Cancellation)).Succeeded.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Opens_a_repository_only_with_its_password()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 10);
+        var wrong = repository with { Password = "not the password" };
+
+        (await Store.OpenAsync(wrong, Cancellation)).Error!.Code.ShouldBe(BackupErrors.WrongPasswordCode);
+        (await Store.ListAsync(wrong, server: null, Cancellation)).Error!.Code.ShouldBe(BackupErrors.WrongPasswordCode);
+        (await Store.BackUpAsync(wrong, Request(Minecraft, World), Cancellation)).Error!.Code.ShouldBe(BackupErrors.WrongPasswordCode);
+    }
+
+    [Fact]
+    public async Task Backs_up_a_folder_and_says_what_it_holds()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        CreateFile($"{World}/region/r.0.0.mca", 4000);
+        CreateFile("minecraft/data/server.properties", 100);
+
+        var made = await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation);
+
+        made.Succeeded.ShouldBeTrue(made.Error?.Message);
+        var snapshot = made.Value;
+        snapshot.Id.ShouldNotBeEmpty();
+        snapshot.ShouldBe(new BackupSnapshot(snapshot.Id, Minecraft, World, BackupReason.ByHand, Noon, 5000));
+        (await Store.ListAsync(repository, server: null, Cancellation)).Value.ShouldBe([snapshot]);
+    }
+
+    [Fact]
+    public async Task Lists_the_backups_of_one_server_or_all_newest_first()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 10);
+        CreateFile("valheim/data/worlds_local/dedicated.db", 20);
+
+        var first = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+        var valheim = (await Store.BackUpAsync(repository, Request(Valheim, "valheim/data/worlds_local", Noon.AddHours(1), BackupReason.Scheduled), Cancellation)).Value;
+        var second = (await Store.BackUpAsync(repository, Request(Minecraft, World, Noon.AddHours(2), BackupReason.BeforeUpdate), Cancellation)).Value;
+
+        (await Store.ListAsync(repository, Minecraft, Cancellation)).Value.ShouldBe([second, first]);
+        (await Store.ListAsync(repository, server: null, Cancellation)).Value.ShouldBe([second, valheim, first]);
+        second.Reason.ShouldBe(BackupReason.BeforeUpdate);
+        valheim.Reason.ShouldBe(BackupReason.Scheduled);
+        valheim.Size.ShouldBe(20);
+    }
+
+    [Fact]
+    public async Task Keeps_the_time_to_the_second()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 10);
+
+        var made = await Store.BackUpAsync(repository, Request(Minecraft, World, Noon.AddMilliseconds(750)), Cancellation);
+
+        made.Value.At.ShouldBe(Noon);
+    }
+
+    [Fact]
+    public async Task Backs_up_only_a_folder_there_is_into_a_repository_there_is()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 10);
+
+        (await Store.BackUpAsync(repository, Request(Minecraft, "minecraft/data/missing"), Cancellation)).Error!.Code.ShouldBe(BackupErrors.NoFolderCode);
+        var nowhere = new BackupRepository(NewLocation(), repository.Password);
+        (await Store.BackUpAsync(nowhere, Request(Minecraft, World), Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
+        (await Store.ListAsync(nowhere, server: null, Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
+        (await Store.ListAsync(repository, server: null, Cancellation)).Value.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Never_shows_its_secrets()
+    {
+        var b2 = new B2BackupLocation("homelab-backups", "gamedeck", "0051a2b3c4d5e6f0000000001", "K005secretsecretsecret");
+        var repository = new BackupRepository(b2, "correct horse battery staple");
+
+        repository.ToString().ShouldBe("the folder gamedeck of the B2 bucket homelab-backups");
+        b2.ToString().ShouldNotContain("K005");
+        BackupErrors.WrongPassword(b2).Message.ShouldNotContain("K005");
+    }
+
+    protected async Task<BackupRepository> CreateAsync()
+    {
+        var repository = new BackupRepository(NewLocation(), "correct horse battery staple");
+        var created = await Store.CreateAsync(repository, Cancellation);
+        created.Succeeded.ShouldBeTrue(created.Error?.Message);
+        return repository;
+    }
+
+    protected static BackupRequest Request(ServerId server, string folder, DateTimeOffset? at = null, BackupReason reason = BackupReason.ByHand) =>
+        new(server, folder, reason, at ?? Noon);
+}

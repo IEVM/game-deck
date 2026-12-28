@@ -1,8 +1,10 @@
+using GameDeck.Core.Backups;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Containers;
 using GameDeck.Core.GameData;
 using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
+using GameDeck.Simulation.Backups;
 using GameDeck.Simulation.Catalog;
 using GameDeck.Simulation.Containers;
 using GameDeck.Simulation.GameData;
@@ -35,6 +37,8 @@ public static class SimulationServiceCollectionExtensions
         services.AddSingleton<ICatalogFeed>(provider => provider.GetRequiredService<SimulatedCatalogFeed>());
         services.AddSingleton<SimulatedGameFiles>();
         services.AddSingleton<IGameFiles>(provider => provider.GetRequiredService<SimulatedGameFiles>());
+        services.AddSingleton<SimulatedBackupStore>();
+        services.AddSingleton<IBackupStore>(provider => provider.GetRequiredService<SimulatedBackupStore>());
 
         return services;
     }
