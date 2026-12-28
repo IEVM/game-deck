@@ -1,9 +1,11 @@
 using Docker.DotNet;
+using GameDeck.Core.Backups;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Containers;
 using GameDeck.Core.GameData;
 using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
+using GameDeck.Infrastructure.Backups;
 using GameDeck.Infrastructure.Catalog;
 using GameDeck.Infrastructure.Containers;
 using GameDeck.Infrastructure.GameData;
@@ -16,7 +18,7 @@ namespace GameDeck.Infrastructure;
 
 public static class InfrastructureServiceCollectionExtensions
 {
-    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the host, the updater, GitHub, the catalog's folder and the game data folder.</summary>
+    /// <summary>Adds the services of GameDeck.Infrastructure: adapters to the real world, such as Docker, the host, the updater, GitHub, the catalog's folder, the game data folder and restic.</summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -49,6 +51,13 @@ public static class InfrastructureServiceCollectionExtensions
             .Validate(options => options.Directory is null || Directory.Exists(options.Directory), "GameData:Directory must be a folder that is there; compose.yaml mounts it.")
             .ValidateOnStart();
         services.AddSingleton<IGameFiles, FolderGameFiles>();
+
+        services.AddOptions<BackupOptions>()
+            .BindConfiguration(BackupOptions.Section)
+            .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "Backups:Directory must be a full path, such as /backups.")
+            .Validate(options => options.CacheDirectory is null || Path.IsPathFullyQualified(options.CacheDirectory), "Backups:CacheDirectory must be a full path.")
+            .ValidateOnStart();
+        services.AddSingleton<IBackupStore, ResticBackupStore>();
 
         // One client for as long as the panel runs, which opens new connections now and
         // then, so it follows changes to GitHub's addresses.

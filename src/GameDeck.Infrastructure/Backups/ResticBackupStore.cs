@@ -1,0 +1,276 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using GameDeck.Core;
+using GameDeck.Core.Backups;
+using GameDeck.Core.GameData;
+using GameDeck.Core.Servers;
+using GameDeck.Infrastructure.GameData;
+using Microsoft.Extensions.Options;
+
+namespace GameDeck.Infrastructure.Backups;
+
+/// <summary>
+/// Backups with restic, run as a program of its own for each request. It gets an environment
+/// of its own too, with nothing of the panel's: the repository, its password and the key
+/// that reaches it go in as the variables restic reads, never as arguments, which other
+/// users of the host could see. Every backup says which server it is of and why it was
+/// made in its tags, and is made as host <see cref="Host"/>, so each backup of a folder
+/// builds on the last whatever the panel's container is called.
+/// </summary>
+public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<GameDataOptions> gameData, IGameFiles files) : IBackupStore
+{
+    /// <summary>The host every backup is made as.</summary>
+    public const string Host = "gamedeck";
+
+    private const string ServerTag = "gamedeck-server=";
+    private const string ReasonTag = "gamedeck-reason=";
+
+    // restic's exit codes, since 0.17.
+    private const int MissingRepository = 10;
+    private const int Locked = 11;
+    private const int WrongPassword = 12;
+    private const int SomeFilesUnread = 3;
+
+    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
+
+    public async Task<Result> OpenAsync(BackupRepository repository, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+
+        var ran = await RunAsync(repository, ["cat", "config"], cancellationToken);
+        return ran.Succeeded ? Result.Success() : ran.Error;
+    }
+
+    public async Task<Result> CreateAsync(BackupRepository repository, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+
+        // init on a repository that is there fails too, but says so only in words.
+        var there = await RunAsync(repository, ["cat", "config"], cancellationToken);
+        if (there.Succeeded || there.Error.Code == BackupErrors.WrongPasswordCode)
+        {
+            return BackupErrors.AlreadyThere(repository.Location);
+        }
+
+        if (there.Error.Code != BackupErrors.MissingCode)
+        {
+            return there.Error;
+        }
+
+        var made = await RunAsync(repository, ["init"], cancellationToken);
+        return made.Succeeded ? Result.Success() : made.Error;
+    }
+
+    public async Task<Result<BackupSnapshot>> BackUpAsync(BackupRepository repository, BackupRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var opened = await OpenAsync(repository, cancellationToken);
+        if (!opened.Succeeded)
+        {
+            return opened.Error;
+        }
+
+        if (gameData.Value.Directory is not { } root || !GameFolder.IsInside(request.Folder) || !await files.FolderExistsAsync(request.Folder, cancellationToken))
+        {
+            return BackupErrors.NoFolder(request.Folder);
+        }
+
+        var at = request.At.ToUniversalTime();
+        var ran = await RunAsync(
+            repository,
+            [
+                "backup", "--json", "--host", Host,
+                "--time", at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                "--tag", ServerTag + request.Server.Value.ToString("D"),
+                "--tag", ReasonTag + request.Reason,
+                "--", Path.Combine(root, request.Folder),
+            ],
+            cancellationToken);
+        if (!ran.Succeeded)
+        {
+            return ran.Error;
+        }
+
+        var summary = ran.Value.Split('\n')
+            .Where(line => line.StartsWith('{'))
+            .Select(line => JsonSerializer.Deserialize<BackupMessage>(line, _json))
+            .LastOrDefault(message => message?.MessageType == "summary");
+        if (summary?.SnapshotId is not { } id)
+        {
+            return BackupErrors.Failed(repository.Location, "restic said nothing of the backup it made.");
+        }
+
+        return new BackupSnapshot(id, request.Server, request.Folder, request.Reason, at.AddTicks(-(at.Ticks % TimeSpan.TicksPerSecond)), summary.TotalBytesProcessed);
+    }
+
+    public async Task<Result<IReadOnlyList<BackupSnapshot>>> ListAsync(BackupRepository repository, ServerId? server, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+
+        List<string> arguments = ["snapshots", "--json", "--host", Host];
+        if (server is { } only)
+        {
+            arguments.AddRange(["--tag", ServerTag + only.Value.ToString("D")]);
+        }
+
+        var ran = await RunAsync(repository, arguments, cancellationToken);
+        if (!ran.Succeeded)
+        {
+            return ran.Error;
+        }
+
+        var root = gameData.Value.Directory;
+        IReadOnlyList<BackupSnapshot> snapshots = [.. (JsonSerializer.Deserialize<List<Snapshot>>(ran.Value, _json) ?? [])
+            .Select(snapshot => ToBackup(snapshot, root))
+            .OfType<BackupSnapshot>()
+            .OrderByDescending(snapshot => snapshot.At)];
+        return Result.Success(snapshots);
+    }
+
+    // A snapshot the panel made, or nothing for one someone else put in the repository.
+    private static BackupSnapshot? ToBackup(Snapshot snapshot, string? root)
+    {
+        var tags = snapshot.Tags ?? [];
+        var server = tags.Where(tag => tag.StartsWith(ServerTag, StringComparison.Ordinal)).Select(tag => Guid.TryParse(tag.AsSpan(ServerTag.Length), out var id) ? id : (Guid?)null).FirstOrDefault();
+        var reason = tags.Where(tag => tag.StartsWith(ReasonTag, StringComparison.Ordinal)).Select(tag => Enum.TryParse<BackupReason>(tag.AsSpan(ReasonTag.Length), out var why) ? why : (BackupReason?)null).FirstOrDefault();
+        if (server is not { } id || reason is not { } why || snapshot.Paths is not [var path])
+        {
+            return null;
+        }
+
+        var folder = root is not null && path.StartsWith(Path.TrimEndingDirectorySeparator(root) + "/", StringComparison.Ordinal)
+            ? path[(Path.TrimEndingDirectorySeparator(root).Length + 1)..]
+            : path;
+        return new BackupSnapshot(snapshot.Id, new ServerId(id), folder, why, snapshot.Time.ToUniversalTime(), snapshot.Summary?.TotalBytesProcessed ?? 0);
+    }
+
+    /// <summary>Runs restic on the repository; what it wrote, or what went wrong in the panel's terms.</summary>
+    private async Task<Result<string>> RunAsync(BackupRepository repository, List<string> arguments, CancellationToken cancellationToken)
+    {
+        var start = Start(repository, arguments);
+        if (!start.Succeeded)
+        {
+            return start.Error;
+        }
+
+        using var process = new Process { StartInfo = start.Value };
+        try
+        {
+            process.Start();
+        }
+        catch (System.ComponentModel.Win32Exception exception)
+        {
+            return BackupErrors.Unreachable(repository.Location, $"restic does not run here ({exception.Message}).");
+        }
+
+        try
+        {
+            process.StandardInput.Close();
+            var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var error = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken);
+            var said = await output;
+            var reason = Reason(await error);
+            return process.ExitCode switch
+            {
+                0 => said,
+                MissingRepository => BackupErrors.Missing(repository.Location),
+                WrongPassword => BackupErrors.WrongPassword(repository.Location),
+                Locked => BackupErrors.Failed(repository.Location, $"another restic is using the repository. {reason}"),
+                SomeFilesUnread => BackupErrors.Failed(repository.Location, $"restic could not read every file, so the backup it made is not whole. {reason}"),
+                _ when arguments[0] == "backup" => BackupErrors.Failed(repository.Location, reason),
+                _ => BackupErrors.Unreachable(repository.Location, reason),
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            // restic leaves its lock behind if killed; the next run sees it is stale.
+            process.Kill(entireProcessTree: true);
+            throw;
+        }
+    }
+
+    private Result<ProcessStartInfo> Start(BackupRepository repository, List<string> arguments)
+    {
+        var settings = options.Value;
+        var start = new ProcessStartInfo(settings.Restic)
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.Environment.Clear();
+        start.Environment["RESTIC_PASSWORD"] = repository.Password;
+
+        // --time is read in the program's own time zone.
+        start.Environment["TZ"] = "UTC";
+        switch (repository.Location)
+        {
+            case FolderBackupLocation folder:
+                if (settings.Directory is not { } backups)
+                {
+                    return BackupErrors.Unreachable(folder, "the panel has no backups folder. install.sh mounts one with --backups.");
+                }
+
+                if (!GameFolder.IsInside(folder.Folder))
+                {
+                    return BackupErrors.Unreachable(folder, "that is not a folder inside the backups folder.");
+                }
+
+                start.Environment["RESTIC_REPOSITORY"] = Path.Combine(backups, folder.Folder);
+                break;
+
+            case B2BackupLocation b2:
+                start.Environment["RESTIC_REPOSITORY"] = $"b2:{b2.Bucket}:{b2.Path}";
+                start.Environment["B2_ACCOUNT_ID"] = b2.KeyId;
+                start.Environment["B2_ACCOUNT_KEY"] = b2.Key;
+                break;
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(repository), repository.Location, "A kind of location restic is not set up for.");
+        }
+
+        if (settings.CacheDirectory is { } cache)
+        {
+            start.Environment["RESTIC_CACHE_DIR"] = cache;
+        }
+        else
+        {
+            start.ArgumentList.Add("--no-cache");
+        }
+
+        foreach (var argument in arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        return start;
+    }
+
+    // restic's last words, without its "Fatal: ".
+    private static string Reason(string error)
+    {
+        var last = error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault();
+        if (string.IsNullOrEmpty(last))
+        {
+            return "restic gave no reason.";
+        }
+
+        last = last.StartsWith("Fatal: ", StringComparison.Ordinal) ? last["Fatal: ".Length..] : last;
+        return last.EndsWith('.') ? last : last + ".";
+    }
+
+    private sealed record BackupMessage(
+        [property: JsonPropertyName("message_type")] string? MessageType,
+        [property: JsonPropertyName("snapshot_id")] string? SnapshotId,
+        [property: JsonPropertyName("total_bytes_processed")] long TotalBytesProcessed);
+
+    private sealed record Snapshot(string Id, DateTimeOffset Time, IReadOnlyList<string>? Paths, IReadOnlyList<string>? Tags, SnapshotSummary? Summary);
+
+    private sealed record SnapshotSummary([property: JsonPropertyName("total_bytes_processed")] long TotalBytesProcessed);
+}

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # The panel's release image: the production host only, never the playground or the
-# simulation. Both base images are pinned by digest; Dependabot proposes new ones.
+# simulation. Every image it takes from is pinned by digest; Dependabot proposes new ones.
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 WORKDIR /src
@@ -33,6 +33,10 @@ COPY deploy/ deploy/
 COPY .github/scripts/build-install.sh .github/scripts/
 RUN .github/scripts/build-install.sh "$GAMEDECK_VERSION" "$GAMEDECK_IMAGE:$GAMEDECK_VERSION" > /app/install.sh
 
+# restic, which makes the backups: one program without dependencies, taken from its own
+# image, with the licence it comes under.
+FROM restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a AS restic
+
 # Chiseled: no shell and no package manager, and it runs as a user without rights. The
 # "extra" variant brings time zones and culture data, for schedules in local time.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra@sha256:62902a8f21a98ade71a906ba685357939da9c385528ca7b36a3708f04e676e7f
@@ -44,6 +48,10 @@ LABEL org.opencontainers.image.source="https://github.com/IEVM/game-deck" \
 
 WORKDIR /app
 COPY --from=build /app ./
+
+COPY --from=restic /usr/bin/restic /usr/local/bin/restic
+COPY deploy/licenses/restic.txt /usr/share/licenses/restic/LICENSE
+ENV Backups__Restic=/usr/local/bin/restic
 
 # Everything the panel keeps, in a volume. The folder belongs to the app's user, so a new
 # volume does too.
