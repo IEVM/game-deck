@@ -11,10 +11,12 @@ using GameDeck.Persistence.Activity;
 using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Catalog;
 using GameDeck.Persistence.Combinations;
+using GameDeck.Persistence.Secrets;
 using GameDeck.Persistence.Servers;
 using GameDeck.Persistence.Updates;
 using GameDeck.Persistence.Usage;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,7 +28,8 @@ public static class PersistenceServiceCollectionExtensions
     /// <summary>
     /// Adds the services of GameDeck.Persistence: the SQLite database, Identity's account
     /// storage, the servers, the capacity limits, the activity log, the catalog versions, and the cookie keys,
-    /// which are kept in the database so sign-ins survive restarts and updates.
+    /// which are kept in the database so sign-ins survive restarts and updates, encrypted with
+    /// the panel's secret key when it has one.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="connectionString">A SQLite connection string, such as <c>Data Source=/data/gamedeck.db</c>.</param>
@@ -47,6 +50,23 @@ public static class PersistenceServiceCollectionExtensions
         services.AddDataProtection()
             .SetApplicationName("GameDeck")
             .PersistKeysToDbContext<GameDeckDbContext>();
+
+        // With a secret key, Data Protection's keys are stored encrypted with it; see
+        // docs/security.md. The host says where the key file is. A key file that is set must
+        // hold a key, or the panel does not start.
+        services.AddOptions<SecretKeyOptions>()
+            .Validate(
+                options => options.KeyFile is null || SecretKey.TryRead(options.KeyFile, out _),
+                "Secrets:KeyFile must be a file the panel can read, holding 32 bytes in base64, as install.sh makes it.")
+            .ValidateOnStart();
+        services.AddSingleton<PanelSecretKey>();
+        services.AddOptions<KeyManagementOptions>().Configure<PanelSecretKey>((options, secret) =>
+        {
+            if (secret.Key is { } key)
+            {
+                options.XmlEncryptor = new SecretKeyXmlEncryptor(key);
+            }
+        });
 
         services.AddSingleton<IAccountDirectory, AccountDirectory>();
         services.AddSingleton<IServerStore, ServerStore>();

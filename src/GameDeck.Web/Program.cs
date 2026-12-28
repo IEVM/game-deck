@@ -3,6 +3,7 @@ using GameDeck.Core.Servers;
 using GameDeck.Infrastructure;
 using GameDeck.Infrastructure.Backups;
 using GameDeck.Persistence;
+using GameDeck.Persistence.Secrets;
 using GameDeck.Ui;
 using GameDeck.Web.Accounts;
 using GameDeck.Web.Catalog;
@@ -52,6 +53,9 @@ builder.Services
     .AddPersistence(database.ToString())
     .AddInfrastructure()
     .AddUi();
+
+// The panel's secret key, in the file install.sh makes; see docs/security.md.
+builder.Services.Configure<SecretKeyOptions>(builder.Configuration.GetSection(SecretKeyOptions.Section));
 
 // restic keeps what it knows of each repository with the panel's data, unless told otherwise.
 builder.Services.PostConfigure<BackupOptions>(options => options.CacheDirectory ??= Path.Combine(dataDirectory, "restic-cache"));
