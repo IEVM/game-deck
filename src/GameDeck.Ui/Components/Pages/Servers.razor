@@ -141,7 +141,7 @@ else
 
                         // Its world and undo points, for whoever may change its files; restoring one waits until nothing else goes on with it.
                         var canSeeWorld = !own && _worlds.GetValueOrDefault(server.Id) is { WorldFolder: not null } && allowed.HasFlag(ServerPermissions.Files);
-                        var canRestore = idle && state is (ServerState.Running or ServerState.Stopped);
+                        var canChangeWorld = idle && state is (ServerState.Running or ServerState.Stopped);
 
                         // Unknown while Docker cannot be asked; starting then says why it cannot.
                         var counted = _forecast is not { } forecast || forecast.Counts(server.Id);
@@ -184,7 +184,7 @@ else
                             }
                             @if (canSeeWorld)
                             {
-                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Public" OnClick="() => WorldAsync(server, state == ServerState.Running, canRestore)" data-world-button>World…</MudButton>
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Public" OnClick="() => WorldAsync(server, state == ServerState.Running, canChangeWorld)" data-world-button>World…</MudButton>
                             }
                             @if (canReadLogs)
                             {
@@ -503,14 +503,14 @@ else
         }
     }
 
-    private Task WorldAsync(ServerSummary server, bool running, bool canRestore) =>
+    private Task WorldAsync(ServerSummary server, bool running, bool canChange) =>
         Dialogs.ShowAsync<WorldDialog>($"World of {server.Name}", new DialogParameters<WorldDialog>
         {
             { dialog => dialog.Server, server.Id },
             { dialog => dialog.ServerName, server.Name },
             { dialog => dialog.Running, running },
-            { dialog => dialog.CanRestore, canRestore },
-        }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+            { dialog => dialog.CanChange, canChange },
+        }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
 
     /// <summary>Begins an operation; it runs on after this returns, and the card follows it.</summary>
     private async Task ControlAsync(Func<ServerControl, Task<Result>> operation)

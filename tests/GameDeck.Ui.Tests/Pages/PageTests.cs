@@ -11,6 +11,7 @@ using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using GameDeck.Testing;
 using GameDeck.Ui.Accounts;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor.Services;
 
@@ -39,6 +40,9 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         Owner = await Panel.CreateOwnerAsync();
 
         Services.AddMudServices();
+
+        // The token a page renders for its forms and the upload; the host checks it, not bUnit.
+        Services.AddSingleton<AntiforgeryStateProvider, PageToken>();
         JSInterop.Mode = JSRuntimeMode.Loose;
 
         // Singletons, such as the container monitor, come straight from the panel. A page's
@@ -100,6 +104,11 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
     private void UsesScoped<TService>()
         where TService : class =>
         Services.AddScoped(services => services.GetRequiredService<PanelScope>().Scope.ServiceProvider.GetRequiredService<TService>());
+
+    private sealed class PageToken : AntiforgeryStateProvider
+    {
+        public override AntiforgeryRequestToken GetAntiforgeryToken() => new("page-token", "__RequestVerificationToken");
+    }
 
     private sealed class PanelScope(AsyncServiceScope scope) : IAsyncDisposable
     {

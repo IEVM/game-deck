@@ -14,7 +14,7 @@ using MudBlazor;
 namespace GameDeck.Ui.Tests.Pages;
 
 /// <summary>
-/// Restoring a server's world from its card: Valheim, with its world in
+/// A server's world from its card, restored and uploaded: Valheim, with its world in
 /// valheim/data/worlds_local and an undo point of it from the day before.
 /// </summary>
 public sealed partial class ServersPageTests
@@ -92,7 +92,7 @@ public sealed partial class ServersPageTests
     }
 
     [Fact]
-    public async Task A_world_is_restored_only_while_the_server_runs_or_is_stopped()
+    public async Task A_world_is_restored_or_uploaded_only_while_the_server_runs_or_is_stopped()
     {
         await ValheimAsync(ContainerState.Paused);
         var dialogs = Render<MudDialogProvider>();
@@ -102,6 +102,8 @@ public sealed partial class ServersPageTests
 
         dialogs.WaitForElement("[data-hint]");
         ButtonIn(dialogs.Find($"[data-point='{ValheimYesterday}']"), "Restore").HasAttribute("disabled").ShouldBeTrue();
+        dialogs.Find("[data-upload] input[type=file]").HasAttribute("disabled").ShouldBeTrue();
+        ButtonIn(dialogs.Find("[data-upload]"), "Upload").HasAttribute("disabled").ShouldBeTrue();
     }
 
     [Fact]
