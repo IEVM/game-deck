@@ -175,6 +175,62 @@ public abstract class GameFilesContract
         (await Files.DeleteFilesAsync("enshrouded/data/nothing", "*", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("enshrouded/data/nothing"));
     }
 
+    [Fact]
+    public async Task Writes_a_new_file_and_reads_it_back()
+    {
+        CreateFolder("minecraft/data");
+        var bytes = Enumerable.Range(0, 1000).Select(number => (byte)number).ToArray();
+
+        (await Files.WriteFileAsync("minecraft/data/upload.zip", new MemoryStream(bytes), 1000, Cancellation)).Value.ShouldBe(1000);
+
+        (await Files.MeasureAsync("minecraft/data", Cancellation)).ShouldBe(1000);
+        await using var read = (await Files.OpenFileAsync("minecraft/data/upload.zip", Cancellation)).Value;
+        using var copy = new MemoryStream();
+        await read.CopyToAsync(copy, Cancellation);
+        copy.ToArray().ShouldBe(bytes);
+    }
+
+    [Fact]
+    public async Task Keeps_nothing_of_a_file_that_holds_more_than_allowed()
+    {
+        CreateFolder("minecraft/data");
+
+        (await Files.WriteFileAsync("minecraft/data/upload.zip", new MemoryStream(new byte[1000]), 999, Cancellation)).Error
+            .ShouldBe(GameDataErrors.TooLarge("minecraft/data/upload.zip", 999));
+
+        (await Files.HasFileAsync("minecraft/data", "upload.zip", Cancellation)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Makes_files_and_folders_only_where_nothing_is_yet_in_a_folder_there_is()
+    {
+        CreateFile("minecraft/data/world/level.dat", 3);
+
+        (await Files.CreateFolderAsync("minecraft/data/.upload", Cancellation)).Succeeded.ShouldBeTrue();
+        (await Files.FolderExistsAsync("minecraft/data/.upload", Cancellation)).ShouldBeTrue();
+        (await Files.CreateFolderAsync(".upload", Cancellation)).Succeeded.ShouldBeTrue();
+        (await Files.CreateFolderAsync("minecraft/data/world", Cancellation)).Error.ShouldBe(GameDataErrors.FolderTaken("minecraft/data/world"));
+        (await Files.CreateFolderAsync("minecraft/data/world/level.dat", Cancellation)).Error.ShouldBe(GameDataErrors.FolderTaken("minecraft/data/world/level.dat"));
+        (await Files.CreateFolderAsync("minecraft/nothing/upload", Cancellation)).Error.ShouldBe(GameDataErrors.FolderMissing("minecraft/nothing"));
+        (await Files.WriteFileAsync("minecraft/data/world/level.dat", new MemoryStream(new byte[5]), 5, Cancellation)).Error
+            .ShouldBe(GameDataErrors.FolderTaken("minecraft/data/world/level.dat"));
+        (await Files.WriteFileAsync("minecraft/data/world", new MemoryStream(new byte[5]), 5, Cancellation)).Error
+            .ShouldBe(GameDataErrors.FolderTaken("minecraft/data/world"));
+        (await Files.WriteFileAsync("minecraft/nothing/upload.zip", new MemoryStream(new byte[5]), 5, Cancellation)).Error
+            .ShouldBe(GameDataErrors.FolderMissing("minecraft/nothing"));
+        (await Files.MeasureAsync("minecraft/data/world", Cancellation)).ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Opens_only_a_file_there_is()
+    {
+        CreateFile("minecraft/data/world/level.dat", 3);
+
+        (await Files.OpenFileAsync("minecraft/data/world/session.lock", Cancellation)).Error.ShouldBe(GameDataErrors.FileMissing("minecraft/data/world/session.lock"));
+        (await Files.OpenFileAsync("minecraft/data/world", Cancellation)).Error.ShouldBe(GameDataErrors.FileMissing("minecraft/data/world"));
+        (await Files.OpenFileAsync("minecraft/nothing/level.dat", Cancellation)).Error.ShouldBe(GameDataErrors.FileMissing("minecraft/nothing/level.dat"));
+    }
+
     [Theory]
     [InlineData(".")]
     [InlineData("..")]
@@ -191,6 +247,9 @@ public abstract class GameFilesContract
         (await Files.MeasureAsync(path, Cancellation)).ShouldBe(0);
         (await Files.DeleteFolderAsync(path, Cancellation)).Error.ShouldBe(GameDataErrors.InvalidFolder);
         (await Files.DeleteFilesAsync(path, "*", Cancellation)).Error.ShouldBe(GameDataErrors.InvalidFolder);
+        (await Files.CreateFolderAsync(path, Cancellation)).Error.ShouldBe(GameDataErrors.InvalidFolder);
+        (await Files.WriteFileAsync(path, new MemoryStream(new byte[1]), 1, Cancellation)).Error.ShouldBe(GameDataErrors.InvalidFolder);
+        (await Files.OpenFileAsync(path, Cancellation)).Error.ShouldBe(GameDataErrors.InvalidFolder);
         (await Files.HasFileAsync("minecraft", "level.dat", Cancellation)).ShouldBeTrue();
     }
 }
