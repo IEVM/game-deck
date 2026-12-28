@@ -66,6 +66,15 @@ public sealed class SimulatedGameFiles : IGameFiles
         }
     }
 
+    /// <summary>The files there are, with how many bytes each holds.</summary>
+    public IReadOnlyDictionary<string, long> Sizes()
+    {
+        lock (_lock)
+        {
+            return _files.ToDictionary(file => file.Key, file => file.Value.Size, StringComparer.Ordinal);
+        }
+    }
+
     /// <summary>From now on, copying, moving or deleting anything to or at this path fails, as a full or broken disk would.</summary>
     public void RefuseChangesTo(string path)
     {
