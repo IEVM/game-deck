@@ -120,6 +120,12 @@ user=$(cd "$dir" && docker container inspect --format '{{.Config.User}}' "$(dock
 grep -q "open https://deck.example.ts.net/account/setup and enter the setup code [A-Z0-9-]" "$work/output" \
   || fail "install.sh did not show the setup code and the address."
 grep -q -x "GAMEDECK_PORT=$port" "$dir/.env" || fail ".env does not have the port."
+[ "$(stat -c %u:%g:%a "$dir/secret-key")" = "$(id -u):$(id -g):400" ] \
+  || fail "The panel's secret key is not for the game data's owner alone: $(stat -c %u:%g:%a "$dir/secret-key")."
+[ "$(base64 -d "$dir/secret-key" | wc -c)" -eq 32 ] || fail "The panel's secret key does not hold 32 bytes."
+grep -q "Made the panel's secret key, $dir/secret-key. Keep a copy" "$work/output" \
+  || fail "install.sh did not say to keep a copy of the secret key."
+cp "$dir/secret-key" "$work/secret-key"
 volume=$(docker volume inspect --format '{{.CreatedAt}}' "${COMPOSE_PROJECT_NAME}_data")
 
 # An updater that still runs an older updater.sh, which leaves the folder for requests to
@@ -132,9 +138,11 @@ cp "$work/old-updater.sh" "$dir/updater.sh"
 cp "$work/updater.sh" "$dir/updater.sh"
 docker run --rm --label gamedeck.test --volume "${COMPOSE_PROJECT_NAME}_updates:/updates" busybox:1.37 chown -R 1654:0 /updates/requests
 
-# A repair: a lost file comes back; the port, .env's other lines and the data stay; files
-# that root wrote are the installer's again.
+# A repair: a lost file comes back; the port, .env's other lines, the data and the secret
+# key stay; files that root wrote are the installer's again, and only the game data's
+# owner may read the key again.
 rm "$dir/compose.yaml"
+chmod 644 "$dir/secret-key"
 echo "MY_SETTING=kept" >>"$dir/.env"
 docker run --rm --label gamedeck.test --volume "$dir:$dir" busybox:1.37 chown 0:0 "$dir/.env" "$dir/updater.sh"
 install
@@ -146,6 +154,9 @@ for file in .env updater.sh; do
 done
 [ "$(docker volume inspect --format '{{.CreatedAt}}' "${COMPOSE_PROJECT_NAME}_data")" = "$volume" ] \
   || fail "The repair replaced the data volume."
+[ "$(stat -c %u:%a "$dir/secret-key")" = "$(id -u):400" ] || fail "After the repair, the panel's secret key is not for the game data's owner alone."
+cmp --quiet "$dir/secret-key" "$work/secret-key" || fail "The repair changed the panel's secret key."
+! grep -q "Made the panel's secret key" "$work/output" || fail "The repair made a new secret key."
 requests_owner() {
   docker run --rm --label gamedeck.test --volume "${COMPOSE_PROJECT_NAME}_updates:/updates" busybox:1.37 stat -c %u /updates/requests
 }
