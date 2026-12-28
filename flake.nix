@@ -38,6 +38,8 @@
                 pkgs.shellcheck
                 pkgs.trivy
                 pkgs.nixfmt
+                # The backup tests run the real restic, as the panel's image does.
+                pkgs.restic
               ];
             }
           );

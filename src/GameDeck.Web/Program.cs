@@ -1,6 +1,7 @@
 using GameDeck.Core;
 using GameDeck.Core.Servers;
 using GameDeck.Infrastructure;
+using GameDeck.Infrastructure.Backups;
 using GameDeck.Persistence;
 using GameDeck.Ui;
 using GameDeck.Web.Accounts;
@@ -40,8 +41,8 @@ builder.Host.UseDefaultServiceProvider(options =>
     options.ValidateOnBuild = true;
 });
 
-// Everything the panel keeps lives in one folder: the database now, backups' settings
-// later. Relative paths are relative to the app; the container sets an absolute one.
+// Everything the panel keeps lives in one folder: the database and restic's cache.
+// Relative paths are relative to the app; the container sets an absolute one.
 var dataDirectory = Path.GetFullPath(builder.Configuration["DataDirectory"] ?? "data", builder.Environment.ContentRootPath);
 Directory.CreateDirectory(dataDirectory);
 var database = new SqliteConnectionStringBuilder { DataSource = Path.Combine(dataDirectory, "gamedeck.db") };
@@ -51,6 +52,9 @@ builder.Services
     .AddPersistence(database.ToString())
     .AddInfrastructure()
     .AddUi();
+
+// restic keeps what it knows of each repository with the panel's data, unless told otherwise.
+builder.Services.PostConfigure<BackupOptions>(options => options.CacheDirectory ??= Path.Combine(dataDirectory, "restic-cache"));
 
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
 
