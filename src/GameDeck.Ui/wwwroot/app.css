@@ -577,3 +577,46 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+/* Uploading a world, in the World… dialog: the browser's own file input, in the panel's colours. */
+.gd-world-upload-label {
+    display: block;
+    margin-bottom: 4px;
+    font-weight: 500;
+}
+
+.gd-world-upload-file {
+    display: block;
+    max-width: 100%;
+    color: var(--mud-palette-text-secondary);
+    font: inherit;
+    font-size: 0.875rem;
+}
+
+.gd-world-upload-file::file-selector-button {
+    margin-right: 12px;
+    padding: 4px 12px;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: var(--mud-default-borderradius);
+    background: transparent;
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    cursor: pointer;
+}
+
+.gd-world-upload-file:focus-visible {
+    outline: 2px solid var(--mud-palette-primary);
+    outline-offset: 2px;
+}
+
+.gd-world-upload-file:disabled::file-selector-button {
+    color: var(--mud-palette-text-disabled);
+    cursor: default;
+}
+
+.gd-world-upload-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 8px;
+}

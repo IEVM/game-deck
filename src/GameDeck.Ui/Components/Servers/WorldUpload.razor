@@ -1,0 +1,205 @@
+@* Uploading a zip of a world to put in place of the server's. The file goes from the browser
+   to the upload endpoint with the panel's world-upload.js, never through Blazor's connection. *@
+@using Microsoft.AspNetCore.Http
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject AntiforgeryStateProvider Antiforgery
+@inject WorldUploadLimits Limits
+@inject IDialogService Dialogs
+
+<div class="gd-world-upload" data-upload>
+    <label for="@InputId" class="gd-world-upload-label">Upload a world</label>
+    <MudText Typo="Typo.body2" Class="gd-muted mb-2">
+        A zip of the world's folder, up to @(new MemorySize(Limits.MostBytes)), takes the place of the world there now.
+    </MudText>
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2" data-upload-error>@_error</MudAlert>
+    }
+
+    <input id="@InputId" type="file" accept=".zip,application/zip" class="gd-world-upload-file"
+           @ref="_input" @onchange="ChooseAsync" disabled="@(_sending || !CanUpload)" />
+
+    @if (_sending && _file is not null)
+    {
+        <div class="gd-world-upload-progress" data-upload-progress>
+            <MudProgressLinear Color="Color.Primary" Value="@Percent" aria-label="@($"Uploading {_file.Name}")" />
+            <MudText Typo="Typo.caption" Class="gd-muted">@WorldUploadText.Progress(_sent, _file.Size)</MudText>
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="CancelAsync">Cancel upload</MudButton>
+        </div>
+    }
+    else
+    {
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Upload" Class="mt-2"
+                   Disabled="@(!CanUpload || _file is null || TooLarge)" OnClick="UploadAsync">Upload</MudButton>
+    }
+</div>
+
+@code {
+    private const string ScriptFailed = "The panel's upload script did not run. Reload the page and try again.";
+
+    private ElementReference _input;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<WorldUpload>? _self;
+    private WorldUploadFile? _file;
+    private string? _error;
+    private bool _sending;
+    private long _sent;
+
+    [Parameter, EditorRequired]
+    public ServerId Server { get; set; }
+
+    [Parameter, EditorRequired]
+    public string ServerName { get; set; } = "";
+
+    /// <summary>Whether the server runs, so putting the world in place stops and starts it.</summary>
+    [Parameter]
+    public bool Running { get; set; }
+
+    /// <summary>Whether a world can be put in place now: the server runs or is stopped, and is not busy.</summary>
+    [Parameter]
+    public bool CanUpload { get; set; }
+
+    /// <summary>Whether a file is being sent, during which the dialog stays open.</summary>
+    [Parameter]
+    public EventCallback<bool> SendingChanged { get; set; }
+
+    /// <summary>The panel has all of the zip and puts it in place; the card follows that.</summary>
+    [Parameter]
+    public EventCallback Uploaded { get; set; }
+
+    private string InputId => $"world-upload-{Server.Value:N}";
+
+    private bool TooLarge => _file?.Size > Limits.MostBytes;
+
+    private double Percent => _file is { Size: > 0 } file ? 100.0 * _sent / file.Size : 0;
+
+    /// <summary>How much of the file has gone, as the script tells it.</summary>
+    [JSInvokable]
+    public Task Progress(long sent) => InvokeAsync(() =>
+    {
+        _sent = sent;
+        StateHasChanged();
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            try
+            {
+                // An upload whose dialog is gone has nobody to say how it went.
+                if (_sending)
+                {
+                    await _module.InvokeVoidAsync("cancel", _input);
+                }
+
+                await _module.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The page is gone, and the upload with it.
+            }
+        }
+
+        _self?.Dispose();
+    }
+
+    private async Task<IJSObjectReference> ModuleAsync()
+    {
+        try
+        {
+            return _module ??= await JS.InvokeAsync<IJSObjectReference>("import", WorldUploadScript.Module);
+        }
+        catch (JSException exception)
+        {
+            throw new JSException($"{WorldUploadScript.Module} did not load.", exception);
+        }
+    }
+
+    private async Task ChooseAsync()
+    {
+        try
+        {
+            _file = await (await ModuleAsync()).InvokeAsync<WorldUploadFile?>("chosen", _input);
+            _error = TooLarge ? WorldUploadErrors.TooLarge(Limits.MostBytes).Message : null;
+        }
+        catch (JSException)
+        {
+            _file = null;
+            _error = ScriptFailed;
+        }
+    }
+
+    /// <summary>Says what putting the zip in place does, sends it once confirmed, and closes when the panel has it.</summary>
+    private async Task UploadAsync()
+    {
+        if (_file is not { } file)
+        {
+            return;
+        }
+
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Replace the world of {ServerName}?",
+            WorldUploadText.Confirm(file.Name, Running),
+            yesText: "Replace",
+            cancelText: "Cancel");
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        _error = null;
+        _sent = 0;
+        await SendingAsync(true);
+        try
+        {
+            _self ??= DotNetObjectReference.Create(this);
+
+            // A world takes longer to send than Blazor waits for a script by default; a token
+            // of its own makes it wait for as long as the upload takes.
+            var ended = await (await ModuleAsync()).InvokeAsync<WorldUploadEnd>(
+                "upload",
+                CancellationToken.None,
+                _input,
+                WorldUploadEndpoint.Path(Server),
+                WorldUploadEndpoint.TokenHeader,
+                Antiforgery.GetAntiforgeryToken()?.Value ?? "",
+                _self);
+
+            _error = WorldUploadText.Problem(ended);
+            if (ended is { Outcome: WorldUploadEnd.Answered, Status: StatusCodes.Status202Accepted })
+            {
+                await Uploaded.InvokeAsync();
+            }
+        }
+        catch (JSException)
+        {
+            _error = ScriptFailed;
+        }
+        finally
+        {
+            await SendingAsync(false);
+        }
+    }
+
+    private async Task CancelAsync()
+    {
+        try
+        {
+            await (await ModuleAsync()).InvokeVoidAsync("cancel", _input);
+        }
+        catch (JSException)
+        {
+            _error = ScriptFailed;
+        }
+    }
+
+    private async Task SendingAsync(bool sending)
+    {
+        _sending = sending;
+        await SendingChanged.InvokeAsync(sending);
+    }
+}

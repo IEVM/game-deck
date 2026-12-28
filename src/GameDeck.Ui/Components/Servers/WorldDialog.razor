@@ -1,4 +1,5 @@
-@* A server's world and its undo points, for whoever may change its files to restore one. *@
+@* A server's world and its undo points, for whoever may change its files to restore one or
+   upload a world in its place. *@
 @inherits OwningComponentBase<WorldRestores>
 @inject TimeProvider Time
 @inject IDialogService Dialogs
@@ -53,27 +54,32 @@
                                 <td class="gd-nowrap">@(new MemorySize(point.Size))</td>
                                 <td>
                                     <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Restore"
-                                               Disabled="!CanRestore || _busy" OnClick="() => RestoreAsync(point, when)"
+                                               Disabled="!CanChange || _busy || _sending" OnClick="() => RestoreAsync(point, when)"
                                                aria-label="@($"Restore the world from {when}")">Restore</MudButton>
                                 </td>
                             </tr>
                         }
                     </tbody>
                 </MudSimpleTable>
-                @if (!CanRestore)
-                {
-                    <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3" data-hint>
-                        A world can be restored while the server runs or is stopped, and nothing else is going on with it.
-                    </MudText>
-                }
                 <MudText Typo="Typo.caption" Class="gd-muted d-block mt-3">
                     The newest @UndoPoints.Kept undo points are kept. Restoring one makes the world there now an undo point in turn.
+                </MudText>
+            }
+
+            <MudDivider Class="my-4" />
+            <WorldUpload Server="Server" ServerName="@ServerName" Running="Running" CanUpload="CanChange && !_busy"
+                         SendingChanged="sending => _sending = sending" Uploaded="() => Dialog.Close()" />
+
+            @if (!CanChange)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3" data-hint>
+                    A world can be restored or uploaded while the server runs or is stopped, and nothing else is going on with it.
                 </MudText>
             }
         }
     </DialogContent>
     <DialogActions>
-        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Close()">Close</MudButton>
+        <MudButton Variant="Variant.Text" Disabled="_sending" OnClick="() => Dialog.Close()">Close</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -81,6 +87,7 @@
     private WorldUndoPoints? _world;
     private string? _error;
     private bool _busy;
+    private bool _sending;
     private Actor _actor = Actor.Anonymous;
 
     [CascadingParameter]
@@ -95,13 +102,13 @@
     [Parameter, EditorRequired]
     public string ServerName { get; set; } = "";
 
-    /// <summary>Whether the server runs, so restoring stops and starts it.</summary>
+    /// <summary>Whether the server runs, so restoring or uploading stops and starts it.</summary>
     [Parameter]
     public bool Running { get; set; }
 
-    /// <summary>Whether a world can be restored now: the server runs or is stopped, and is not busy.</summary>
+    /// <summary>Whether its world can be restored or replaced now: the server runs or is stopped, and is not busy.</summary>
     [Parameter]
-    public bool CanRestore { get; set; }
+    public bool CanChange { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
