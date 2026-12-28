@@ -2,6 +2,12 @@ namespace GameDeck.Core.GameData;
 
 public static class GameDataErrors
 {
+    /// <summary>The code of <see cref="FolderTaken"/>.</summary>
+    public const string FolderTakenCode = "game-data.folder-taken";
+
+    /// <summary>The code of <see cref="TooLarge"/>.</summary>
+    public const string TooLargeCode = "game-data.too-large";
+
     public static Error UnknownGame(string game) => new(
         "game-data.unknown-game",
         $"The catalog has no game {game}.");
@@ -23,11 +29,11 @@ public static class GameDataErrors
         $"There is no file {file} in the game data folder.");
 
     public static Error TooLarge(string file, long most) => new(
-        "game-data.too-large",
+        TooLargeCode,
         $"{file} would hold more than {new MemorySize(most)}, so it was not kept.");
 
     public static Error FolderTaken(string folder) => new(
-        "game-data.folder-taken",
+        FolderTakenCode,
         $"There is something at {folder} in the game data folder already, so nothing was put there.");
 
     public static Error Unchangeable(string folder, string reason) => new(

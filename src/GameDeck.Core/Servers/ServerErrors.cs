@@ -54,7 +54,7 @@ public static class ServerErrors
 
     public static Error OperationFailed(ServerOperation operation) => new(
         "servers.operation-failed",
-        $"The panel did not finish {Doing(operation)} the server. The panel's log has the details.");
+        $"The panel did not finish {Finishing(operation)}. The panel's log has the details.");
 
     private static string Doing(ServerOperation operation) => operation switch
     {
@@ -62,6 +62,11 @@ public static class ServerErrors
         ServerOperation.Stop => "stopping",
         ServerOperation.Restart => "restarting",
         ServerOperation.Update => "updating",
-        _ => "restoring",
+        ServerOperation.Restore => "restoring",
+        _ => "replacing its world",
     };
+
+    private static string Finishing(ServerOperation operation) => operation == ServerOperation.Upload
+        ? "replacing the server's world"
+        : $"{Doing(operation)} the server";
 }

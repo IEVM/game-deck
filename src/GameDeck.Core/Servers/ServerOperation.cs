@@ -12,4 +12,7 @@ public enum ServerOperation
 
     /// <summary>Putting an undo point back as its world (see <see cref="GameData.WorldRestores"/>).</summary>
     Restore,
+
+    /// <summary>Putting an uploaded world in place of its world (see <see cref="GameData.WorldUploads"/>).</summary>
+    Upload,
 }

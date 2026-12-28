@@ -246,11 +246,13 @@ public sealed partial class ServerOperations(
             (ServerOperation.Restart, null) => ActivityAction.ServerRestarted,
             (ServerOperation.Update, null) => ActivityAction.GameUpdated,
             (ServerOperation.Restore, null) => ActivityAction.WorldRestored,
+            (ServerOperation.Upload, null) => ActivityAction.WorldUploaded,
             (ServerOperation.Start, _) => ActivityAction.ServerStartFailed,
             (ServerOperation.Stop, _) => ActivityAction.ServerStopFailed,
             (ServerOperation.Restart, _) => ActivityAction.ServerRestartFailed,
             (ServerOperation.Update, _) => ActivityAction.GameUpdateFailed,
-            _ => ActivityAction.WorldRestoreFailed,
+            (ServerOperation.Restore, _) => ActivityAction.WorldRestoreFailed,
+            _ => ActivityAction.WorldUploadFailed,
         };
 
         try
