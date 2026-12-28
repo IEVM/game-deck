@@ -81,6 +81,16 @@ The panel keeps the newest 3 undo points of each world, in folders next to it na
 - If the undo point cannot be put back, the world is as it was, and a server that ran is started again. The card says why.
 - The activity log has each restore, with the undo point put back and the one the world before became.
 
+## Uploading a world
+
+**Upload a world** in the World… dialog puts a zip of a world in place of the server's, such as one from another host or one kept from before. Choose the zip, then **Upload**; the panel says first what it does, then shows how much has gone. The dialog stays open until all of it is there; then the card shows "Replacing world…" until it ends, as for a restore, and it waits for the same states.
+
+- The zip holds the world's folder, under any name and at any depth: the panel takes the shallowest folder that holds the game's `marker`, such as the folder with `level.dat` for Minecraft. Two at the same depth are refused, as the panel cannot tell which is meant.
+- The zip may be 4 GiB, 16 GiB unpacked, with 100,000 files and folders at most. [Security](security.md#the-game-data-folder) says what else the panel refuses.
+- The panel unpacks and checks it while the server runs on. Only then is a server that runs stopped, the world swapped and the server started again; one that was off stays off.
+- The world there before becomes an undo point, so an upload can be undone with **Restore**.
+- If the zip is refused, the server and its world are as they were, and the card says why. The activity log has each upload, with the number of files, its size and the undo point the world before became.
+
 ## YAML, kept plain
 
 A manifest is one YAML document of fields, lists and values, as plain as JSON:
