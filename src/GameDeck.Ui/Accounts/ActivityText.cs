@@ -65,6 +65,7 @@ public static class ActivityText
             ActivityAction.ServerBackedUp => $"Backed up the world of {entry.SubjectName}",
             ActivityAction.ServerBackupFailed => $"Could not back up the world of {entry.SubjectName}",
             ActivityAction.BackupDownloaded => $"Downloaded a backup of the world of {entry.SubjectName}",
+            ActivityAction.BackupRetentionChanged => "Changed which backups the destinations keep",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };

@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230111552_AddBackupSettings";
+    public override string LastMigrationId => "20261230182509_AddBackupRetention";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -247,6 +247,33 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("BackupPassword", t =>
                     {
                         t.HasCheckConstraint("CK_BackupPassword_OneRow", "Id = 1");
+                    });
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Backups.StoredBackupRetention", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Daily")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Last")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Monthly")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Weekly")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.ToTable("BackupRetention", t =>
+                    {
+                        t.HasCheckConstraint("CK_BackupRetention_Counts", "Last BETWEEN 0 AND 1000 AND Daily BETWEEN 0 AND 1000 AND Weekly BETWEEN 0 AND 1000 AND Monthly BETWEEN 0 AND 1000 AND Last + Daily + Weekly + Monthly > 0");
+
+                        t.HasCheckConstraint("CK_BackupRetention_OneRow", "Id = 1");
                     });
             });
 

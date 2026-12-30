@@ -52,6 +52,8 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
 
     internal DbSet<StoredBackupPassword> BackupPassword => Set<StoredBackupPassword>();
 
+    internal DbSet<StoredBackupRetention> BackupRetention => Set<StoredBackupRetention>();
+
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -86,5 +88,6 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new StoredCatalogManifestConfiguration());
         builder.ApplyConfiguration(new StoredBackupDestinationConfiguration());
         builder.ApplyConfiguration(new StoredBackupPasswordConfiguration());
+        builder.ApplyConfiguration(new StoredBackupRetentionConfiguration());
     }
 }

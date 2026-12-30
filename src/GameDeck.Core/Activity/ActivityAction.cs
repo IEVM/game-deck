@@ -58,4 +58,5 @@ public enum ActivityAction
     ServerBackedUp,
     ServerBackupFailed,
     BackupDownloaded,
+    BackupRetentionChanged,
 }
