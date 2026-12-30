@@ -270,6 +270,14 @@ A destination that fails does not keep the others from their backup. The card te
 
 When the panel stops, it lets a backup finish for up to 90 seconds, like any server operation. One that takes longer is cut off, and its server stays stopped until someone starts it, so stop GameDeck while nothing is being backed up, or restored.
 
+### Keeping backups
+
+**Keep** on **Backups** says which backups of each server every destination keeps: the last 10, and the newest of each of the last 14 days, 8 weeks and 12 months that have a backup, unless the owner sets other numbers, each from 0 to 1000. Days, weeks and months are counted in UTC. While a number is not used up, the oldest backup counts for it, so the history reaches as far back as there are backups.
+
+After each backup of a server, once the server runs again, each destination that got the backup forgets the server's backups that are not kept. The activity log entry of the backup says how many each forgot, or why one could not; the backup counts either way, and the next one tries again. A forgotten backup is no longer listed, but its data stays until the destination is pruned: every Sunday from 04:00 on the host's clock, or as soon as the panel runs after that on the Sunday, the panel deletes the data that no kept backup uses at all. It never downloads data to repack it, so pruning B2 costs no download, and data a kept backup still uses in part stays. The activity log has each prune. A paused destination is neither forgotten in nor pruned.
+
+On a [B2 key that cannot delete](#a-b2-bucket-the-panel-cannot-empty), forgetting and pruning hide the files instead, and B2 deletes them once the bucket's lifecycle settings allow, so a forgotten backup can be brought back until then.
+
 ### Restoring a backup
 
 The **World…** dialog on a server's card lists its backups under its undo points, newest first: when each was made, why, in how many destinations, and how large the world was. Paused destinations are asked too, and one that cannot be reached is counted, so its backups are missing from the list. A friend needs the Files permission, as for undo points, and sees how many destinations hold a backup, never which.
