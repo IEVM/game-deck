@@ -125,7 +125,7 @@ else
                     }
                     @if (operation?.Failure is { } failure)
                     {
-                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@failure.Message</MudAlert>
+                        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@(_isOwner ? failure.Details ?? failure.Message : failure.Message)</MudAlert>
                     }
                     @{
                         // Only what this user may do, and what makes sense in the state the server is in.

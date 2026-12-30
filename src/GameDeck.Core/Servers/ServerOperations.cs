@@ -260,7 +260,7 @@ public sealed partial class ServerOperations(
         try
         {
             await activity.RecordAsync(
-                new ActivityEntry(time.GetUtcNow(), action, requestedBy.UserId, requestedBy.UserName, server.Name, failure?.Message ?? note),
+                new ActivityEntry(time.GetUtcNow(), action, requestedBy.UserId, requestedBy.UserName, server.Name, failure is null ? note : failure.Details ?? failure.Message),
                 CancellationToken.None);
         }
         catch (Exception exception)

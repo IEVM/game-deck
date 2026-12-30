@@ -51,9 +51,9 @@ public sealed partial class ServersPageTests
     }
 
     [Fact]
-    public async Task A_failed_backup_says_which_destination_failed_on_the_card()
+    public async Task A_failed_backup_says_which_destination_failed_on_the_card_to_the_owner_only()
     {
-        await EnshroudedAsync(ContainerState.Running);
+        var server = await EnshroudedAsync(ContainerState.Running);
         await AddBackupDestinationAsync();
         BackupStore.Disconnect(BackupFolder);
         var dialogs = Render<MudDialogProvider>();
@@ -64,6 +64,14 @@ public sealed partial class ServersPageTests
 
         page.WaitForAssertion(() => page.Find("[data-server=enshrouded] .mud-alert").TextContent.ShouldStartWith("Backing up to Second SSD failed: "));
         page.Find("[data-server=enshrouded] .mud-alert").TextContent.ShouldEndWith("No backup was made. It was started again.");
+
+        // A friend sees that it failed, but not where to.
+        var (friend, _) = await Panel.CreateFriendAsync(Owner, "anna");
+        await AllowAsync(friend, server, ServerPermissions.Start);
+        await SignInAsync(friend);
+        var asFriend = Render<Servers>();
+        asFriend.WaitForAssertion(() => asFriend.Find("[data-server=enshrouded] .mud-alert").TextContent.ShouldBe(
+            "Backing up failed, so no backup was made. It was started again. The owner can see why in the activity log."));
     }
 
     [Fact]
