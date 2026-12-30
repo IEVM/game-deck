@@ -44,6 +44,7 @@ public static class UiWebApplicationExtensions
             .AddAdditionalAssemblies([.. options.AdditionalPageAssemblies]);
         app.MapAccountEndpoints();
         app.MapWorldUploadEndpoint();
+        app.MapBackupDownloadEndpoint();
 
         return app;
     }

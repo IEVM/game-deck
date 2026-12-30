@@ -4,6 +4,7 @@ using GameDeck.Core.Containers;
 using GameDeck.Core.Servers;
 using GameDeck.Testing;
 using GameDeck.Ui.Components.Pages;
+using GameDeck.Ui.GameData;
 using Microsoft.Extensions.DependencyInjection;
 using MudBlazor;
 
@@ -44,6 +45,25 @@ public sealed partial class ServersPageTests
         WorldFiles.Files().ShouldContain($"{ValheimWorld}/today.db");
         WorldFiles.Files().ShouldContain($"{ValheimWorld}.backup-20261214-120000/broken.db");
         page.WaitForAssertion(() => StateOf(page, "valheim").ShouldBe("Running"));
+    }
+
+    [Fact]
+    public async Task Each_backup_can_be_downloaded_with_a_form_the_browser_posts()
+    {
+        var server = await ValheimAsync(ContainerState.Running);
+        await AddBackupDestinationAsync();
+        await BackUpValheimAsync(server);
+        var dialogs = Render<MudDialogProvider>();
+        var page = Render<Servers>();
+
+        page.WaitForElement("[data-server=valheim] [data-world-button]").Click();
+        var row = dialogs.WaitForElement($"[data-backup='{ValheimBackedUp.ToUnixTimeSeconds()}']");
+
+        var form = row.QuerySelector("form[data-download]").ShouldNotBeNull();
+        form.GetAttribute("method").ShouldBe("post");
+        form.GetAttribute("action").ShouldBe(BackupDownloadEndpoint.Path(server.Id, ValheimBackedUp));
+        form.QuerySelector("input[name=__RequestVerificationToken]").ShouldNotBeNull();
+        ButtonIn(form, "Download").GetAttribute("type").ShouldBe("submit");
     }
 
     [Fact]

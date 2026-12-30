@@ -117,16 +117,24 @@
                                     </td>
                                     <td class="gd-nowrap">@(new MemorySize(backup.Size))</td>
                                     <td>
-                                        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Restore"
-                                                   Disabled="!CanChange || _busy || _sending" OnClick="() => RestoreBackupAsync(backup, when)"
-                                                   aria-label="@($"Restore the backup from {when}")">Restore</MudButton>
+                                        <div class="d-flex gap-2">
+                                            <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Restore"
+                                                       Disabled="!CanChange || _busy || _sending" OnClick="() => RestoreBackupAsync(backup, when)"
+                                                       aria-label="@($"Restore the backup from {when}")">Restore</MudButton>
+                                            @* A plain form, so the browser downloads the zip as it comes, never Blazor's connection. *@
+                                            <form method="post" action="@BackupDownloadEndpoint.Path(Server, backup.At)" data-download>
+                                                <AntiforgeryToken />
+                                                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Download"
+                                                           Disabled="_sending" aria-label="@($"Download the backup from {when} as a zip")">Download</MudButton>
+                                            </form>
+                                        </div>
                                     </td>
                                 </tr>
                             }
                         </tbody>
                     </MudSimpleTable>
                     <MudText Typo="Typo.caption" Class="gd-muted d-block mt-3">
-                        Restoring a backup makes the world there now an undo point, so it can be undone too.
+                        Restoring a backup makes the world there now an undo point, so it can be undone too. A download is a zip of the world as it was, which can be uploaded again.
                     </MudText>
                 }
             }
