@@ -62,7 +62,7 @@ public sealed partial class ServerBackupRun(
             : ServerBackupErrors.NotStarted(madeTo, started.Error);
     }
 
-    private async Task<Result<BackupSnapshot>> BackUpAsync(ServerBackupTarget target, BackupRequest request)
+    private async Task<Result<BackupSnapshot>> BackUpAsync(BackupTarget target, BackupRequest request)
     {
         try
         {
