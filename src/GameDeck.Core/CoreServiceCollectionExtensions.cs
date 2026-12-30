@@ -1,5 +1,6 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Backups;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
@@ -20,7 +21,8 @@ public static class CoreServiceCollectionExtensions
     /// Adds the services of GameDeck.Core: use cases and domain services, and Identity's
     /// account rules. Identity's storage comes from the persistence layer, and the
     /// container runtime, the host's usage, the updater, the release feed, the catalog's
-    /// source and the game data folder from Infrastructure or Simulation.
+    /// source, the game data folder and the backup store from Infrastructure or Simulation,
+    /// and the backup settings' store from the persistence layer.
     /// </summary>
     public static IServiceCollection AddCore(this IServiceCollection services)
     {
@@ -79,6 +81,9 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton(WorldUploadLimits.Default);
         services.AddSingleton<WorldUploadRun>();
         services.AddScoped<WorldUploads>();
+
+        services.AddSingleton<BackupSettingsGate>();
+        services.AddScoped<BackupDestinations>();
 
         return services;
     }

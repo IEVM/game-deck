@@ -1,10 +1,12 @@
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Backups;
 using GameDeck.Core.Combinations;
 using GameDeck.Core.Servers;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
+using GameDeck.Persistence.Backups;
 using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Catalog;
 using GameDeck.Persistence.Combinations;
@@ -21,7 +23,7 @@ namespace GameDeck.Persistence;
 /// <summary>
 /// The panel's database: Identity's account tables, the servers, who may do what with
 /// them, the RAM kept back from them and the quick combinations of them, the activity log, the history of what the host and
-/// the servers used, and the keys that protect sign-in cookies. Create one per
+/// the servers used, the catalog's versions, the backup destinations, and the keys that protect sign-in cookies. Create one per
 /// operation through <see cref="IDbContextFactory{TContext}"/>; never hold one for a
 /// page's lifetime.
 /// </summary>
@@ -46,6 +48,10 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
 
     internal DbSet<StoredCatalogManifest> CatalogManifests => Set<StoredCatalogManifest>();
 
+    internal DbSet<StoredBackupDestination> BackupDestinations => Set<StoredBackupDestination>();
+
+    internal DbSet<StoredBackupPassword> BackupPassword => Set<StoredBackupPassword>();
+
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -58,6 +64,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         configurationBuilder.Properties<UserId>().HaveConversion<UserIdConverter>();
         configurationBuilder.Properties<ServerId>().HaveConversion<ServerIdConverter>();
         configurationBuilder.Properties<CombinationId>().HaveConversion<CombinationIdConverter>();
+        configurationBuilder.Properties<BackupDestinationId>().HaveConversion<BackupDestinationIdConverter>();
         configurationBuilder.Properties<MemorySize>().HaveConversion<MemorySizeConverter>();
     }
 
@@ -77,5 +84,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new StoredCombinationServerConfiguration());
         builder.ApplyConfiguration(new StoredCatalogVersionConfiguration());
         builder.ApplyConfiguration(new StoredCatalogManifestConfiguration());
+        builder.ApplyConfiguration(new StoredBackupDestinationConfiguration());
+        builder.ApplyConfiguration(new StoredBackupPasswordConfiguration());
     }
 }

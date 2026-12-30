@@ -55,6 +55,13 @@ public static class ActivityText
             ActivityAction.WorldRestoreFailed => $"Could not restore the world of {entry.SubjectName}",
             ActivityAction.WorldUploaded => $"Replaced the world of {entry.SubjectName} with an upload",
             ActivityAction.WorldUploadFailed => $"Could not replace the world of {entry.SubjectName} with an upload",
+            ActivityAction.BackupDestinationAdded => $"Added the backup destination {entry.SubjectName}",
+            ActivityAction.BackupDestinationRenamed => $"Renamed the backup destination {entry.SubjectName}",
+            ActivityAction.BackupDestinationKeyReplaced => $"Replaced the B2 key of the backup destination {entry.SubjectName}",
+            ActivityAction.BackupDestinationPaused => $"Paused backups to {entry.SubjectName}",
+            ActivityAction.BackupDestinationResumed => $"Resumed backups to {entry.SubjectName}",
+            ActivityAction.BackupDestinationRemoved => $"Removed the backup destination {entry.SubjectName}; its backups stay",
+            ActivityAction.BackupSettingsForgotten => "Forgot the backup settings the panel could not read",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };
