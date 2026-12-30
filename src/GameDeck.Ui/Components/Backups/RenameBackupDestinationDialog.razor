@@ -1,0 +1,63 @@
+@* Asks for a backup destination's new name. It stays open until the name is accepted,
+   showing why it was not. *@
+
+<MudDialog>
+    <DialogContent>
+        <form id="@_formId" @onsubmit="SaveAsync">
+            <MudTextField @bind-Value="_name" Label="Name" Variant="Variant.Outlined" Immediate="true" AutoFocus="true"
+                          MaxLength="BackupDestination.MaxNameLength" data-field="name" />
+            @if (_error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
+            }
+        </form>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton ButtonType="ButtonType.Submit" form="@_formId" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="string.IsNullOrWhiteSpace(_name) || _busy">Rename</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly string _formId = $"backup-destination-name-{Guid.NewGuid():N}";
+    private string _name = "";
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>Its name now.</summary>
+    [Parameter, EditorRequired]
+    public string Current { get; set; } = "";
+
+    /// <summary>Renames the destination; the dialog closes once this succeeds.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, Task<Result>> Rename { get; set; } = default!;
+
+    protected override void OnInitialized() => _name = Current;
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var renamed = await Rename(_name);
+            _error = renamed.Error?.Message;
+            if (renamed.Succeeded)
+            {
+                Dialog.Close();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

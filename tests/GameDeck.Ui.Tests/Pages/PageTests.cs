@@ -3,6 +3,7 @@ using Bunit;
 using Bunit.TestDoubles;
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
+using GameDeck.Core.Backups;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
@@ -19,11 +20,13 @@ namespace GameDeck.Ui.Tests.Pages;
 
 /// <summary>
 /// Renders pages with bUnit on the panel's own services, wired as the hosts wire them,
-/// signed in as the owner unless a test signs in as someone else.
+/// with a secret key unless a test says otherwise, signed in as the owner unless a test
+/// signs in as someone else.
 /// </summary>
 public abstract class PageTests : BunitContext, IAsyncLifetime
 {
     private BunitAuthorizationContext _authorization = null!;
+    private TestSecretKey? _secretKey;
 
     protected TestServices Panel { get; private set; } = null!;
 
@@ -36,7 +39,12 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         // bUnit waits a second by default, too short when every test project runs at once.
         DefaultWaitTimeout = Eventually.Patience;
 
-        Panel = await TestServices.StartAsync(ConfigurePanel);
+        _secretKey = HasSecretKey ? new TestSecretKey() : null;
+        Panel = await TestServices.StartAsync(services =>
+        {
+            _secretKey?.AddTo(services);
+            ConfigurePanel(services);
+        });
         Owner = await Panel.CreateOwnerAsync();
 
         Services.AddMudServices();
@@ -65,10 +73,14 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<AccountManagement>();
         UsesScoped<PanelUpdates>();
         UsesScoped<CatalogVersions>();
+        UsesScoped<BackupDestinations>();
 
         _authorization = AddAuthorization();
         await SignInAsync(Owner);
     }
+
+    /// <summary>Whether the panel has a secret key, as install.sh gives it.</summary>
+    protected virtual bool HasSecretKey => true;
 
     /// <summary>Changes the panel's services before it starts, such as the release it runs.</summary>
     protected virtual void ConfigurePanel(IServiceCollection services)
@@ -98,6 +110,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
     {
         await base.DisposeAsync();
         await Panel.DisposeAsync();
+        _secretKey?.Dispose();
         GC.SuppressFinalize(this);
     }
 

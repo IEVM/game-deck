@@ -25,10 +25,11 @@ public sealed class NavMenuTests : PageTests
     }
 
     [Fact]
-    public async Task Only_the_owner_finds_the_catalog_and_the_updates()
+    public async Task Only_the_owner_finds_the_catalog_the_backups_and_the_updates()
     {
         var menu = Render<NavMenu>();
         menu.Find("a[href=catalog]").TextContent.Trim().ShouldBe("Catalog");
+        menu.Find("a[href=backups]").TextContent.Trim().ShouldBe("Backups");
         menu.Find("a[href=updates]").TextContent.Trim().ShouldBe("Updates");
 
         var (friend, _) = await Panel.CreateFriendAsync(Owner, "anna");
@@ -36,6 +37,7 @@ public sealed class NavMenuTests : PageTests
 
         var theirs = Render<NavMenu>();
         theirs.FindAll("a[href=catalog]").ShouldBeEmpty();
+        theirs.FindAll("a[href=backups]").ShouldBeEmpty();
         theirs.FindAll("a[href=updates]").ShouldBeEmpty();
     }
 

@@ -1,5 +1,6 @@
 using GameDeck.Core;
 using GameDeck.Persistence;
+using GameDeck.Persistence.Secrets;
 using GameDeck.Playground.Accounts;
 using GameDeck.Playground.Components;
 using GameDeck.Playground.Servers;
@@ -22,6 +23,13 @@ builder.Host.UseDefaultServiceProvider(options =>
 var database = new InMemoryDatabase();
 builder.Services.AddSingleton(database);
 
+// A secret key of its own on every start, as install.sh makes one, so backup destinations
+// can be tried. It is deleted when the playground stops.
+var secrets = Directory.CreateTempSubdirectory("gamedeck-playground-");
+var secretKey = Path.Combine(secrets.FullName, "secret-key");
+File.WriteAllText(secretKey, SecretKey.Generate());
+builder.Services.Configure<SecretKeyOptions>(options => options.KeyFile = secretKey);
+
 builder.Services
     .AddCore()
     .AddPersistence(database.ConnectionString)
@@ -43,6 +51,8 @@ await app.Services.MigrateDatabaseAsync();
 await SampleAccounts.CreateAsync(app.Services);
 await SampleServers.CreateAsync(app.Services);
 await SampleHistory.CreateAsync(app.Services);
+
+app.Lifetime.ApplicationStopped.Register(() => secrets.Delete(recursive: true));
 
 app.UseAutomaticSignIn();
 app.UseUi();

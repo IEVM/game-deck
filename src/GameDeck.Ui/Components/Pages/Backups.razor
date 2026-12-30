@@ -1,0 +1,226 @@
+@page "/backups"
+@attribute [Authorize(Policy = AccountPolicies.Owner)]
+@using GameDeck.Ui.Components.Backups
+@* The page gets its own service scope, so its database work does not share state with
+   the rest of the connection, which lives for hours. *@
+@inherits OwningComponentBase<BackupDestinations>
+@inject IDialogService Dialogs
+
+<PageTitle>Backups · GameDeck</PageTitle>
+
+<PageHeading Eyebrow="Owner" Title="Backups">
+    Where GameDeck keeps backups of the worlds: folders of the backups folder, on another disk, and Backblaze B2 buckets. Every backup is encrypted with the backup password.
+</PageHeading>
+
+@if (_error is not null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-6" ShowCloseIcon="true" CloseIconClicked="() => _error = null" data-error>@_error</MudAlert>
+}
+
+@if (_locked)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-6" data-locked>
+        @BackupDestinationErrors.Locked.Message
+        <div class="mt-3">
+            <MudButton Variant="Variant.Outlined" Color="Color.Warning" Disabled="_busy" OnClick="ForgetAsync">Forget the backup settings</MudButton>
+        </div>
+    </MudAlert>
+}
+else if (_noSecretKey)
+{
+    <MudAlert Severity="Severity.Info" Class="mb-6" data-no-secret-key>@BackupDestinationErrors.NoSecretKey.Message</MudAlert>
+}
+else if (_list is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <MudPaper Outlined="true" Class="gd-card pa-6">
+        <div class="d-flex align-center justify-space-between flex-wrap gap-3 mb-3">
+            <MudText Typo="Typo.h6" HtmlTag="h2">Destinations</MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Add" Disabled="_busy" OnClick="AddAsync">Add destination</MudButton>
+        </div>
+        @if (_list.Destinations.Count == 0)
+        {
+            <MudText Class="gd-muted" data-none>
+                None yet. @(_list.HasPassword ? "" : "The first one brings the backup password, a new one or that of backups made before.")
+            </MudText>
+        }
+        else
+        {
+            <MudTable Items="_list.Destinations" Elevation="0" Breakpoint="Breakpoint.Sm" Dense="true">
+                <HeaderContent>
+                    <MudTh>Name</MudTh>
+                    <MudTh>Where</MudTh>
+                    <MudTh>B2 key</MudTh>
+                    <MudTh>Status</MudTh>
+                    <MudTh><span class="gd-visually-hidden">Actions</span></MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Name" data-destination="@context.Name">@context.Name</MudTd>
+                    <MudTd DataLabel="Where">@Capitalized(context.Where)</MudTd>
+                    <MudTd DataLabel="B2 key">@(context.B2KeyId ?? "—")</MudTd>
+                    <MudTd DataLabel="Status">
+                        @if (context.Paused)
+                        {
+                            <MudChip T="string" Color="Color.Warning" Variant="Variant.Outlined" Size="Size.Small">Paused</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined" Size="Size.Small">Active</MudChip>
+                        }
+                    </MudTd>
+                    <MudTd>
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_busy" OnClick="() => RenameAsync(context)">Rename</MudButton>
+                        @if (context.B2KeyId is { } keyId)
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_busy" OnClick="() => ReplaceKeyAsync(context, keyId)">Replace key</MudButton>
+                        }
+                        @if (context.Paused)
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" Disabled="_busy" OnClick="() => ResumeAsync(context)">Resume</MudButton>
+                        }
+                        else
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_busy" OnClick="() => PauseAsync(context)">Pause</MudButton>
+                        }
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Error" Disabled="_busy" OnClick="() => RemoveAsync(context)">Remove</MudButton>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
+}
+
+@code {
+    private BackupDestinationList? _list;
+    private bool _locked;
+    private bool _noSecretKey;
+    private string? _error;
+    private bool _busy;
+    private Actor _actor = Actor.Anonymous;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthenticationState).User.ToActor();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var listed = await Service.ListAsync(_actor);
+        _list = listed.Succeeded ? listed.Value : null;
+        _locked = listed.Error?.Code == BackupDestinationErrors.LockedCode;
+        _noSecretKey = listed.Error?.Code == BackupDestinationErrors.NoSecretKeyCode;
+        if (!listed.Succeeded && !_locked && !_noSecretKey)
+        {
+            _error = listed.Error!.Message;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        if (_list is not { } list)
+        {
+            return;
+        }
+
+        var dialog = await Dialogs.ShowAsync<AddBackupDestinationDialog>(
+            "Add a backup destination",
+            new DialogParameters<AddBackupDestinationDialog>
+            {
+                { dialog => dialog.HasPassword, list.HasPassword },
+                { dialog => dialog.HasBackupsFolder, list.HasBackupsFolder },
+                { dialog => dialog.Add, async details => await Service.AddAsync(_actor, details.Name, details.Location, details.Password) },
+            },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
+        await ReloadAfterAsync(dialog);
+    }
+
+    private async Task RenameAsync(BackupDestinationSummary destination)
+    {
+        var dialog = await Dialogs.ShowAsync<RenameBackupDestinationDialog>(
+            $"Rename {destination.Name}",
+            new DialogParameters<RenameBackupDestinationDialog>
+            {
+                { dialog => dialog.Current, destination.Name },
+                { dialog => dialog.Rename, name => Service.RenameAsync(_actor, destination.Id, name) },
+            },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        await ReloadAfterAsync(dialog);
+    }
+
+    private async Task ReplaceKeyAsync(BackupDestinationSummary destination, string keyId)
+    {
+        var dialog = await Dialogs.ShowAsync<ReplaceB2KeyDialog>(
+            $"Replace the B2 key of {destination.Name}",
+            new DialogParameters<ReplaceB2KeyDialog>
+            {
+                { dialog => dialog.KeyId, keyId },
+                { dialog => dialog.Replace, (newKeyId, key) => Service.ReplaceB2KeyAsync(_actor, destination.Id, newKeyId, key) },
+            },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
+        await ReloadAfterAsync(dialog);
+    }
+
+    private Task PauseAsync(BackupDestinationSummary destination) => RunAsync(() => Service.PauseAsync(_actor, destination.Id));
+
+    private Task ResumeAsync(BackupDestinationSummary destination) => RunAsync(() => Service.ResumeAsync(_actor, destination.Id));
+
+    private async Task RemoveAsync(BackupDestinationSummary destination)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Remove {destination.Name}?",
+            $"GameDeck stops backing up to {destination.Where}. The backups already there stay, and can be used again by adding it again.",
+            yesText: "Remove",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            await RunAsync(() => Service.RemoveAsync(_actor, destination.Id));
+        }
+    }
+
+    private async Task ForgetAsync()
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Forget the backup settings?",
+            "GameDeck forgets the destinations and the backup password it cannot read. The backups stay where they are: add the destinations again, with the backup password you kept, to use them.",
+            yesText: "Forget",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            await RunAsync(() => Service.ForgetLockedAsync(_actor));
+        }
+    }
+
+    private async Task ReloadAfterAsync(IDialogReference dialog)
+    {
+        if (!(await dialog.Result)!.Canceled)
+        {
+            await LoadAsync();
+        }
+    }
+
+    /// <summary>Runs one change, shows its refusal if any, and reloads the list.</summary>
+    private async Task RunAsync(Func<Task<Result>> change)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await change();
+            await LoadAsync();
+            _error = result.Error?.Message ?? _error;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+}

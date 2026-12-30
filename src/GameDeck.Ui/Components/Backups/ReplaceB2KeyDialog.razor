@@ -1,0 +1,63 @@
+@* Asks for a B2 destination's new application key. The panel takes it once the
+   destination's repository opens with it; until then the dialog stays open, showing why. *@
+
+<MudDialog>
+    <DialogContent>
+        <form id="@_formId" @onsubmit="ReplaceAsync">
+            <MudText Class="gd-muted mb-2">The key now in use is @KeyId. The new one must reach the same bucket.</MudText>
+            <MudTextField @bind-Value="_keyId" Label="Application key ID" Variant="Variant.Outlined" Immediate="true" AutoFocus="true" data-field="key-id" />
+            <MudTextField @bind-Value="_key" Label="Application key" InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Class="mt-2" data-field="key" />
+            @if (_error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
+            }
+        </form>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton ButtonType="ButtonType.Submit" form="@_formId" Variant="Variant.Filled" Color="Color.Primary"
+                   Disabled="string.IsNullOrWhiteSpace(_keyId) || string.IsNullOrWhiteSpace(_key) || _busy">@(_busy ? "Replacing…" : "Replace key")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly string _formId = $"b2-key-{Guid.NewGuid():N}";
+    private string _keyId = "";
+    private string _key = "";
+    private string? _error;
+    private bool _busy;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>The ID of the key now in use.</summary>
+    [Parameter, EditorRequired]
+    public string KeyId { get; set; } = "";
+
+    /// <summary>Replaces the key with the one given, as its ID and the key; the dialog closes once this succeeds.</summary>
+    [Parameter, EditorRequired]
+    public Func<string, string, Task<Result>> Replace { get; set; } = default!;
+
+    private async Task ReplaceAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_keyId) || string.IsNullOrWhiteSpace(_key))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var replaced = await Replace(_keyId, _key);
+            _error = replaced.Error?.Message;
+            if (replaced.Succeeded)
+            {
+                Dialog.Close();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
