@@ -144,7 +144,7 @@ An override can also undo what keeps GameDeck contained, such as the read-only c
 
 ## The panel's secret key
 
-`secret-key` in the installation's folder holds the panel's secret key, which encrypts the keys that sign the sign-in cookies, and with them what the panel keeps secret in its database. `install.sh` makes it, and keeps it when it runs again; an update to a release from before it makes it too. Only the game data's owner may read it; see [Security](security.md#the-secret-key).
+`secret-key` in the installation's folder holds the panel's secret key, which encrypts the keys that sign the sign-in cookies, and the backup password and B2 keys of the backup destinations. `install.sh` makes it, and keeps it when it runs again; an update to a release from before it makes it too. Only the game data's owner may read it; see [Security](security.md#the-secret-key).
 
 Keep a copy where you keep your backups' passwords, as no backup holds it:
 
@@ -152,7 +152,7 @@ Keep a copy where you keep your backups' passwords, as no backup holds it:
 sudo cat /opt/gamedeck/secret-key
 ```
 
-Without it, a new installation from the panel's data signs everyone out, and asks for the backup destinations' settings again. To move GameDeck to another machine, put the copy in the new installation's folder, as `secret-key`, before running `install.sh` there, which then keeps it and makes it the game data owner's alone.
+Without it, a new installation from the panel's data signs everyone out, and cannot read the backup settings: you forget them and set up the destinations again, with the backup password. To move GameDeck to another machine, put the copy in the new installation's folder, as `secret-key`, before running `install.sh` there, which then keeps it and makes it the game data owner's alone.
 
 To make a new key, as after a compromise, move the old one aside and run the installed release's `install.sh` again. That signs everyone out, and the backup destinations have to be set up again:
 

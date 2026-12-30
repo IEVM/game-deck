@@ -6,8 +6,8 @@ How GameDeck is protected, what each part of it may do, and what it does not pro
 
 - **The host.** Whatever can use Docker's socket is root on the machine, and the machine runs other services as well as the game servers.
 - **The other containers on the host**, which the panel can see, start and stop.
-- **The panel's data**: accounts with their password hashes and authenticator keys, what friends may do, settings, the activity log, 30 days of what the host and each server used, and the keys that sign sign-in cookies. It is one SQLite database in the `data` volume. The updater's backups in the `updates` volume hold copies of it.
-- **The panel's secret key**, which encrypts the keys that sign sign-in cookies, so that a copy of the database is not enough to sign in.
+- **The panel's data**: accounts with their password hashes and authenticator keys, what friends may do, settings, the activity log, 30 days of what the host and each server used, the backup destinations with the backup password and their B2 keys, and the keys that sign sign-in cookies. It is one SQLite database in the `data` volume. The updater's backups in the `updates` volume hold copies of it.
+- **The panel's secret key**, which encrypts the keys that sign sign-in cookies and the backup secrets, so that a copy of the database is not enough to sign in or to read the backups.
 
 ## Who can reach the panel
 
@@ -90,7 +90,7 @@ The folder and those four files belong to whoever the folder belongs to, also af
 
 `secret-key` holds the panel's secret key, which `install.sh` makes once and then keeps: 32 random bytes, readable only by the game data's owner, whom the panel runs as. Compose gives it to the panel as a secret, at `/run/secrets/secret-key`; the updater runs Compose but never reads the file, nor backs it up.
 
-The panel encrypts Data Protection's keys with it, which sign the sign-in cookies and protect what the panel keeps secret in its database. A copy of the database, from the `data` volume or the updater's backups, is then not enough to sign in as anyone or to read those secrets. Keys stored without a secret key, by a release from before, are taken away when the panel starts with one, which signs everyone out once.
+The panel encrypts Data Protection's keys with it, which sign the sign-in cookies, and seals the backup password and the B2 application keys of the backup destinations with it. A copy of the database, from the `data` volume or the updater's backups, is then not enough to sign in as anyone or to read those secrets. Without a secret key, the panel keeps no backup destinations. Keys stored without a secret key, by a release from before, are taken away when the panel starts with one, which signs everyone out once.
 
 Losing the key, or making a new one, signs everyone out. It does not protect against anyone who can read it: root on the host, the `docker` group, the game data's owner, and a compromised panel.
 
