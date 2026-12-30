@@ -143,53 +143,16 @@ public sealed class WorldUploadEndpointTests : IAsyncLifetime
         return await browser.Client.SendAsync(request, Cancellation);
     }
 
-    /// <summary>The form token every signed-in page carries, in its sign-out form.</summary>
-    private static async Task<string> TokenAsync(Browser browser)
-    {
-        var page = await browser.OpenAsync("/", Cancellation);
-        return page.Document.QuerySelector("input[name=__RequestVerificationToken]").ShouldNotBeNull().GetAttribute("value").ShouldNotBeNull();
-    }
+    private static Task<string> TokenAsync(Browser browser) => PanelFactory.FormTokenAsync(browser, Cancellation);
 
-    private async Task<Browser> SignInAsOwnerAsync()
-    {
-        var browser = _panel.CreateBrowser();
-        var signIn = await browser.OpenAsync("/account/sign-in", Cancellation);
-        var code = await browser.SubmitAsync(signIn, "sign-in", new Dictionary<string, string>
-        {
-            ["Input.UserName"] = PanelFactory.OwnerName,
-            ["Input.Password"] = PanelFactory.OwnerPassword,
-        }, Cancellation);
-        var signedIn = await browser.SubmitAsync(code, "sign-in-two-factor", new Dictionary<string, string>
-        {
-            ["Input.Code"] = Totp.Compute(_ownerKey, DateTimeOffset.UtcNow),
-        }, Cancellation);
-        signedIn.Path.ShouldBe("/");
-        return browser;
-    }
+    private Task<Browser> SignInAsOwnerAsync() => _panel.SignInAsOwnerAsync(_ownerKey, Cancellation);
 
     private async Task<Browser> SignInAsFriendAsync(ServerPermissions granted)
     {
-        var temporary = await _panel.CreateFriendAsync("anna");
+        var browser = await _panel.SignInAsNewFriendAsync("anna", FriendPassword, Cancellation);
         var friend = await _panel.FindUserAsync("anna");
-        await using (var scope = _panel.Services.CreateAsyncScope())
-        {
-            (await scope.ServiceProvider.GetRequiredService<ServerAccess>().SetAsync(_owner, friend.UserId, _server.Id, granted, Cancellation)).Succeeded.ShouldBeTrue();
-        }
-
-        var browser = _panel.CreateBrowser();
-        var signIn = await browser.OpenAsync("/account/sign-in", Cancellation);
-        var password = await browser.SubmitAsync(signIn, "sign-in", new Dictionary<string, string>
-        {
-            ["Input.UserName"] = "anna",
-            ["Input.Password"] = temporary,
-        }, Cancellation);
-        var home = await browser.SubmitAsync(password, "change-password", new Dictionary<string, string>
-        {
-            ["Input.CurrentPassword"] = temporary,
-            ["Input.NewPassword"] = FriendPassword,
-            ["Input.ConfirmPassword"] = FriendPassword,
-        }, Cancellation);
-        home.Path.ShouldBe("/");
+        await using var scope = _panel.Services.CreateAsyncScope();
+        (await scope.ServiceProvider.GetRequiredService<ServerAccess>().SetAsync(_owner, friend.UserId, _server.Id, granted, Cancellation)).Succeeded.ShouldBeTrue();
         return browser;
     }
 

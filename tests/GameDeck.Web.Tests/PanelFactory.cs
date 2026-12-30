@@ -114,6 +114,55 @@ public sealed class PanelFactory : WebApplicationFactory<Program>
         return created.Value.Password;
     }
 
+    /// <summary>A browser signed in as the owner, through the sign-in pages, two-factor included.</summary>
+    /// <param name="authenticatorKey">The key <see cref="CreateOwnerAsync"/> returned.</param>
+    /// <param name="cancellationToken">Ends it.</param>
+    public async Task<Browser> SignInAsOwnerAsync(string authenticatorKey, CancellationToken cancellationToken)
+    {
+        var browser = CreateBrowser();
+        var signIn = await browser.OpenAsync("/account/sign-in", cancellationToken);
+        var code = await browser.SubmitAsync(signIn, "sign-in", new Dictionary<string, string>
+        {
+            ["Input.UserName"] = OwnerName,
+            ["Input.Password"] = OwnerPassword,
+        }, cancellationToken);
+        var signedIn = await browser.SubmitAsync(code, "sign-in-two-factor", new Dictionary<string, string>
+        {
+            ["Input.Code"] = Totp.Compute(authenticatorKey, DateTimeOffset.UtcNow),
+        }, cancellationToken);
+        signedIn.Path.ShouldBe("/");
+        return browser;
+    }
+
+    /// <summary>A browser signed in as a new friend, who has put a password of their own in place of the temporary one.</summary>
+    public async Task<Browser> SignInAsNewFriendAsync(string userName, string password, CancellationToken cancellationToken)
+    {
+        var temporary = await CreateFriendAsync(userName);
+        var browser = CreateBrowser();
+        var signIn = await browser.OpenAsync("/account/sign-in", cancellationToken);
+        var change = await browser.SubmitAsync(signIn, "sign-in", new Dictionary<string, string>
+        {
+            ["Input.UserName"] = userName,
+            ["Input.Password"] = temporary,
+        }, cancellationToken);
+        var home = await browser.SubmitAsync(change, "change-password", new Dictionary<string, string>
+        {
+            ["Input.CurrentPassword"] = temporary,
+            ["Input.NewPassword"] = password,
+            ["Input.ConfirmPassword"] = password,
+        }, cancellationToken);
+        home.Path.ShouldBe("/");
+        return browser;
+    }
+
+    /// <summary>The form token every signed-in page carries, in its sign-out form.</summary>
+    public static async Task<string> FormTokenAsync(Browser browser, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(browser);
+        var page = await browser.OpenAsync("/", cancellationToken);
+        return page.Document.QuerySelector("input[name=__RequestVerificationToken]").ShouldNotBeNull().GetAttribute("value").ShouldNotBeNull();
+    }
+
     /// <summary>Changes an account as the owner would on the Users page.</summary>
     public async Task ManageAsync(string userName, Func<AccountManagement, Actor, UserId, Task<Result>> change)
     {
