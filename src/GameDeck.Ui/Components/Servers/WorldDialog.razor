@@ -1,5 +1,6 @@
-@* A server's world and its undo points, for whoever may change its files to restore one or
-   upload a world in its place. *@
+@* A server's world, its undo points and its backups, for whoever may change its files to
+   restore one or upload a world in its place. *@
+@using Microsoft.Extensions.DependencyInjection
 @inherits OwningComponentBase<WorldRestores>
 @inject TimeProvider Time
 @inject IDialogService Dialogs
@@ -67,6 +68,70 @@
             }
 
             <MudDivider Class="my-4" />
+            <MudText Typo="Typo.subtitle1" HtmlTag="h3" Class="mb-2">Backups</MudText>
+            @if (_backups is null)
+            {
+                @if (_backupsError is null)
+                {
+                    <MudProgressLinear Indeterminate="true" Color="Color.Primary" data-backups-loading />
+                }
+                else
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" data-backups-error>@_backupsError</MudAlert>
+                }
+            }
+            else if (_backups.Destinations == 0)
+            {
+                <MudText Class="gd-muted" data-no-destinations>No backup destinations yet. The owner can add them on the Backups page.</MudText>
+            }
+            else
+            {
+                @if (_backups.Unreachable > 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Warning" Class="mb-2" data-unreachable>
+                        @(_backups.Unreachable == 1 ? "1 backup destination" : $"{_backups.Unreachable} backup destinations") could not be reached, so @(_backups.Unreachable == 1 ? "its" : "their") backups are not listed.
+                    </MudText>
+                }
+                @if (_backups.Backups.Count == 0)
+                {
+                    <MudText Class="gd-muted" data-no-backups>No backups of this world yet.</MudText>
+                }
+                else
+                {
+                    <MudSimpleTable Dense="true" Elevation="0">
+                        <thead>
+                            <tr>
+                                <th>Backup</th>
+                                <th>Size</th>
+                                <th><span class="gd-visually-hidden">Actions</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var backup in _backups.Backups)
+                            {
+                                var when = WorldRestoreText.When(backup.At, Time.LocalTimeZone);
+                                <tr data-backup="@backup.At.ToUnixTimeSeconds()">
+                                    <td>
+                                        @when <span class="gd-muted">· @WorldRestoreText.Ago(Time.GetUtcNow() - backup.At)</span>
+                                        <MudText Typo="Typo.caption" Class="gd-muted d-block">@BackupText.Of(backup)</MudText>
+                                    </td>
+                                    <td class="gd-nowrap">@(new MemorySize(backup.Size))</td>
+                                    <td>
+                                        <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Restore"
+                                                   Disabled="!CanChange || _busy || _sending" OnClick="() => RestoreBackupAsync(backup, when)"
+                                                   aria-label="@($"Restore the backup from {when}")">Restore</MudButton>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                    <MudText Typo="Typo.caption" Class="gd-muted d-block mt-3">
+                        Restoring a backup makes the world there now an undo point, so it can be undone too.
+                    </MudText>
+                }
+            }
+
+            <MudDivider Class="my-4" />
             <WorldUpload Server="Server" ServerName="@ServerName" Running="Running" CanUpload="CanChange && !_busy"
                          SendingChanged="sending => _sending = sending" Uploaded="() => Dialog.Close()" />
 
@@ -86,6 +151,8 @@
 @code {
     private WorldUndoPoints? _world;
     private string? _error;
+    private WorldBackupList? _backups;
+    private string? _backupsError;
     private bool _busy;
     private bool _sending;
     private Actor _actor = Actor.Anonymous;
@@ -116,6 +183,16 @@
         var listed = await Service.ListAsync(_actor, Server);
         _world = listed.Succeeded ? listed.Value : null;
         _error = listed.Error?.Message;
+        if (_world is null)
+        {
+            return;
+        }
+
+        // Asking every destination can take a while; the world and its undo points show meanwhile.
+        StateHasChanged();
+        var backups = await ScopedServices.GetRequiredService<WorldBackups>().ListAsync(_actor, Server);
+        _backups = backups.Succeeded ? backups.Value : null;
+        _backupsError = backups.Error?.Message;
     }
 
     /// <summary>Says what restoring does, begins it once confirmed, and closes; the card follows it.</summary>
@@ -131,10 +208,29 @@
             return;
         }
 
+        await BeginAsync(() => Service.RestoreAsync(_actor, Server, point.Folder));
+    }
+
+    /// <summary>Says what restoring the backup does, begins it once confirmed, and closes; the card follows it.</summary>
+    private async Task RestoreBackupAsync(WorldBackup backup, string when)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Restore the world of {ServerName} from a backup?",
+            WorldRestoreText.Confirm(when, Running),
+            yesText: "Restore",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            await BeginAsync(() => ScopedServices.GetRequiredService<WorldBackups>().RestoreAsync(_actor, Server, backup.At));
+        }
+    }
+
+    private async Task BeginAsync(Func<Task<Result>> restore)
+    {
         _busy = true;
         try
         {
-            var begun = await Service.RestoreAsync(_actor, Server, point.Folder);
+            var begun = await restore();
             if (!begun.Succeeded)
             {
                 _error = begun.Error.Message;

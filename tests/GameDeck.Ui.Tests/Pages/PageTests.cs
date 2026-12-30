@@ -75,6 +75,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<CatalogVersions>();
         UsesScoped<BackupDestinations>();
         UsesScoped<ServerBackups>();
+        UsesScoped<WorldBackups>();
 
         _authorization = AddAuthorization();
         await SignInAsync(Owner);
