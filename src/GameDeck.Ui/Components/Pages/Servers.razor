@@ -139,6 +139,10 @@ else
                         var updatable = _worlds.GetValueOrDefault(server.Id) is { Game.Update.Count: > 0, WorldFolder: not null } check ? check : null;
                         var canUpdate = idle && updatable is not null && state is (ServerState.Running or ServerState.Stopped) && allowed.HasFlag(ServerPermissions.StopRestart);
 
+                        // A world the panel found, while there is a destination to back it up to.
+                        var canBackUp = idle && _haveBackupDestinations && _worlds.GetValueOrDefault(server.Id) is { WorldFolder: not null, State: WorldState.Found }
+                            && state is (ServerState.Running or ServerState.Stopped) && allowed.HasFlag(ServerPermissions.StopRestart);
+
                         // Its world and undo points, for whoever may change its files; restoring one waits until nothing else goes on with it.
                         var canSeeWorld = !own && _worlds.GetValueOrDefault(server.Id) is { WorldFolder: not null } && allowed.HasFlag(ServerPermissions.Files);
                         var canChangeWorld = idle && state is (ServerState.Running or ServerState.Stopped);
@@ -161,7 +165,7 @@ else
                             Needs @server.MemoryToPlanFor of RAM; @FreeInWords() free.
                         </MudText>
                     }
-                    @if (canStart || canStop || canUpdate || canSeeWorld || canReadLogs || _isOwner)
+                    @if (canStart || canStop || canUpdate || canBackUp || canSeeWorld || canReadLogs || _isOwner)
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
@@ -181,6 +185,10 @@ else
                             @if (canUpdate)
                             {
                                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.SystemUpdateAlt" OnClick="() => UpdateAsync(server, updatable!, state == ServerState.Running)" data-update>Update</MudButton>
+                            }
+                            @if (canBackUp)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Backup" OnClick="() => BackUpAsync(server, state == ServerState.Running)" data-back-up>Back up</MudButton>
                             }
                             @if (canSeeWorld)
                             {
@@ -244,6 +252,8 @@ else
     private IReadOnlyDictionary<ServerId, MemorySize> _peaks = new Dictionary<ServerId, MemorySize>();
     /// <summary>What was found of each server's world, for those with a game or a data folder.</summary>
     private IReadOnlyDictionary<ServerId, WorldCheck> _worlds = new Dictionary<ServerId, WorldCheck>();
+    /// <summary>Whether there is a backup destination to back worlds up to.</summary>
+    private bool _haveBackupDestinations;
     private Actor _actor = Actor.Anonymous;
     /// <summary>The sampler's samples of the last minutes, oldest first.</summary>
     private IReadOnlyList<UsageSample> _recent = [];
@@ -280,6 +290,7 @@ else
         var permissions = await ScopedServices.GetRequiredService<ServerAccess>().ListMineAsync(_actor);
         var peaks = await ScopedServices.GetRequiredService<ServerCapacity>().ListPeaksAsync(_actor);
         var worlds = await ScopedServices.GetRequiredService<ServerGames>().CheckAsync(_actor);
+        _haveBackupDestinations = await ScopedServices.GetRequiredService<ServerBackups>().HaveDestinationsAsync();
         _servers = servers.Succeeded ? servers.Value : [];
         _permissions = permissions.Succeeded ? permissions.Value : new Dictionary<ServerId, ServerPermissions>();
         _peaks = peaks.Succeeded ? peaks.Value : new Dictionary<ServerId, MemorySize>();
@@ -503,6 +514,22 @@ else
         }
     }
 
+    private async Task BackUpAsync(ServerSummary server, bool running)
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            $"Back up {server.Name}?",
+            running
+                ? "It stops while its world is backed up to every backup destination, and starts again after. Everyone playing on it is disconnected until it is back."
+                : "Its world is backed up to every backup destination. It stays off.",
+            yesText: "Back up",
+            cancelText: "Cancel");
+        if (confirmed == true)
+        {
+            var begun = await ScopedServices.GetRequiredService<ServerBackups>().BackUpAsync(_actor, server.Id);
+            _error = begun.Error?.Message;
+        }
+    }
+
     private Task WorldAsync(ServerSummary server, bool running, bool canChange) =>
         Dialogs.ShowAsync<WorldDialog>($"World of {server.Name}", new DialogParameters<WorldDialog>
         {
@@ -526,7 +553,8 @@ else
         ServerOperation.Restart => "Restarting",
         ServerOperation.Update => "Updating",
         ServerOperation.Restore => "Restoring",
-        _ => "Replacing world",
+        ServerOperation.Upload => "Replacing world",
+        _ => "Backing up",
     };
 
     private async Task RemoveAsync(ServerSummary server)
