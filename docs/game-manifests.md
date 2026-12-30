@@ -72,7 +72,7 @@ GameDeck runs these steps itself; a manifest cannot run commands or reach outsid
 
 The panel keeps the newest 3 undo points of each world, in folders next to it named for when they were made, in UTC, such as `world.backup-20261222-180000`. They are on the same disk as the world, so they undo a change at once, but they are not backups.
 
-**World…** on a server's card shows its world's folder and size, and its undo points, newest first, with when each was made and its size. It is there for a server whose game and data folder are set; the owner may use it on every server, a friend needs the Files permission on it.
+**World…** on a server's card shows its world's folder and size, and its undo points, newest first, with when each was made and its size. Below them are its [backups](deployment.md#restoring-a-backup). It is there for a server whose game and data folder are set; the owner may use it on every server, a friend needs the Files permission on it.
 
 **Restore** on an undo point says first what it does, then runs in the background, and the card shows "Restoring…" until it ends. It waits while the server is busy, or its container is missing, paused or restarting.
 

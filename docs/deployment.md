@@ -266,9 +266,20 @@ To replace the key later, make a new one the same way, use **Replace key** on it
 
 **Back up** on a server's card backs up its world, the folder its game's [manifest](game-manifests.md) names, to every destination that is not paused, folders first. A server that runs is stopped for it, so the game's files hold still, and started again after; one that is off stays off. The card shows "Backing up…" until it ends. The first backup to a destination holds the whole world; each later one only what changed, so it is quick even to B2.
 
-A destination that fails does not keep the others from their backup: the card says which failed and why, and the activity log has each backup, with its size and where it went. The owner may back up every server; a friend needs the Stop/Restart permission on it, as a backup stops and starts it, and never sees the destinations. The button shows only once there is a destination and the panel has found the server's world.
+A destination that fails does not keep the others from their backup. The card tells the owner which failed and why, and friends only how many; the activity log has each backup, with its size and where it went, or why it failed. The owner may back up every server; a friend needs the Stop/Restart permission on it, as a backup stops and starts it, and never sees the destinations. The button shows only once there is a destination and the panel has found the server's world.
 
-When the panel stops, it lets a backup finish for up to 90 seconds, like any server operation. One that takes longer is cut off, and its server stays stopped until someone starts it, so stop GameDeck while nothing is being backed up.
+When the panel stops, it lets a backup finish for up to 90 seconds, like any server operation. One that takes longer is cut off, and its server stays stopped until someone starts it, so stop GameDeck while nothing is being backed up, or restored.
+
+### Restoring a backup
+
+The **World…** dialog on a server's card lists its backups under its undo points, newest first: when each was made, why, in how many destinations, and how large the world was. Paused destinations are asked too, and one that cannot be reached is counted, so its backups are missing from the list. A friend needs the Files permission, as for undo points, and sees how many destinations hold a backup, never which.
+
+**Restore** on a backup says first what it does, then runs in the background, and the card shows "Restoring…" until it ends:
+
+- The backup is restored into a hidden folder next to the world, on its disk, while the server runs on, from the first destination that gives it: folders first, then B2. It needs room for the world, with 512 MiB to spare.
+- Only once it is all there and holds the game's marker file is the server stopped, the world swapped and the server started again. One that was off stays off.
+- The world there before becomes an undo point, so a restore can be undone.
+- If no destination gives the backup, or it holds no world of the game, the world is as it was. The card tells the owner why, and friends only that it failed; the activity log has each restore, with the backup, the destination it came from and the undo point the world before became.
 
 ## Updating
 
