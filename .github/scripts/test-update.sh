@@ -12,7 +12,8 @@
 # umask, the installation's files stay the installer's and readable by everyone
 # throughout, as the updater must read them. The panel runs as the game data folder's
 # owner, and an update gives it the data and the updater's requests that a release from
-# before ran as the image's own user, and the secret key that release had none of. Signatures are checked by a stand-in for cosign,
+# before ran as the image's own user, and the secret key that release had none of. It
+# keeps the backups folder, which it cannot see. Signatures are checked by a stand-in for cosign,
 # which only signs what it is told to and only for GameDeck's release workflow.
 #
 # usage: test-update.sh <image>
@@ -125,8 +126,8 @@ GAMEDECK_COSIGN_IMAGE=$cosign
 EOF
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 chmod 700 "$dir"
-mkdir "$work/games"
-(umask 077 && sh "$work/install-$first.sh" --yes --no-tailscale --dir "$dir" --port "$port" --games "$work/games" >/dev/null 2>&1) \
+mkdir "$work/games" "$work/backups"
+(umask 077 && sh "$work/install-$first.sh" --yes --no-tailscale --dir "$dir" --port "$port" --games "$work/games" --backups "$work/backups" >/dev/null 2>&1) \
   || fail "Installing $first failed."
 
 # The installation's folder and files are the installer's, and everyone may read them.
@@ -248,6 +249,8 @@ if as_panel touch /updates/status 2>/dev/null; then
   fail "The panel can write the updater's status."
 fi
 grep -q -x "GAMEDECK_IMAGE=$repository:$good" "$dir/.env" || fail ".env does not name $good."
+# The updater cannot see the backups folder, and keeps it as .env names it.
+grep -q -x "GAMEDECK_BACKUPS=$(realpath "$work/backups")" "$dir/.env" || fail "The update lost the backups folder."
 # The update made the panel's secret key, which the updater cannot read, for the panel.
 [ "$(base64 -d "$dir/secret-key" | wc -c)" -eq 32 ] || fail "The update did not make the panel's secret key."
 cp -f "$dir/secret-key" "$work/secret-key"

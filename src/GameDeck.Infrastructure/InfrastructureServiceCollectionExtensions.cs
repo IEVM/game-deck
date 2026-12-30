@@ -54,7 +54,10 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddOptions<BackupOptions>()
             .BindConfiguration(BackupOptions.Section)
+            // compose.yaml sets it empty when the installation has no backups folder.
+            .PostConfigure(options => options.Directory = string.IsNullOrEmpty(options.Directory) ? null : options.Directory)
             .Validate(options => options.Directory is null || Path.IsPathFullyQualified(options.Directory), "Backups:Directory must be a full path, such as /backups.")
+            .Validate(options => options.Directory is null || Directory.Exists(options.Directory), "Backups:Directory must be a folder that is there; compose.yaml mounts it.")
             .Validate(options => options.CacheDirectory is null || Path.IsPathFullyQualified(options.CacheDirectory), "Backups:CacheDirectory must be a full path.")
             .ValidateOnStart();
         services.AddSingleton<IBackupStore, ResticBackupStore>();

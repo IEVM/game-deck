@@ -5,8 +5,10 @@
 # that tailscale serve is set up through sudo once and then left alone, that the setup
 # code is shown, that a repair restores the files, keeps .env and the data, gives back
 # files that root wrote, as older self-updates did, and has the updater run the new
-# updater.sh, which gives the panel the folder for requests, and that a game data folder
-# that holds the installation or belongs to root is refused. Tailscale and sudo are
+# updater.sh, which gives the panel the folder for requests, that a game data folder
+# that holds the installation or belongs to root is refused, and that a backups folder is
+# mounted and kept, with a warning on the game data's disk, refused where the panel may not
+# have it, and taken away again. Tailscale and sudo are
 # stand-ins that record how they are called.
 #
 # usage: test-install.sh <install.sh>
@@ -168,6 +170,47 @@ done
 grep -q "already serves GameDeck" "$work/output" || fail "The repair did not see that tailscale serve serves GameDeck."
 [ "$(wc -l <"$work/serve.log")" -eq 1 ] || fail "The repair set up tailscale serve again."
 
+# The panel's mount at the path given in its container: where from, and whether writable.
+panel_mount() { # <path in the container>
+  (cd "$dir" && docker container inspect \
+    --format "{{range .Mounts}}{{if eq .Destination \"$1\"}}{{.Source}} {{.RW}}{{end}}{{end}}" \
+    "$(docker compose ps --quiet panel)")
+}
+panel_told() { # <setting>
+  (cd "$dir" && docker container inspect --format '{{json .Config.Env}}' "$(docker compose ps --quiet panel)") | grep -q "\"$1\""
+}
+
+# A backups folder of the game data's owner is mounted, and a repair keeps it. This one is
+# on the game data's disk, which install.sh warns of and, asking nothing, goes on with.
+backups=$(realpath "$work")/backups
+mkdir "$backups"
+install --backups "$backups"
+healthy "$port"
+grep -q -x "GAMEDECK_BACKUPS=$backups" "$dir/.env" || fail ".env does not have the backups folder."
+grep -q "$backups is on the same disk as the game data" "$work/output" \
+  || fail "install.sh did not warn that the backups folder is on the game data's disk."
+[ "$(panel_mount /backups)" = "$backups true" ] || fail "The panel has /backups from: $(panel_mount /backups)"
+panel_told "Backups__Directory=/backups" || fail "The panel is not told of its backups folder."
+install
+grep -q -x "GAMEDECK_BACKUPS=$backups" "$dir/.env" || fail "The repair lost the backups folder."
+
+# A backups folder the panel may not have is refused: the game data folder or one in it,
+# one that holds the installation, one that is not the game data owner's, and one that is
+# not there.
+refused "is or is inside $games" --backups "$games/minecraft"
+refused "it holds $dir" --backups "$work"
+docker run --rm --label gamedeck.test --volume "$work:$work" busybox:1.37 mkdir "$work/root"
+refused "belongs to 0:0, but the panel writes it as the game data's owner" --backups "$work/root"
+docker run --rm --label gamedeck.test --volume "$work:$work" busybox:1.37 rmdir "$work/root"
+refused "there is no folder" --backups "$work/missing"
+
+# --no-backups takes it away, which leaves the panel without a backups folder.
+install --no-backups
+healthy "$port"
+grep -q -x "GAMEDECK_BACKUPS=" "$dir/.env" || fail "--no-backups did not take the backups folder away."
+[ "$(panel_mount /backups)" = "/dev/null true" ] || fail "Without a backups folder, the panel has /backups from: $(panel_mount /backups)"
+panel_told "Backups__Directory=" || fail "Without a backups folder, the panel is told of one."
+
 # A game data folder the panel may not have is refused: one that holds the installation,
 # whose files the updater runs as root, and one that belongs to root.
 refused "it holds $dir" --games "$work"
@@ -184,4 +227,4 @@ grep -q "serves something else, which this script leaves alone" "$work/output" \
   || fail "install.sh did not leave another tailscale serve setup alone."
 [ "$(wc -l <"$work/serve.log")" -eq 1 ] || fail "install.sh replaced another tailscale serve setup."
 
-echo "install.sh installs as the game data folder's owner, refuses folders the panel may not have, repairs, and leaves other tailscale serve setups alone."
+echo "install.sh installs as the game data folder's owner, mounts a backups folder and takes it away, refuses folders the panel may not have, repairs, and leaves other tailscale serve setups alone."
