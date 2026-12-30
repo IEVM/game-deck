@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using GameDeck.Core.Activity;
 using GameDeck.Core.Backups;
 using GameDeck.Core.Catalog;
@@ -218,6 +219,67 @@ public sealed class WorldBackupsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Downloads_a_backup_as_a_zip_while_the_server_runs_on()
+    {
+        var server = await WithBackupsAsync(ContainerState.Running);
+
+        var download = (await DownloadAsync(_owner, server, Yesterday)).Value;
+        using var output = new MemoryStream();
+        (await download.WriteToAsync(output, Cancellation)).Succeeded.ShouldBeTrue();
+
+        download.FileName.ShouldBe("enshrouded-20261213-090000.zip");
+        FilesIn(output).ShouldBe(new Dictionary<string, long> { ["yesterday.ksd"] = 2000 });
+        (await StateOfAsync()).ShouldBe(ContainerState.Running);
+        _operations.Find(server.Id).ShouldBeNull();
+        var logged = await LatestActivityAsync();
+        logged.Action.ShouldBe(ActivityAction.BackupDownloaded);
+        logged.ActorName.ShouldBe(TestAccounts.OwnerName);
+        logged.SubjectName.ShouldBe("Enshrouded");
+        logged.Details!.ShouldStartWith("the backup of 2026-12-13 09:00:00 UTC from Second SSD, ");
+    }
+
+    [Fact]
+    public async Task Downloads_from_the_next_destination_if_one_fails_before_sending_anything()
+    {
+        var server = await WithBackupsAsync(ContainerState.Running);
+        Backups.Damage(Ssd);
+
+        var download = (await DownloadAsync(_owner, server, Yesterday)).Value;
+        using var output = new MemoryStream();
+        (await download.WriteToAsync(output, Cancellation)).Succeeded.ShouldBeTrue();
+
+        FilesIn(output).Keys.ShouldBe(["yesterday.ksd"]);
+        (await LatestActivityAsync()).Details!.ShouldStartWith("the backup of 2026-12-13 09:00:00 UTC from B2, ");
+    }
+
+    [Fact]
+    public async Task A_download_no_destination_gives_says_why_to_the_owner_only()
+    {
+        var server = await WithBackupsAsync(ContainerState.Running);
+        Backups.Damage(Ssd);
+
+        var download = (await DownloadAsync(_owner, server, ThisMorning)).Value;
+        using var output = new MemoryStream();
+        var failure = (await download.WriteToAsync(output, Cancellation)).Error!;
+
+        failure.Message.ShouldBe("Could not get the backup from any destination that has it. Try again later, or ask the owner to look at the backup destinations.");
+        failure.Details.ShouldBe($"Could not get the backup. From Second SSD: {BackupErrors.NotRestored(Ssd, "its data is damaged.").Message}");
+        output.Length.ShouldBe(0);
+        (await LatestActivityAsync()).Action.ShouldNotBe(ActivityAction.BackupDownloaded);
+    }
+
+    [Fact]
+    public async Task Downloads_only_a_backup_there_is_for_one_who_may_change_the_files()
+    {
+        var server = await WithBackupsAsync(ContainerState.Running);
+        var (friend, _) = await _services.CreateFriendAsync(_owner, "anna");
+        await GrantAsync(friend, server, ServerPermissions.All & ~ServerPermissions.Files);
+
+        (await DownloadAsync(friend, server, Yesterday)).Error.ShouldBe(WorldRestoreErrors.NotAllowed("Enshrouded"));
+        (await DownloadAsync(_owner, server, Yesterday.AddSeconds(1))).Error.ShouldBe(WorldBackupErrors.NoBackup);
+    }
+
+    [Fact]
     public async Task Waits_for_nothing_else_running_on_the_server()
     {
         var server = await WithBackupsAsync(ContainerState.Running, stopDuration: TimeSpan.FromSeconds(30));
@@ -291,6 +353,19 @@ public sealed class WorldBackupsTests : IAsyncLifetime
     {
         await using var scope = _services.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<WorldBackups>().RestoreAsync(actor, server.Id, at, Cancellation);
+    }
+
+    private async Task<Result<WorldBackupDownload>> DownloadAsync(Actor actor, ServerSummary server, DateTimeOffset at)
+    {
+        await using var scope = _services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<WorldBackups>().DownloadAsync(actor, server.Id, at, Cancellation);
+    }
+
+    private static Dictionary<string, long> FilesIn(MemoryStream zip)
+    {
+        zip.Position = 0;
+        using var archive = new ZipArchive(zip, ZipArchiveMode.Read, leaveOpen: true);
+        return archive.Entries.ToDictionary(entry => entry.FullName, entry => entry.Length);
     }
 
     private Task FinishedAsync(ServerSummary server) => Eventually.TrueAsync(() => _operations.Find(server.Id) is null);
