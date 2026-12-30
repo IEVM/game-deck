@@ -57,4 +57,20 @@ public interface IBackupStore
 
     /// <summary>The backups in the repository, of one server or of all, newest first.</summary>
     Task<Result<IReadOnlyList<BackupSnapshot>>> ListAsync(BackupRepository repository, ServerId? server, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Forgets the server's backups in the repository that <paramref name="keep"/> does not
+    /// keep; how many it forgot. Their data stays until <see cref="PruneAsync"/>.
+    /// </summary>
+    /// <param name="repository">The repository.</param>
+    /// <param name="server">The server whose backups to look at; those of others stay as they are.</param>
+    /// <param name="keep">Which to keep; it must be valid.</param>
+    /// <param name="cancellationToken">Ends it.</param>
+    Task<Result<int>> ForgetAsync(BackupRepository repository, ServerId server, BackupRetention keep, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes the data that only forgotten backups used, where it can do so without
+    /// reading any back: data that some backup still uses in part stays.
+    /// </summary>
+    Task<Result> PruneAsync(BackupRepository repository, CancellationToken cancellationToken = default);
 }

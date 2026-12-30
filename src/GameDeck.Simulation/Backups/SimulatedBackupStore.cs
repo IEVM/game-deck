@@ -205,6 +205,75 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
         }
     }
 
+    public Task<Result<int>> ForgetAsync(BackupRepository repository, ServerId server, BackupRetention keep, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(keep);
+        if (!keep.IsValid)
+        {
+            throw new ArgumentException("Not a policy that keeps some backup.", nameof(keep));
+        }
+
+        lock (_lock)
+        {
+            var opened = Open(repository);
+            if (!opened.Succeeded)
+            {
+                return Task.FromResult<Result<int>>(opened.Error);
+            }
+
+            var newestFirst = opened.Value.Backups.Where(backup => backup.Snapshot.Server == server).Reverse().OrderByDescending(backup => backup.Snapshot.At).ToList();
+            var kept = Kept([.. newestFirst.Select(backup => backup.Snapshot.At)], keep);
+            var forgotten = newestFirst.Where((_, index) => !kept.Contains(index)).ToList();
+            opened.Value.Backups.RemoveAll(forgotten.Contains);
+            return Task.FromResult(Result.Success(forgotten.Count));
+        }
+    }
+
+    public Task<Result> PruneAsync(BackupRepository repository, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        lock (_lock)
+        {
+            var opened = Open(repository);
+            return Task.FromResult(opened.Succeeded ? Result.Success() : opened.Error);
+        }
+    }
+
+    /// <summary>
+    /// Which of the times, newest first, the policy keeps, by their places in the list, as
+    /// restic decides it: each count takes a backup whose day, week or month differs from
+    /// the one it took before, and the oldest while it has some left.
+    /// </summary>
+    private static HashSet<int> Kept(IReadOnlyList<DateTimeOffset> newestFirst, BackupRetention keep)
+    {
+        Func<DateTimeOffset, int, long>[] periods =
+        [
+            (_, index) => index,
+            (at, _) => (at.UtcDateTime.Year * 10_000) + (at.UtcDateTime.Month * 100) + at.UtcDateTime.Day,
+            (at, _) => (ISOWeek.GetYear(at.UtcDateTime) * 100) + ISOWeek.GetWeekOfYear(at.UtcDateTime),
+            (at, _) => (at.UtcDateTime.Year * 100) + at.UtcDateTime.Month,
+        ];
+        int[] left = [keep.Last, keep.Daily, keep.Weekly, keep.Monthly];
+        var last = new long?[periods.Length];
+        HashSet<int> kept = [];
+        for (var index = 0; index < newestFirst.Count; index++)
+        {
+            for (var kind = 0; kind < periods.Length; kind++)
+            {
+                var period = periods[kind](newestFirst[index], index);
+                if (left[kind] > 0 && (period != last[kind] || index == newestFirst.Count - 1))
+                {
+                    kept.Add(index);
+                    last[kind] = period;
+                    left[kind]--;
+                }
+            }
+        }
+
+        return kept;
+    }
+
     // The backup, as restoring it needs it: there, and not damaged.
     private Result<Backup> Find(BackupRepository repository, BackupSnapshot backup)
     {
