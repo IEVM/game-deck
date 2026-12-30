@@ -63,10 +63,14 @@ public static class ServerErrors
         ServerOperation.Restart => "restarting",
         ServerOperation.Update => "updating",
         ServerOperation.Restore => "restoring",
-        _ => "replacing its world",
+        ServerOperation.Upload => "replacing its world",
+        _ => "backing up its world",
     };
 
-    private static string Finishing(ServerOperation operation) => operation == ServerOperation.Upload
-        ? "replacing the server's world"
-        : $"{Doing(operation)} the server";
+    private static string Finishing(ServerOperation operation) => operation switch
+    {
+        ServerOperation.Upload => "replacing the server's world",
+        ServerOperation.BackUp => "backing up the server's world",
+        _ => $"{Doing(operation)} the server",
+    };
 }

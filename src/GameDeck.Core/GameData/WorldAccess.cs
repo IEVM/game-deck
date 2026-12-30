@@ -8,7 +8,8 @@ namespace GameDeck.Core.GameData;
 
 /// <summary>
 /// Finds a server's world for one who may change it, with the Files permission: what
-/// restoring and uploading a world both check first.
+/// restoring and uploading a world both check first. Backing it up checks the same with
+/// the Stop/Restart permission instead.
 /// </summary>
 public sealed class WorldAccess(
     UserManager<User> users,
@@ -19,8 +20,22 @@ public sealed class WorldAccess(
     IGameFiles files)
 {
     /// <summary>The user, the server and where its world is, in the game data folder.</summary>
-    public async Task<Result<ServerWorld>> FindAsync(Actor actor, ServerId id, CancellationToken cancellationToken)
+    public Task<Result<ServerWorld>> FindAsync(Actor actor, ServerId id, CancellationToken cancellationToken) =>
+        FindAsync(actor, id, ServerPermissions.Files, WorldRestoreErrors.NotAllowed, cancellationToken);
+
+    /// <summary>
+    /// The user, the server and where its world is, for one with the <paramref name="needed"/>
+    /// permission; <paramref name="notAllowed"/> says, for the server's name, why one without it may not.
+    /// </summary>
+    public async Task<Result<ServerWorld>> FindAsync(
+        Actor actor,
+        ServerId id,
+        ServerPermissions needed,
+        Func<string, Error> notAllowed,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(notAllowed);
+
         if (await users.FindActiveAsync(actor) is not { } user)
         {
             return ServerErrors.NotSignedIn;
@@ -36,9 +51,9 @@ public sealed class WorldAccess(
             return ServerErrors.PartOfGameDeck(server.ContainerName);
         }
 
-        if (!await access.MayAsync(user, id, ServerPermissions.Files, cancellationToken))
+        if (!await access.MayAsync(user, id, needed, cancellationToken))
         {
-            return WorldRestoreErrors.NotAllowed(server.Name);
+            return notAllowed(server.Name);
         }
 
         if (server.Game is not { } gameId)

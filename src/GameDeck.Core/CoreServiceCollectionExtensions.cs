@@ -84,6 +84,8 @@ public static class CoreServiceCollectionExtensions
 
         services.AddSingleton<BackupSettingsGate>();
         services.AddScoped<BackupDestinations>();
+        services.AddSingleton<ServerBackupRun>();
+        services.AddScoped<ServerBackups>();
 
         return services;
     }
