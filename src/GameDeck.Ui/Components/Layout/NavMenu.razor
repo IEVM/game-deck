@@ -20,6 +20,7 @@
                 <span class="gd-nav-dot" role="img" aria-label="A newer catalog version waits" title="A newer catalog version waits" data-catalog-waits></span>
             }
         </MudNavLink>
+        <MudNavLink Href="backups" Icon="@Icons.Material.Outlined.Backup">Backups</MudNavLink>
         <MudNavLink Href="updates" Icon="@Icons.Material.Outlined.SystemUpdateAlt">
             Updates
             @if (Scheduler.Latest is { IsNewer: true })

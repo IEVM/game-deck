@@ -1,0 +1,160 @@
+@* Asks for a new backup destination: a folder of the backups folder or a B2 bucket. The
+   first one also brings the backup password: a new one, shown here once, which the owner
+   says they have kept, or the one of backups made before. The dialog stays open until the
+   destination is added, showing why it was not, as adding one opens its repository. *@
+
+<MudDialog>
+    <DialogContent>
+        <form id="@_formId" @onsubmit="AddAsync">
+            <MudTextField @bind-Value="_name" Label="Name" Variant="Variant.Outlined" Immediate="true" AutoFocus="true"
+                          MaxLength="BackupDestination.MaxNameLength" data-field="name" HelperText="Such as Second SSD." />
+
+            <MudText Typo="Typo.subtitle2" Class="mt-4">Where</MudText>
+            <MudRadioGroup T="Kind" @bind-Value="_kind" aria-label="Where">
+                <MudRadio Value="Kind.Folder" Color="Color.Primary" Disabled="!HasBackupsFolder" data-kind="folder">A folder of the backups folder</MudRadio>
+                <MudRadio Value="Kind.B2" Color="Color.Primary" data-kind="b2">A Backblaze B2 bucket</MudRadio>
+            </MudRadioGroup>
+            @if (!HasBackupsFolder)
+            {
+                <MudText Typo="Typo.body2" Class="gd-muted" data-no-backups-folder>
+                    This installation has no backups folder; install.sh gives it one with --backups.
+                </MudText>
+            }
+
+            @if (_kind == Kind.Folder)
+            {
+                <MudTextField @bind-Value="_folder" Label="Folder" Variant="Variant.Outlined" Immediate="true" Class="mt-2"
+                              data-field="folder" HelperText="In the backups folder, such as gamedeck. One is made if it is not there." />
+            }
+            else
+            {
+                <MudTextField @bind-Value="_bucket" Label="Bucket" Variant="Variant.Outlined" Immediate="true" Class="mt-2" data-field="bucket" />
+                <MudTextField @bind-Value="_path" Label="Folder in the bucket" Variant="Variant.Outlined" Immediate="true" Class="mt-2" data-field="path" />
+                <MudTextField @bind-Value="_keyId" Label="Application key ID" Variant="Variant.Outlined" Immediate="true" Class="mt-2" data-field="key-id" />
+                <MudTextField @bind-Value="_key" Label="Application key" InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Class="mt-2"
+                              data-field="key" HelperText="A key for this bucket only, which cannot delete files, keeps backups out of the panel's reach. See the deployment guide." />
+            }
+
+            @if (!HasPassword)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-6">Backup password</MudText>
+                <MudText Typo="Typo.body2" Class="gd-muted">
+                    Every backup is encrypted with it. Without it, no backup can be read, not even by a new installation.
+                </MudText>
+                <MudRadioGroup T="bool" @bind-Value="_newPassword" aria-label="Backup password">
+                    <MudRadio Value="true" Color="Color.Primary" data-password="new">A new password</MudRadio>
+                    <MudRadio Value="false" Color="Color.Primary" data-password="earlier">The password of backups made before</MudRadio>
+                </MudRadioGroup>
+                @if (_newPassword)
+                {
+                    <MudText Class="mt-2">
+                        <code class="gd-secret" data-new-password>@_generated</code>
+                    </MudText>
+                    <MudText Typo="Typo.body2" Class="gd-muted">Click it to select it all. It is not shown again.</MudText>
+                    <MudCheckBox T="bool" @bind-Value="_kept" Color="Color.Primary" data-field="kept">
+                        I have kept a copy of it where I keep my other passwords
+                    </MudCheckBox>
+                }
+                else
+                {
+                    <MudTextField @bind-Value="_earlier" Label="Password" InputType="InputType.Password" Variant="Variant.Outlined" Immediate="true" Class="mt-2" data-field="password" />
+                }
+            }
+
+            @if (_error is not null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4">@_error</MudAlert>
+            }
+        </form>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton ButtonType="ButtonType.Submit" form="@_formId" Variant="Variant.Filled" Color="Color.Primary" Disabled="!CanAdd">
+            @(_busy ? "Adding…" : "Add destination")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private readonly string _formId = $"backup-destination-{Guid.NewGuid():N}";
+    private readonly string _generated = BackupPassword.Generate();
+    private string _name = "";
+    private Kind _kind;
+    private string _folder = "gamedeck";
+    private string _bucket = "";
+    private string _path = "gamedeck";
+    private string _keyId = "";
+    private string _key = "";
+    private bool _newPassword = true;
+    private bool _kept;
+    private string _earlier = "";
+    private string? _error;
+    private bool _busy;
+
+    private enum Kind
+    {
+        Folder,
+        B2,
+    }
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    /// <summary>Whether the panel has its backup password already; if not, this destination brings it.</summary>
+    [Parameter]
+    public bool HasPassword { get; set; }
+
+    /// <summary>Whether the installation has a backups folder; without one, destinations are B2 buckets.</summary>
+    [Parameter]
+    public bool HasBackupsFolder { get; set; }
+
+    /// <summary>Adds the destination; the dialog closes once this succeeds.</summary>
+    [Parameter, EditorRequired]
+    public Func<Details, Task<Result>> Add { get; set; } = default!;
+
+    private bool CanAdd =>
+        !_busy
+        && !string.IsNullOrWhiteSpace(_name)
+        && (_kind == Kind.Folder
+            ? !string.IsNullOrWhiteSpace(_folder)
+            : !string.IsNullOrWhiteSpace(_bucket) && !string.IsNullOrWhiteSpace(_keyId) && !string.IsNullOrWhiteSpace(_key))
+        && (HasPassword || (_newPassword ? _kept : _earlier.Length > 0));
+
+    protected override void OnInitialized() => _kind = HasBackupsFolder ? Kind.Folder : Kind.B2;
+
+    private async Task AddAsync()
+    {
+        if (!CanAdd)
+        {
+            return;
+        }
+
+        BackupLocation location = _kind == Kind.Folder
+            ? new FolderBackupLocation(_folder)
+            : new B2BackupLocation(_bucket, _path, _keyId, _key);
+        string? password = HasPassword ? null : _newPassword ? _generated : _earlier;
+
+        _busy = true;
+        _error = null;
+        try
+        {
+            var added = await Add(new Details(_name, location, password));
+            _error = added.Error?.Message;
+            if (added.Succeeded)
+            {
+                Dialog.Close();
+            }
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    /// <summary>A destination to add: its name, where it is, and the password it brings, if it is the first.</summary>
+    public sealed record Details(string Name, BackupLocation Location, string? Password)
+    {
+        /// <summary>Never the password or a key, so a log cannot show them.</summary>
+        public override string ToString() => $"Details {{ Name = {Name}, Location = {Location} }}";
+    }
+}

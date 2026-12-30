@@ -226,6 +226,8 @@
 
 /* A secret shown once, such as a temporary password: easy to read out and to select. */
 .gd-secret {
+    /* One click selects it all, ready to copy. */
+    user-select: all;
     padding: 2px 6px;
     border-radius: 6px;
     background: var(--mud-palette-background);
