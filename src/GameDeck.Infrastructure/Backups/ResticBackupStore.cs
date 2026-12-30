@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameDeck.Core;
@@ -38,6 +39,9 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
     // Forgetting and pruning lock the repository for themselves, and backups wait for that
     // rather than fail; so do they for the backups of other servers.
     private const string LockWait = "10m";
+
+    // How long restic may take to end once interrupted, which on B2 takes a request.
+    private static readonly TimeSpan _stopWait = TimeSpan.FromSeconds(10);
 
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
@@ -321,11 +325,35 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
         }
         catch (Exception exception) when (exception is OperationCanceledException or IOException)
         {
-            // Cancelled, or where its output goes is gone, such as a browser that left. restic
-            // leaves its lock behind if killed; the next run sees it is stale.
-            process.Kill(entireProcessTree: true);
+            // Cancelled, as when the panel stops, or where its output goes is gone, such as a
+            // browser that left.
+            await StopAsync(process);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Interrupts restic as Ctrl+C does, so it takes its lock off the repository, and kills
+    /// it only if it has not ended within ten seconds. Killed, it would leave the
+    /// lock, which other runs then wait for until it is half an hour old.
+    /// </summary>
+    private static async Task StopAsync(Process process)
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows() && process.Signal(PosixSignal.SIGINT))
+            {
+                using var waiting = new CancellationTokenSource(_stopWait);
+                await process.WaitForExitAsync(waiting.Token);
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Still running, so it is killed after all.
+        }
+
+        process.Kill(entireProcessTree: true);
     }
 
     private Result<ProcessStartInfo> Start(BackupRepository repository, List<string> arguments)

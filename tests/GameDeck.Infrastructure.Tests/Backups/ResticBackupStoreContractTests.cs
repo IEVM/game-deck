@@ -110,6 +110,30 @@ public sealed class ResticBackupStoreContractTests : BackupStoreContract, IDispo
     }
 
     [Fact]
+    [SupportedOSPlatform("linux")]
+    public async Task Interrupts_restic_when_cancelled_so_it_takes_its_lock_away()
+    {
+        var said = Path.Combine(_backups.FullName, "said");
+        var fake = Path.Combine(_backups.FullName, "restic");
+
+        // As restic does on Ctrl+C: it takes its lock away and ends.
+        await File.WriteAllTextAsync(
+            fake,
+            $"#!/bin/sh\ntrap 'echo interrupted > \"{said}\"; exit 130' INT\necho started > '{said}'\nwhile :; do :; done\n",
+            Cancellation);
+        File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var store = StoreWith(new BackupOptions { Restic = fake, Directory = _backups.FullName });
+        using var cancelling = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+
+        var opening = store.OpenAsync(new BackupRepository(NewLocation(), "password"), cancelling.Token);
+        await Eventually.TrueAsync(() => File.Exists(said));
+        await cancelling.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(opening);
+        (await File.ReadAllTextAsync(said, Cancellation)).Trim().ShouldBe("interrupted");
+    }
+
+    [Fact]
     public async Task Says_why_it_cannot_reach_a_repository()
     {
         var withoutFolder = StoreWith(new BackupOptions());
