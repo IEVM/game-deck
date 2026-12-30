@@ -43,13 +43,14 @@ public sealed record BackupDestinationSummary(BackupDestinationId Id, string Nam
     }
 }
 
-/// <summary>The backup destinations, and whether the panel has its backup password yet.</summary>
+/// <summary>The backup destinations, whether the panel has its backup password yet, and whether it may keep backups in folders.</summary>
 /// <param name="HasPassword">
 /// Whether the panel has its backup password. Until it does, the first destination added
 /// brings it: a new one, or the one of repositories made before.
 /// </param>
+/// <param name="HasBackupsFolder">Whether the installation has a backups folder, without which destinations are B2 buckets only.</param>
 /// <param name="Destinations">The destinations, by name.</param>
-public sealed record BackupDestinationList(bool HasPassword, IReadOnlyList<BackupDestinationSummary> Destinations);
+public sealed record BackupDestinationList(bool HasPassword, bool HasBackupsFolder, IReadOnlyList<BackupDestinationSummary> Destinations);
 
 /// <summary>A destination just added, and whether its repository was made for it or was there.</summary>
 public sealed record AddedBackupDestination(BackupDestinationSummary Destination, bool NewRepository);

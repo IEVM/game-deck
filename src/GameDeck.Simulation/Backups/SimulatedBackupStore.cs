@@ -18,6 +18,9 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
     private readonly HashSet<string> _unreachable = new(StringComparer.Ordinal);
     private int _made;
 
+    /// <summary>Whether there is a backups folder, as there is unless a test takes it away.</summary>
+    public bool HasBackupsFolder { get; set; } = true;
+
     /// <summary>Makes the location unreachable, as a disk that is gone or a network that is down.</summary>
     public void Disconnect(BackupLocation location)
     {

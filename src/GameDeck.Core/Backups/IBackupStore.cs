@@ -10,6 +10,12 @@ namespace GameDeck.Core.Backups;
 public interface IBackupStore
 {
     /// <summary>
+    /// Whether it can keep repositories in folders of the backups folder: whether the
+    /// installation has one, on another disk than the game data.
+    /// </summary>
+    bool HasBackupsFolder { get; }
+
+    /// <summary>
     /// Whether the repository is there and opens with its password; fails with
     /// <see cref="BackupErrors.Missing"/>, <see cref="BackupErrors.WrongPassword"/> or
     /// <see cref="BackupErrors.Unreachable"/> if not.

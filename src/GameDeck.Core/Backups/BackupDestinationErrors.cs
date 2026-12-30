@@ -34,6 +34,10 @@ public static class BackupDestinationErrors
         "backup-destinations.invalid-folder",
         "Give a folder inside the backups folder, such as gamedeck, with / between folders and none of them . or ..");
 
+    public static Error NoBackupsFolder { get; } = new(
+        "backup-destinations.no-backups-folder",
+        "This installation has no backups folder, so backups go to B2 only. install.sh gives it one with --backups; see the deployment guide.");
+
     public static Error InvalidBucket { get; } = new(
         "backup-destinations.invalid-bucket",
         "Give the bucket's name as B2 has it: 6 to 63 letters, digits and dashes.");

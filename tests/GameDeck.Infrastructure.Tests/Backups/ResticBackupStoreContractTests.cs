@@ -86,6 +86,8 @@ public sealed class ResticBackupStoreContractTests : BackupStoreContract, IDispo
         var withoutFolder = StoreWith(new BackupOptions());
         var withoutRestic = StoreWith(new BackupOptions { Restic = Path.Combine(_backups.FullName, "no-restic"), Directory = _backups.FullName });
         var repository = new BackupRepository(NewLocation(), "password");
+        Store.HasBackupsFolder.ShouldBeTrue();
+        withoutFolder.HasBackupsFolder.ShouldBeFalse();
 
         (await withoutFolder.OpenAsync(repository, Cancellation)).Error!.Message
             .ShouldBe("The panel cannot reach the folder repository-1 of the backups folder: the panel has no backups folder. install.sh mounts one with --backups.");

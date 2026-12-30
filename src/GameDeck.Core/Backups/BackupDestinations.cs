@@ -44,7 +44,10 @@ public sealed partial class BackupDestinations(
         }
 
         var (_, current) = loaded.Value;
-        return new BackupDestinationList(current.Password is not null, [.. current.Destinations.Select(BackupDestinationSummary.Of)]);
+        return new BackupDestinationList(
+            current.Password is not null,
+            backups.HasBackupsFolder,
+            [.. current.Destinations.Select(BackupDestinationSummary.Of)]);
     }
 
     /// <summary>
@@ -84,6 +87,11 @@ public sealed partial class BackupDestinations(
         }
 
         var where = checkedLocation.Value;
+        if (where is FolderBackupLocation && !backups.HasBackupsFolder)
+        {
+            return BackupDestinationErrors.NoBackupsFolder;
+        }
+
         if (current.Password is not null && password is not null)
         {
             return BackupDestinationErrors.PasswordKept;
