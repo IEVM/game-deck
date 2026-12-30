@@ -281,6 +281,8 @@ The **World…** dialog on a server's card lists its backups under its undo poin
 - The world there before becomes an undo point, so a restore can be undone.
 - If no destination gives the backup, or it holds no world of the game, the world is as it was. The card tells the owner why, and friends only that it failed; the activity log has each restore, with the backup, the destination it came from and the undo point the world before became.
 
+**Download** on a backup saves it as a zip of the world's files, named for the server and when the backup was made in UTC, such as `minecraft-20261230-153400.zip`. The server runs on. The panel streams the zip from the first destination that gives it, folders first, so it keeps no copy, and the activity log has each download. A zip from a download can be uploaded again with **Upload a world**. A download from B2 counts against B2's free download allowance, past which B2 charges for it.
+
 ## Updating
 
 The updater installs a newer release when asked. In the panel, open **Updates** (under Owner), press **Check for updates**, and then **Update to …**. The page shows how the update goes, and the last few updates; the panel itself is gone for about a minute while the new release starts, so reload the page then. The panel asks GitHub for the newest release only when you press the button, or every hour if the schedule checks.
