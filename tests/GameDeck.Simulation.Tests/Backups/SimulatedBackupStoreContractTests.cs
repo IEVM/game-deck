@@ -19,6 +19,11 @@ public sealed class SimulatedBackupStoreContractTests : BackupStoreContract
 
     protected override void CreateFile(string path, int size) => _files.AddFile(path, size);
 
+    protected override IReadOnlyDictionary<string, long> FilesIn(string folder) =>
+        _files.Sizes()
+            .Where(file => file.Key.StartsWith(folder + "/", StringComparison.Ordinal))
+            .ToDictionary(file => file.Key[(folder.Length + 1)..], file => file.Value, StringComparer.Ordinal);
+
     [Fact]
     public async Task Keeps_the_files_a_backup_holds()
     {

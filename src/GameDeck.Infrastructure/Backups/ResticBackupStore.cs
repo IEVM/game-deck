@@ -109,6 +109,48 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
         return new BackupSnapshot(id, request.Server, request.Folder, request.Reason, at.AddTicks(-(at.Ticks % TimeSpan.TicksPerSecond)), summary.TotalBytesProcessed);
     }
 
+    public async Task<Result> RestoreAsync(BackupRepository repository, BackupSnapshot backup, string folder, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(backup);
+        if (!GameFolder.IsInside(folder))
+        {
+            throw new ArgumentException("Not a folder inside the game data folder.", nameof(folder));
+        }
+
+        if (gameData.Value.Directory is not { } root)
+        {
+            return GameDataErrors.NoGameData;
+        }
+
+        if (await files.FolderExistsAsync(folder, cancellationToken))
+        {
+            return BackupErrors.FolderThere(folder);
+        }
+
+        // The backup holds the folder by the path it had then, from which restic restores
+        // what is inside, into the new folder.
+        var restored = false;
+        try
+        {
+            var ran = await RunAsync(
+                repository,
+                ["restore", "--target", Path.Combine(root, folder), "--", $"{backup.Id}:{Path.Combine(root, backup.Folder)}"],
+                cancellationToken);
+            restored = ran.Succeeded;
+            return ran.Succeeded ? Result.Success()
+                : ran.Error.Message.Contains("no matching ID found", StringComparison.Ordinal) ? BackupErrors.NoBackup(repository.Location, backup.Id)
+                : ran.Error;
+        }
+        finally
+        {
+            if (!restored)
+            {
+                await files.DeleteFolderAsync(folder, CancellationToken.None);
+            }
+        }
+    }
+
     public async Task<Result<IReadOnlyList<BackupSnapshot>>> ListAsync(BackupRepository repository, ServerId? server, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(repository);
@@ -185,6 +227,7 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
                 Locked => BackupErrors.Failed(repository.Location, $"another restic is using the repository. {reason}"),
                 SomeFilesUnread => BackupErrors.Failed(repository.Location, $"restic could not read every file, so the backup it made is not whole. {reason}"),
                 _ when arguments[0] == "backup" => BackupErrors.Failed(repository.Location, reason),
+                _ when arguments[0] == "restore" => BackupErrors.NotRestored(repository.Location, reason),
                 _ => BackupErrors.Unreachable(repository.Location, reason),
             };
         }

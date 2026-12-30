@@ -30,6 +30,9 @@ public abstract class BackupStoreContract
     /// <summary>Puts a file of that many bytes there, and the folders it is in.</summary>
     protected abstract void CreateFile(string path, int size);
 
+    /// <summary>The files in the folder of the game data folder, by their paths inside it, with their sizes; none if it is not there.</summary>
+    protected abstract IReadOnlyDictionary<string, long> FilesIn(string folder);
+
     [Fact]
     public async Task Makes_a_repository_where_there_is_none_and_opens_it()
     {
@@ -122,6 +125,56 @@ public abstract class BackupStoreContract
         (await Store.BackUpAsync(nowhere, Request(Minecraft, World), Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
         (await Store.ListAsync(nowhere, server: null, Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
         (await Store.ListAsync(repository, server: null, Cancellation)).Value.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Restores_what_a_backup_held_into_a_new_folder()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        CreateFile($"{World}/region/r.0.0.mca", 4000);
+        var backup = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+        CreateFile($"{World}/level.dat", 1500);
+        CreateFile($"{World}/region/r.1.0.mca", 2000);
+
+        var restored = await Store.RestoreAsync(repository, backup, "minecraft/data/.world.restore", Cancellation);
+
+        restored.Succeeded.ShouldBeTrue(restored.Error?.Message);
+        FilesIn("minecraft/data/.world.restore").ShouldBe(new Dictionary<string, long>
+        {
+            ["level.dat"] = 1000,
+            ["region/r.0.0.mca"] = 4000,
+        });
+        FilesIn(World).Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task Restores_only_into_a_folder_that_is_not_there()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        var backup = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+
+        var restored = await Store.RestoreAsync(repository, backup, World, Cancellation);
+
+        restored.Error!.Code.ShouldBe(BackupErrors.FolderThereCode);
+        FilesIn(World).ShouldBe(new Dictionary<string, long> { ["level.dat"] = 1000 });
+    }
+
+    [Fact]
+    public async Task Restores_only_a_backup_in_the_repository_and_leaves_nothing_when_it_cannot()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        var backup = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+        const string Target = "minecraft/data/.world.restore";
+
+        (await Store.RestoreAsync(repository, backup with { Id = "deadbeef" }, Target, Cancellation)).Error!.Code.ShouldBe(BackupErrors.NoBackupCode);
+        (await Store.RestoreAsync(repository with { Password = "not the password" }, backup, Target, Cancellation)).Error!.Code.ShouldBe(BackupErrors.WrongPasswordCode);
+        var nowhere = new BackupRepository(NewLocation(), repository.Password);
+        (await Store.RestoreAsync(nowhere, backup, Target, Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
+
+        FilesIn(Target).ShouldBeEmpty();
     }
 
     [Fact]

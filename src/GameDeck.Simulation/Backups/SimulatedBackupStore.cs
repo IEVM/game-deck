@@ -108,6 +108,44 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
         }
     }
 
+    public async Task<Result> RestoreAsync(BackupRepository repository, BackupSnapshot backup, string folder, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentException.ThrowIfNullOrEmpty(folder);
+
+        Backup? found;
+        lock (_lock)
+        {
+            var opened = Open(repository);
+            if (!opened.Succeeded)
+            {
+                return opened.Error;
+            }
+
+            found = opened.Value.Backups.FirstOrDefault(kept => kept.Snapshot.Id == backup.Id);
+        }
+
+        if (found is null)
+        {
+            return BackupErrors.NoBackup(repository.Location, backup.Id);
+        }
+
+        if (await files.FolderExistsAsync(folder, cancellationToken))
+        {
+            return BackupErrors.FolderThere(folder);
+        }
+
+        files.AddFolder(folder);
+        var held = found.Snapshot.Folder.Length + 1;
+        foreach (var (file, size) in found.Files)
+        {
+            files.AddFile($"{folder}/{file[held..]}", size);
+        }
+
+        return Result.Success();
+    }
+
     public Task<Result<IReadOnlyList<BackupSnapshot>>> ListAsync(BackupRepository repository, ServerId? server, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(repository);
