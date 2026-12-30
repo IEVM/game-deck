@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using GameDeck.Core;
 using GameDeck.Core.Backups;
 using GameDeck.Core.Servers;
@@ -128,25 +129,10 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
         ArgumentNullException.ThrowIfNull(backup);
         ArgumentException.ThrowIfNullOrEmpty(folder);
 
-        Backup? found;
-        lock (_lock)
+        var found = Find(repository, backup);
+        if (!found.Succeeded)
         {
-            var opened = Open(repository);
-            if (!opened.Succeeded)
-            {
-                return opened.Error;
-            }
-
-            found = opened.Value.Backups.FirstOrDefault(kept => kept.Snapshot.Id == backup.Id);
-            if (found is not null && _damaged.Contains(repository.Location.Name))
-            {
-                return BackupErrors.NotRestored(repository.Location, "its data is damaged.");
-            }
-        }
-
-        if (found is null)
-        {
-            return BackupErrors.NoBackup(repository.Location, backup.Id);
+            return found.Error;
         }
 
         if (await files.FolderExistsAsync(folder, cancellationToken))
@@ -155,10 +141,45 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
         }
 
         files.AddFolder(folder);
-        var held = found.Snapshot.Folder.Length + 1;
-        foreach (var (file, size) in found.Files)
+        var held = found.Value.Snapshot.Folder.Length + 1;
+        foreach (var (file, size) in found.Value.Files)
         {
             files.AddFile($"{folder}/{file[held..]}", size);
+        }
+
+        return Result.Success();
+    }
+
+    public async Task<Result> WriteZipAsync(BackupRepository repository, BackupSnapshot backup, Stream output, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(output);
+
+        var found = Find(repository, backup);
+        if (!found.Succeeded)
+        {
+            return found.Error;
+        }
+
+        // The simulated files have sizes, not contents, so each is that many zeros.
+        var zeros = new byte[64 * 1024];
+        var held = found.Value.Snapshot.Folder.Length + 1;
+        var zip = await ZipArchive.CreateAsync(output, ZipArchiveMode.Create, leaveOpen: true, entryNameEncoding: null, cancellationToken);
+        await using (zip)
+        {
+            foreach (var (file, size) in found.Value.Files.OrderBy(file => file.Key, StringComparer.Ordinal))
+            {
+                var entry = zip.CreateEntry(file[held..], CompressionLevel.Fastest);
+                var content = await entry.OpenAsync(cancellationToken);
+                await using (content)
+                {
+                    for (var left = size; left > 0; left -= zeros.Length)
+                    {
+                        await content.WriteAsync(zeros.AsMemory(0, (int)Math.Min(left, zeros.Length)), cancellationToken);
+                    }
+                }
+            }
         }
 
         return Result.Success();
@@ -181,6 +202,28 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
                 .Reverse()
                 .OrderByDescending(snapshot => snapshot.At)];
             return Task.FromResult(Result.Success(snapshots));
+        }
+    }
+
+    // The backup, as restoring it needs it: there, and not damaged.
+    private Result<Backup> Find(BackupRepository repository, BackupSnapshot backup)
+    {
+        lock (_lock)
+        {
+            var opened = Open(repository);
+            if (!opened.Succeeded)
+            {
+                return opened.Error;
+            }
+
+            if (opened.Value.Backups.FirstOrDefault(kept => kept.Snapshot.Id == backup.Id) is not { } found)
+            {
+                return BackupErrors.NoBackup(repository.Location, backup.Id);
+            }
+
+            return _damaged.Contains(repository.Location.Name)
+                ? BackupErrors.NotRestored(repository.Location, "its data is damaged.")
+                : found;
         }
     }
 
