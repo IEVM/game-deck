@@ -73,6 +73,7 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<CatalogVersions>();
         services.AddScoped<ServerGames>();
         services.AddSingleton<UndoPoints>();
+        services.AddSingleton<WorkFolders>();
         services.AddSingleton<GameUpdateRun>();
         services.AddScoped<GameUpdates>();
         services.AddScoped<WorldAccess>();
@@ -84,6 +85,7 @@ public static class CoreServiceCollectionExtensions
 
         services.AddSingleton<BackupSettingsGate>();
         services.AddScoped<BackupDestinations>();
+        services.AddScoped<BackupTargets>();
         services.AddSingleton<ServerBackupRun>();
         services.AddScoped<ServerBackups>();
 

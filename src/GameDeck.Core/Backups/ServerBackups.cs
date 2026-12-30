@@ -15,7 +15,7 @@ namespace GameDeck.Core.Backups;
 public sealed class ServerBackups(
     WorldAccess access,
     IGameFiles files,
-    IBackupSettingsStore settings,
+    BackupTargets targets,
     ServerOperations operations,
     ServerBackupRun run)
 {
@@ -60,39 +60,9 @@ public sealed class ServerBackups(
             : Result.Success();
     }
 
-    // The destinations that are not paused, each with its repository: folders first, as
-    // they are quickest, so the server is back soonest if a bucket is slow.
-    private async Task<Result<IReadOnlyList<ServerBackupTarget>>> DestinationsAsync(CancellationToken cancellationToken)
-    {
-        if (!settings.KeepsSecrets)
-        {
-            return BackupDestinationErrors.NoSecretKey;
-        }
-
-        var loaded = await settings.LoadAsync(cancellationToken);
-        if (!loaded.Succeeded)
-        {
-            return loaded.Error;
-        }
-
-        // The first destination brought the password, so without one there are none.
-        if (loaded.Value is not { Password: { } password, Destinations: var destinations })
-        {
-            return Result.Success<IReadOnlyList<ServerBackupTarget>>([]);
-        }
-
-        return Result.Success<IReadOnlyList<ServerBackupTarget>>([.. destinations
-            .Where(destination => !destination.Paused)
-            .OrderBy(destination => destination.Location is FolderBackupLocation ? 0 : 1)
-            .ThenBy(destination => destination.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(destination => new ServerBackupTarget(destination.Name, new BackupRepository(destination.Location, password)))]);
-    }
+    private Task<Result<IReadOnlyList<BackupTarget>>> DestinationsAsync(CancellationToken cancellationToken) =>
+        targets.LoadAsync(withPaused: false, cancellationToken);
 }
-
-/// <summary>A destination to back up to.</summary>
-/// <param name="Name">Its name, as the owner gave it.</param>
-/// <param name="Repository">Its repository, with the password.</param>
-public sealed record ServerBackupTarget(string Name, BackupRepository Repository);
 
 /// <summary>What backing up does to a server.</summary>
 /// <param name="Server">The server.</param>
@@ -100,4 +70,4 @@ public sealed record ServerBackupTarget(string Name, BackupRepository Repository
 /// <param name="World">Its world's folder, in the game data folder.</param>
 /// <param name="Destinations">Where to back it up to, in turn.</param>
 /// <param name="WasRunning">Whether the server ran when it began.</param>
-public sealed record ServerBackupPlan(ServerId Server, string Container, string World, IReadOnlyList<ServerBackupTarget> Destinations, bool WasRunning);
+public sealed record ServerBackupPlan(ServerId Server, string Container, string World, IReadOnlyList<BackupTarget> Destinations, bool WasRunning);

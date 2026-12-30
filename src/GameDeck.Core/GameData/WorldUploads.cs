@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Security.Cryptography;
 using GameDeck.Core.Servers;
 
 namespace GameDeck.Core.GameData;
@@ -19,13 +17,9 @@ public sealed class WorldUploads(
     ServerOperations operations,
     WorldUploadRun run,
     WorldUploadLimits limits,
-    TimeProvider time)
+    WorkFolders workFolders)
 {
-    /// <summary>How long a folder of an upload may be left before the next upload takes it away.</summary>
-    public static TimeSpan LeftOverAfter { get; } = TimeSpan.FromDays(1);
-
-    private const string Mark = ".upload-";
-    private const string Stamp = "yyyyMMdd-HHmmss";
+    private const string Work = "upload";
 
     /// <summary>
     /// Keeps the zip, and begins putting it in place once it is all there;
@@ -67,14 +61,14 @@ public sealed class WorldUploads(
             return ServerErrors.Busy(server.Name, busy.Operation);
         }
 
-        await TakeLeftOversAwayAsync(world, cancellationToken);
+        await workFolders.TakeLeftOversAwayAsync(world, Work, cancellationToken);
         var free = await files.FreeSpaceAsync(cancellationToken);
         if (size > free - UndoPoints.Reserve)
         {
             return WorldUploadErrors.NoRoom(size, free);
         }
 
-        var folder = Folder(world, time.GetUtcNow());
+        var folder = workFolders.Next(world, Work);
         var made = await files.CreateFolderAsync(folder, cancellationToken);
         if (!made.Succeeded)
         {
@@ -117,33 +111,6 @@ public sealed class WorldUploads(
             : written.Value < size ? WorldUploadErrors.NotAsSaid
             : Result.Success();
     }
-
-    // Left by a panel that stopped while it took one in; one that is still coming in is younger.
-    private async Task TakeLeftOversAwayAsync(string world, CancellationToken cancellationToken)
-    {
-        var (parent, name) = Split(world);
-        var prefix = $".{name}{Mark}";
-        foreach (var folder in await files.ListFoldersInAsync(parent, prefix + "*", cancellationToken))
-        {
-            if (DateTime.TryParseExact(folder.AsSpan(prefix.Length, Math.Min(Stamp.Length, folder.Length - prefix.Length)), Stamp, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var at)
-                && time.GetUtcNow() - new DateTimeOffset(at, TimeSpan.Zero) > LeftOverAfter)
-            {
-                await files.DeleteFolderAsync(Join(parent, folder), CancellationToken.None);
-            }
-        }
-    }
-
-    // Hidden, next to the world, named for when it began and something no other upload has.
-    private static string Folder(string world, DateTimeOffset now)
-    {
-        var (parent, name) = Split(world);
-        return Join(parent, $".{name}{Mark}{now.ToString(Stamp, CultureInfo.InvariantCulture)}-{RandomNumberGenerator.GetHexString(8, lowercase: true)}");
-    }
-
-    private static (string Parent, string Name) Split(string world) =>
-        world.LastIndexOf('/') is var slash and >= 0 ? (world[..slash], world[(slash + 1)..]) : ("", world);
-
-    private static string Join(string parent, string name) => parent.Length == 0 ? name : $"{parent}/{name}";
 }
 
 /// <summary>What putting an uploaded world in place does to a server.</summary>
