@@ -74,6 +74,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<PanelUpdates>();
         UsesScoped<CatalogVersions>();
         UsesScoped<BackupDestinations>();
+        UsesScoped<BackupRetentionPolicy>();
         UsesScoped<ServerBackups>();
         UsesScoped<WorldBackups>();
 
