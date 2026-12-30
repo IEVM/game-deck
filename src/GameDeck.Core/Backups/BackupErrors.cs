@@ -9,6 +9,9 @@ public static class BackupErrors
     public const string UnreachableCode = "backups.unreachable";
     public const string NoFolderCode = "backups.no-folder";
     public const string FailedCode = "backups.failed";
+    public const string NoBackupCode = "backups.no-backup";
+    public const string FolderThereCode = "backups.folder-there";
+    public const string NotRestoredCode = "backups.not-restored";
 
     public static Error Missing(BackupLocation location) => new(
         MissingCode,
@@ -33,6 +36,18 @@ public static class BackupErrors
     public static Error Failed(BackupLocation location, string reason) => new(
         FailedCode,
         $"Backing up into {Name(location)} failed: {reason}");
+
+    public static Error NoBackup(BackupLocation location, string id) => new(
+        NoBackupCode,
+        $"There is no backup {id} in {Name(location)}.");
+
+    public static Error FolderThere(string folder) => new(
+        FolderThereCode,
+        $"There already is a folder {folder} in the game data folder. The panel puts a backup only into a new one.");
+
+    public static Error NotRestored(BackupLocation location, string reason) => new(
+        NotRestoredCode,
+        $"Restoring from {Name(location)} failed: {reason}");
 
     private static string Name(BackupLocation location)
     {

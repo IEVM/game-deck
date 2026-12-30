@@ -31,6 +31,18 @@ public interface IBackupStore
     /// <summary>Backs up a folder of the game data folder into the repository.</summary>
     Task<Result<BackupSnapshot>> BackUpAsync(BackupRepository repository, BackupRequest request, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Puts the folder a backup holds, as it was then, into <paramref name="folder"/> of the
+    /// game data folder, which must not be there yet; fails with
+    /// <see cref="BackupErrors.FolderThere"/> rather than change one that is. If it fails,
+    /// nothing of the folder is left.
+    /// </summary>
+    /// <param name="repository">The repository the backup is in.</param>
+    /// <param name="backup">The backup, as <see cref="ListAsync"/> gives it for this repository.</param>
+    /// <param name="folder">Where to put it, in the game data folder, such as a hidden folder next to the world.</param>
+    /// <param name="cancellationToken">Ends it.</param>
+    Task<Result> RestoreAsync(BackupRepository repository, BackupSnapshot backup, string folder, CancellationToken cancellationToken = default);
+
     /// <summary>The backups in the repository, of one server or of all, newest first.</summary>
     Task<Result<IReadOnlyList<BackupSnapshot>>> ListAsync(BackupRepository repository, ServerId? server, CancellationToken cancellationToken = default);
 }

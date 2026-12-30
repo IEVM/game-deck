@@ -39,6 +39,14 @@ public sealed class ResticBackupStoreContractTests : BackupStoreContract, IDispo
         File.WriteAllBytes(file.FullName, new byte[size]);
     }
 
+    protected override IReadOnlyDictionary<string, long> FilesIn(string folder)
+    {
+        var root = new DirectoryInfo(Path.Combine(_gameData.FullName, folder));
+        return root.Exists
+            ? root.EnumerateFiles("*", SearchOption.AllDirectories).ToDictionary(file => Path.GetRelativePath(root.FullName, file.FullName), file => file.Length, StringComparer.Ordinal)
+            : new Dictionary<string, long>();
+    }
+
     [Fact]
     public async Task Lists_only_the_backups_the_panel_made()
     {
