@@ -91,6 +91,59 @@ public sealed class ServerBackupsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Then_each_destination_forgets_the_backups_of_the_server_the_policy_does_not_keep()
+    {
+        var server = await AdoptAsync(ContainerState.Running);
+        await AddAsync("B2", B2, password: Password);
+        await AddAsync("Second SSD", Ssd);
+        await KeepAsync(new BackupRetention(Last: 2, Daily: 0, Weekly: 0, Monthly: 0));
+        Files.AddFile("valheim/data/worlds_local/dedicated.db", 100);
+        var other = new ServerId(Guid.NewGuid());
+        foreach (var location in new BackupLocation[] { Ssd, B2 })
+        {
+            var repository = new BackupRepository(location, Password);
+            await Backups.BackUpAsync(repository, new BackupRequest(server.Id, World, BackupReason.ByHand, _services.Time.GetUtcNow().AddDays(-2)), Cancellation);
+            await Backups.BackUpAsync(repository, new BackupRequest(other, "valheim/data/worlds_local", BackupReason.ByHand, _services.Time.GetUtcNow().AddDays(-2)), Cancellation);
+        }
+
+        await Backups.BackUpAsync(new BackupRepository(Ssd, Password), new BackupRequest(server.Id, World, BackupReason.Scheduled, _services.Time.GetUtcNow().AddDays(-1)), Cancellation);
+
+        (await BackUpAsync(_owner, server)).Succeeded.ShouldBeTrue();
+
+        await FinishedAsync(server);
+        (await SnapshotsAsync(Ssd)).Select(backup => (backup.Server, backup.At)).ShouldBe(
+            [(server.Id, _services.Time.GetUtcNow()), (server.Id, _services.Time.GetUtcNow().AddDays(-1)), (other, _services.Time.GetUtcNow().AddDays(-2))]);
+        (await SnapshotsAsync(B2)).Count.ShouldBe(3);
+        (await LatestActivityAsync()).Details.ShouldBe("3 MiB to Second SSD and B2; forgot 1 old backup in Second SSD");
+    }
+
+    [Fact]
+    public async Task A_destination_that_cannot_forget_does_not_fail_the_backup()
+    {
+        var server = await AdoptAsync(ContainerState.Running);
+        await AddAsync("B2", B2, password: Password);
+        await AddAsync("Second SSD", Ssd);
+        await KeepAsync(new BackupRetention(Last: 1, Daily: 0, Weekly: 0, Monthly: 0));
+        foreach (var location in new BackupLocation[] { Ssd, B2 })
+        {
+            await Backups.BackUpAsync(new BackupRepository(location, Password), new BackupRequest(server.Id, World, BackupReason.ByHand, _services.Time.GetUtcNow().AddDays(-1)), Cancellation);
+        }
+
+        Backups.HoldLock(B2);
+
+        (await BackUpAsync(_owner, server)).Succeeded.ShouldBeTrue();
+
+        await FinishedAsync(server);
+        (await StateOfAsync()).ShouldBe(ContainerState.Running);
+        (await SnapshotsAsync(Ssd)).ShouldHaveSingleItem();
+        (await SnapshotsAsync(B2)).Count.ShouldBe(2);
+        var logged = await LatestActivityAsync();
+        logged.Action.ShouldBe(ActivityAction.ServerBackedUp);
+        logged.Details.ShouldBe(
+            $"3 MiB to Second SSD and B2; forgot 1 old backup in Second SSD. {BackupErrors.NotForgotten(B2, "another restic is using the repository.").Message}");
+    }
+
+    [Fact]
     public async Task A_server_that_was_off_stays_off()
     {
         var server = await AdoptAsync(ContainerState.Exited);
@@ -232,6 +285,12 @@ public sealed class ServerBackupsTests : IAsyncLifetime
         var added = await WithDestinationsAsync(destinations => destinations.AddAsync(_owner, name, location, password, Cancellation));
         added.Succeeded.ShouldBeTrue(added.Error?.Message);
         return added.Value.Destination.Id;
+    }
+
+    private async Task KeepAsync(BackupRetention retention)
+    {
+        await using var scope = _services.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<BackupRetentionPolicy>().SetAsync(_owner, retention, Cancellation)).Succeeded.ShouldBeTrue();
     }
 
     private async Task<T> WithDestinationsAsync<T>(Func<BackupDestinations, Task<T>> action)
