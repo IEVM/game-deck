@@ -88,6 +88,8 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<BackupTargets>();
         services.AddSingleton<ServerBackupRun>();
         services.AddScoped<ServerBackups>();
+        services.AddSingleton<WorldBackupRun>();
+        services.AddScoped<WorldBackups>();
 
         return services;
     }

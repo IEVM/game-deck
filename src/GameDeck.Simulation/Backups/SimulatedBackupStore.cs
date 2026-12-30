@@ -16,6 +16,7 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Repository> _repositories = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unreachable = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _damaged = new(StringComparer.Ordinal);
     private int _made;
 
     /// <summary>Whether there is a backups folder, as there is unless a test takes it away.</summary>
@@ -28,6 +29,19 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
         lock (_lock)
         {
             _unreachable.Add(location.Name);
+        }
+    }
+
+    /// <summary>
+    /// Damages the location's backups, as a failing disk would: they are still listed, but
+    /// none can be restored.
+    /// </summary>
+    public void Damage(BackupLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        lock (_lock)
+        {
+            _damaged.Add(location.Name);
         }
     }
 
@@ -124,6 +138,10 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
             }
 
             found = opened.Value.Backups.FirstOrDefault(kept => kept.Snapshot.Id == backup.Id);
+            if (found is not null && _damaged.Contains(repository.Location.Name))
+            {
+                return BackupErrors.NotRestored(repository.Location, "its data is damaged.");
+            }
         }
 
         if (found is null)
