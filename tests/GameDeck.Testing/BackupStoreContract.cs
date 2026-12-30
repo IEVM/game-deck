@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using GameDeck.Core.Backups;
 using GameDeck.Core.Servers;
 using Shouldly;
@@ -178,6 +179,43 @@ public abstract class BackupStoreContract
     }
 
     [Fact]
+    public async Task Writes_a_zip_of_what_a_backup_held_as_it_reads_it()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        CreateFile($"{World}/region/r.0.0.mca", 4000);
+        var backup = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+        CreateFile($"{World}/level.dat", 1500);
+        using var output = new MemoryStream();
+
+        // As a response to a browser is, it cannot go back.
+        var written = await Store.WriteZipAsync(repository, backup, new ForwardOnlyStream(output), Cancellation);
+
+        written.Succeeded.ShouldBeTrue(written.Error?.Message);
+        output.Position = 0;
+        using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+        zip.Entries.Where(entry => !entry.FullName.EndsWith('/')).ToDictionary(entry => entry.FullName, entry => entry.Length).ShouldBe(new Dictionary<string, long>
+        {
+            ["level.dat"] = 1000,
+            ["region/r.0.0.mca"] = 4000,
+        });
+    }
+
+    [Fact]
+    public async Task Writes_nothing_for_a_backup_it_cannot_read()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        var backup = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+        using var output = new MemoryStream();
+
+        (await Store.WriteZipAsync(repository, backup with { Id = "deadbeef" }, output, Cancellation)).Error!.Code.ShouldBe(BackupErrors.NoBackupCode);
+        (await Store.WriteZipAsync(repository with { Password = "not the password" }, backup, output, Cancellation)).Error!.Code.ShouldBe(BackupErrors.WrongPasswordCode);
+
+        output.Length.ShouldBe(0);
+    }
+
+    [Fact]
     public void Never_shows_its_secrets()
     {
         var b2 = new B2BackupLocation("homelab-backups", "gamedeck", "0051a2b3c4d5e6f0000000001", "K005secretsecretsecret");
@@ -194,6 +232,41 @@ public abstract class BackupStoreContract
         var created = await Store.CreateAsync(repository, Cancellation);
         created.Succeeded.ShouldBeTrue(created.Error?.Message);
         return repository;
+    }
+
+    /// <summary>A stream that only goes forward, as a response does.</summary>
+    private sealed class ForwardOnlyStream(Stream inner) : Stream
+    {
+        public override bool CanRead => false;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => true;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        // As Kestrel's response body, it takes no synchronous writes.
+        public override void Write(byte[] buffer, int offset, int count) => throw new InvalidOperationException("Synchronous writes are not allowed.");
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => inner.WriteAsync(buffer, cancellationToken);
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => inner.WriteAsync(buffer, offset, count, cancellationToken);
     }
 
     protected static BackupRequest Request(ServerId server, string folder, DateTimeOffset? at = null, BackupReason reason = BackupReason.ByHand) =>

@@ -138,9 +138,7 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
                 ["restore", "--target", Path.Combine(root, folder), "--", $"{backup.Id}:{Path.Combine(root, backup.Folder)}"],
                 cancellationToken);
             restored = ran.Succeeded;
-            return ran.Succeeded ? Result.Success()
-                : ran.Error.Message.Contains("no matching ID found", StringComparison.Ordinal) ? BackupErrors.NoBackup(repository.Location, backup.Id)
-                : ran.Error;
+            return ran.Succeeded ? Result.Success() : Unless(ran.Error, repository, backup);
         }
         finally
         {
@@ -149,6 +147,26 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
                 await files.DeleteFolderAsync(folder, CancellationToken.None);
             }
         }
+    }
+
+    public async Task<Result> WriteZipAsync(BackupRepository repository, BackupSnapshot backup, Stream output, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(output);
+
+        if (gameData.Value.Directory is not { } root)
+        {
+            return GameDataErrors.NoGameData;
+        }
+
+        // The backup's folder, by the path it had, as the zip's top.
+        var ran = await RunAsync(
+            repository,
+            ["dump", "--archive", "zip", "--", $"{backup.Id}:{Path.Combine(root, backup.Folder)}", "/"],
+            cancellationToken,
+            output);
+        return ran.Succeeded ? Result.Success() : Unless(ran.Error, repository, backup);
     }
 
     public async Task<Result<IReadOnlyList<BackupSnapshot>>> ListAsync(BackupRepository repository, ServerId? server, CancellationToken cancellationToken = default)
@@ -192,8 +210,15 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
         return new BackupSnapshot(snapshot.Id, new ServerId(id), folder, why, snapshot.Time.ToUniversalTime(), snapshot.Summary?.TotalBytesProcessed ?? 0);
     }
 
-    /// <summary>Runs restic on the repository; what it wrote, or what went wrong in the panel's terms.</summary>
-    private async Task<Result<string>> RunAsync(BackupRepository repository, List<string> arguments, CancellationToken cancellationToken)
+    // restic says only in words that a repository has no such backup.
+    private static Error Unless(Error error, BackupRepository repository, BackupSnapshot backup) =>
+        error.Message.Contains("no matching ID found", StringComparison.Ordinal) ? BackupErrors.NoBackup(repository.Location, backup.Id) : error;
+
+    /// <summary>
+    /// Runs restic on the repository; what it wrote, or what went wrong in the panel's terms.
+    /// With <paramref name="output"/>, what it writes goes there as it comes instead.
+    /// </summary>
+    private async Task<Result<string>> RunAsync(BackupRepository repository, List<string> arguments, CancellationToken cancellationToken, Stream? output = null)
     {
         var start = Start(repository, arguments);
         if (!start.Succeeded)
@@ -214,10 +239,18 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
         try
         {
             process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
             var error = process.StandardError.ReadToEndAsync(cancellationToken);
+            var said = "";
+            if (output is null)
+            {
+                said = await process.StandardOutput.ReadToEndAsync(cancellationToken);
+            }
+            else
+            {
+                await process.StandardOutput.BaseStream.CopyToAsync(output, cancellationToken);
+            }
+
             await process.WaitForExitAsync(cancellationToken);
-            var said = await output;
             var reason = Reason(await error);
             return process.ExitCode switch
             {
@@ -227,13 +260,14 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
                 Locked => BackupErrors.Failed(repository.Location, $"another restic is using the repository. {reason}"),
                 SomeFilesUnread => BackupErrors.Failed(repository.Location, $"restic could not read every file, so the backup it made is not whole. {reason}"),
                 _ when arguments[0] == "backup" => BackupErrors.Failed(repository.Location, reason),
-                _ when arguments[0] == "restore" => BackupErrors.NotRestored(repository.Location, reason),
+                _ when arguments[0] is "restore" or "dump" => BackupErrors.NotRestored(repository.Location, reason),
                 _ => BackupErrors.Unreachable(repository.Location, reason),
             };
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (exception is OperationCanceledException or IOException)
         {
-            // restic leaves its lock behind if killed; the next run sees it is stale.
+            // Cancelled, or where its output goes is gone, such as a browser that left. restic
+            // leaves its lock behind if killed; the next run sees it is stale.
             process.Kill(entireProcessTree: true);
             throw;
         }

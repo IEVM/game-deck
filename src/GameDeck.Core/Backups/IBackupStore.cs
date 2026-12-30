@@ -43,6 +43,18 @@ public interface IBackupStore
     /// <param name="cancellationToken">Ends it.</param>
     Task<Result> RestoreAsync(BackupRepository repository, BackupSnapshot backup, string folder, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Writes a zip of the folder a backup holds, as it was then, with its files at the top,
+    /// to <paramref name="output"/> as it is read, so no copy is kept. It fails before
+    /// writing anything if the backup is not there; if it fails after, what was written is
+    /// not a whole zip.
+    /// </summary>
+    /// <param name="repository">The repository the backup is in.</param>
+    /// <param name="backup">The backup, as <see cref="ListAsync"/> gives it for this repository.</param>
+    /// <param name="output">Where the zip goes, such as a response to a browser.</param>
+    /// <param name="cancellationToken">Ends it, such as when the browser goes away.</param>
+    Task<Result> WriteZipAsync(BackupRepository repository, BackupSnapshot backup, Stream output, CancellationToken cancellationToken = default);
+
     /// <summary>The backups in the repository, of one server or of all, newest first.</summary>
     Task<Result<IReadOnlyList<BackupSnapshot>>> ListAsync(BackupRepository repository, ServerId? server, CancellationToken cancellationToken = default);
 }
