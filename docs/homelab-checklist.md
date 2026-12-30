@@ -28,6 +28,7 @@ Install the release before the newest one, so there is something to update to: f
 - [ ] A friend's account that may only start one server sees every server, can start that one, and cannot stop it or start the others.
 - [ ] The RAM bar shows the host's RAM. A start that would not fit is refused for the friend, and the owner can override it.
 - [ ] With a backup destination on **Backups**, **Back up** on a running server's card stops it, backs it up and starts it again. The activity log says how large the backup was and where it went, and a folder destination's folder on the second SSD is no longer empty.
+- [ ] **World…** on the same card lists the backup. **Restore** on it stops the server, puts the backup back and starts it again, and the world before is an undo point.
 
 ## Updating
 
