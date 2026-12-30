@@ -51,7 +51,7 @@ public static class ActivityText
             ActivityAction.CombinationSwitchFailed => $"Could not finish switching to the quick combination {entry.SubjectName}",
             ActivityAction.GameUpdated => $"Updated the game of {entry.SubjectName}",
             ActivityAction.GameUpdateFailed => $"Could not update the game of {entry.SubjectName}",
-            ActivityAction.WorldRestored => $"Restored the world of {entry.SubjectName} from an undo point",
+            ActivityAction.WorldRestored => $"Restored the world of {entry.SubjectName}",
             ActivityAction.WorldRestoreFailed => $"Could not restore the world of {entry.SubjectName}",
             ActivityAction.WorldUploaded => $"Replaced the world of {entry.SubjectName} with an upload",
             ActivityAction.WorldUploadFailed => $"Could not replace the world of {entry.SubjectName} with an upload",
