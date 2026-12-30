@@ -262,6 +262,14 @@ Whatever the panel can delete, a compromised panel can too. A B2 key for one buc
 
 To replace the key later, make a new one the same way, use **Replace key** on its row, and then delete the old one in B2.
 
+### Backing up a world
+
+**Back up** on a server's card backs up its world, the folder its game's [manifest](game-manifests.md) names, to every destination that is not paused, folders first. A server that runs is stopped for it, so the game's files hold still, and started again after; one that is off stays off. The card shows "Backing up…" until it ends. The first backup to a destination holds the whole world; each later one only what changed, so it is quick even to B2.
+
+A destination that fails does not keep the others from their backup: the card says which failed and why, and the activity log has each backup, with its size and where it went. The owner may back up every server; a friend needs the Stop/Restart permission on it, as a backup stops and starts it, and never sees the destinations. The button shows only once there is a destination and the panel has found the server's world.
+
+When the panel stops, it lets a backup finish for up to 90 seconds, like any server operation. One that takes longer is cut off, and its server stays stopped until someone starts it, so stop GameDeck while nothing is being backed up.
+
 ## Updating
 
 The updater installs a newer release when asked. In the panel, open **Updates** (under Owner), press **Check for updates**, and then **Update to …**. The page shows how the update goes, and the last few updates; the panel itself is gone for about a minute while the new release starts, so reload the page then. The panel asks GitHub for the newest release only when you press the button, or every hour if the schedule checks.
