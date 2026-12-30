@@ -18,6 +18,7 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
     private readonly Dictionary<string, Repository> _repositories = new(StringComparer.Ordinal);
     private readonly HashSet<string> _unreachable = new(StringComparer.Ordinal);
     private readonly HashSet<string> _damaged = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _locked = new(StringComparer.Ordinal);
     private int _made;
 
     /// <summary>Whether there is a backups folder, as there is unless a test takes it away.</summary>
@@ -43,6 +44,20 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
         lock (_lock)
         {
             _damaged.Add(location.Name);
+        }
+    }
+
+    /// <summary>
+    /// Has another program hold the location's lock for good, as a restic that was killed
+    /// can: backing up still works, but forgetting and pruning, which need it to themselves,
+    /// fail.
+    /// </summary>
+    public void HoldLock(BackupLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        lock (_lock)
+        {
+            _locked.Add(location.Name);
         }
     }
 
@@ -222,6 +237,11 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
                 return Task.FromResult<Result<int>>(opened.Error);
             }
 
+            if (_locked.Contains(repository.Location.Name))
+            {
+                return Task.FromResult<Result<int>>(BackupErrors.NotForgotten(repository.Location, Locked));
+            }
+
             var newestFirst = opened.Value.Backups.Where(backup => backup.Snapshot.Server == server).Reverse().OrderByDescending(backup => backup.Snapshot.At).ToList();
             var kept = Kept([.. newestFirst.Select(backup => backup.Snapshot.At)], keep);
             var forgotten = newestFirst.Where((_, index) => !kept.Contains(index)).ToList();
@@ -236,7 +256,12 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
         lock (_lock)
         {
             var opened = Open(repository);
-            return Task.FromResult(opened.Succeeded ? Result.Success() : opened.Error);
+            if (!opened.Succeeded)
+            {
+                return Task.FromResult<Result>(opened.Error);
+            }
+
+            return Task.FromResult(_locked.Contains(repository.Location.Name) ? BackupErrors.NotPruned(repository.Location, Locked) : Result.Success());
         }
     }
 
@@ -311,6 +336,8 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
 
         return found.Password == repository.Password ? found : BackupErrors.WrongPassword(location);
     }
+
+    private const string Locked = "another restic is using the repository.";
 
     private static Error Unreachable(BackupLocation location) => BackupErrors.Unreachable(location, "it does not answer.");
 

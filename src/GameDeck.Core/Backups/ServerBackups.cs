@@ -16,6 +16,7 @@ public sealed class ServerBackups(
     WorldAccess access,
     IGameFiles files,
     BackupTargets targets,
+    BackupRetentionPolicy retention,
     ServerOperations operations,
     ServerBackupRun run)
 {
@@ -54,7 +55,8 @@ public sealed class ServerBackups(
             return ServerBackupErrors.NotNow(server.Name);
         }
 
-        var plan = new ServerBackupPlan(server.Id, server.ContainerName, world, destinations.Value, running);
+        var keep = await retention.CurrentAsync(cancellationToken);
+        var plan = new ServerBackupPlan(server.Id, server.ContainerName, world, destinations.Value, running, keep);
         return operations.BeginWork(server, ServerOperation.BackUp, user, () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
@@ -70,4 +72,5 @@ public sealed class ServerBackups(
 /// <param name="World">Its world's folder, in the game data folder.</param>
 /// <param name="Destinations">Where to back it up to, in turn.</param>
 /// <param name="WasRunning">Whether the server ran when it began.</param>
-public sealed record ServerBackupPlan(ServerId Server, string Container, string World, IReadOnlyList<BackupTarget> Destinations, bool WasRunning);
+/// <param name="Keep">Which of the server's backups the destinations keep after.</param>
+public sealed record ServerBackupPlan(ServerId Server, string Container, string World, IReadOnlyList<BackupTarget> Destinations, bool WasRunning, BackupRetention Keep);
