@@ -62,6 +62,8 @@ public static class ActivityText
             ActivityAction.BackupDestinationResumed => $"Resumed backups to {entry.SubjectName}",
             ActivityAction.BackupDestinationRemoved => $"Removed the backup destination {entry.SubjectName}; its backups stay",
             ActivityAction.BackupSettingsForgotten => "Forgot the backup settings the panel could not read",
+            ActivityAction.ServerBackedUp => $"Backed up the world of {entry.SubjectName}",
+            ActivityAction.ServerBackupFailed => $"Could not back up the world of {entry.SubjectName}",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };

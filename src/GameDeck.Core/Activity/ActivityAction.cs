@@ -55,4 +55,6 @@ public enum ActivityAction
     BackupDestinationResumed,
     BackupDestinationRemoved,
     BackupSettingsForgotten,
+    ServerBackedUp,
+    ServerBackupFailed,
 }

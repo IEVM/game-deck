@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace GameDeck.Core.Servers;
 
 /// <summary>
-/// Runs starts, stops, restarts and game updates in the background, at most one at a time per server,
+/// Runs starts, stops, restarts, game updates and the other operations on servers in the background, at most one at a time per server,
 /// so they finish whatever happens to the page that asked. Pages read what is running,
 /// and what failed last, and hear about changes through <see cref="Changed"/>.
 /// </summary>
@@ -247,12 +247,14 @@ public sealed partial class ServerOperations(
             (ServerOperation.Update, null) => ActivityAction.GameUpdated,
             (ServerOperation.Restore, null) => ActivityAction.WorldRestored,
             (ServerOperation.Upload, null) => ActivityAction.WorldUploaded,
+            (ServerOperation.BackUp, null) => ActivityAction.ServerBackedUp,
             (ServerOperation.Start, _) => ActivityAction.ServerStartFailed,
             (ServerOperation.Stop, _) => ActivityAction.ServerStopFailed,
             (ServerOperation.Restart, _) => ActivityAction.ServerRestartFailed,
             (ServerOperation.Update, _) => ActivityAction.GameUpdateFailed,
             (ServerOperation.Restore, _) => ActivityAction.WorldRestoreFailed,
-            _ => ActivityAction.WorldUploadFailed,
+            (ServerOperation.Upload, _) => ActivityAction.WorldUploadFailed,
+            _ => ActivityAction.ServerBackupFailed,
         };
 
         try

@@ -15,4 +15,7 @@ public enum ServerOperation
 
     /// <summary>Putting an uploaded world in place of its world (see <see cref="GameData.WorldUploads"/>).</summary>
     Upload,
+
+    /// <summary>Backing up its world to the backup destinations (see <see cref="Backups.ServerBackups"/>).</summary>
+    BackUp,
 }
