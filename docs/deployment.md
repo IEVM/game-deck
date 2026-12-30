@@ -20,7 +20,7 @@ This guide installs GameDeck on the machine that runs the game servers, with the
 
 ## Install with the script
 
-Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files, the updater and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`), the game data folder and the port (`5080`); Enter takes the default. For the game data folder it suggests the folder that holds all the folders your running containers mount, if there is one. It also makes the panel's [secret key](#the-panels-secret-key), of which you should keep a copy. It uses `sudo` only to create the folder, to give the secret key to the game data's owner if that is someone else, and for `tailscale serve`.
+Each release comes with `install.sh`, which installs that release: it checks for Docker and Compose, writes the Compose files, the updater and `.env` to a folder, starts GameDeck, sets up `tailscale serve`, and shows the setup code. It asks for the folder (`/opt/gamedeck`), the game data folder, a [backups folder](#preparing-the-second-ssd-for-backups) on another disk (none if you answer `none`), and the port (`5080`); Enter takes the default. For the game data folder it suggests the folder that holds all the folders your running containers mount, if there is one. It also makes the panel's [secret key](#the-panels-secret-key), of which you should keep a copy. It uses `sudo` only to create the folder, to give the secret key to the game data's owner if that is someone else, and for `tailscale serve`.
 
 Download it from the newest release, read it if you like, and run it:
 
@@ -37,9 +37,9 @@ curl -fsSL https://github.com/IEVM/game-deck/releases/latest/download/install.sh
 
 To check the download first, the release has its checksum, `install.sh.sha256`, and with the [GitHub CLI](https://cli.github.com/) you can check that this repository's workflow built it: `gh attestation verify install.sh --repo IEVM/game-deck`.
 
-Options, for running it without questions: `--dir <folder>`, `--games <folder>`, `--port <port>`, `--no-tailscale` to leave Tailscale alone, and `--yes` to take the defaults. If `tailscale serve` already serves something else on the machine, the script leaves it alone and prints the command to serve GameDeck instead.
+Options, for running it without questions: `--dir <folder>`, `--games <folder>`, `--backups <folder>` or `--no-backups`, `--port <port>`, `--no-tailscale` to leave Tailscale alone, and `--yes` to take the defaults. If `tailscale serve` already serves something else on the machine, the script leaves it alone and prints the command to serve GameDeck instead.
 
-Running it again repairs an installation: it rewrites the Compose files and starts GameDeck again, and keeps the port, the game data folder, any lines you added to `.env`, the panel's data and its secret key. It also picks up a new owner of the game data folder.
+Running it again repairs an installation: it rewrites the Compose files and starts GameDeck again, and keeps the port, the game data and backups folders, any lines you added to `.env`, the panel's data and its secret key. It also picks up a new owner of the game data folder.
 
 ## Install by hand
 
@@ -87,6 +87,8 @@ These are the steps the script takes.
 
    The panel listens on `127.0.0.1:5080`. If that port is taken, add `GAMEDECK_PORT=<another port>` and use that port below.
 
+   For backups in a folder on another disk, add `GAMEDECK_BACKUPS=<folder>`, a folder that belongs to the game data's owner, such as the [second SSD](#preparing-the-second-ssd-for-backups). Without it, backups go to B2 only.
+
 4. Optional, with the [GitHub CLI](https://cli.github.com/): check that GitHub's workflow for this repository built the image, from its source:
 
    ```sh
@@ -123,7 +125,7 @@ These are the steps the script takes.
 | File | Who writes it |
 | --- | --- |
 | `compose.yaml`, `socket-proxy.env`, `updater.sh` | GameDeck, on every install and update. Do not change them. |
-| `.env` | Both. GameDeck sets `DOCKER_GID`, `GAMEDECK_DIR`, `GAMEDECK_GAMES`, `GAMEDECK_UID`, `GAMEDECK_GID`, `GAMEDECK_IMAGE` and `GAMEDECK_PORT`; any other line you add stays. |
+| `.env` | Both. GameDeck sets `DOCKER_GID`, `GAMEDECK_DIR`, `GAMEDECK_GAMES`, `GAMEDECK_UID`, `GAMEDECK_GID`, `GAMEDECK_BACKUPS`, `GAMEDECK_IMAGE` and `GAMEDECK_PORT`; any other line you add stays. |
 | `compose.override.yaml` | You. GameDeck never writes it. |
 | `secret-key` | `install.sh`, once; see [the panel's secret key](#the-panels-secret-key). |
 
@@ -202,7 +204,7 @@ GameDeck can run next to the old panel: both see the same containers, and nothin
 
 ## Preparing the second SSD for backups
 
-Backups (a later step) go to a second disk, mounted at `/mnt/backups`. Formatting **erases the disk**, so find the right one first:
+Backups can go to a folder on a second disk, mounted at `/mnt/backups`, as well as to B2. A backup there outlives the game data's disk, but not a fire, a theft, or a compromised panel, which can delete it; only B2 with a key that cannot delete files keeps backups out of the panel's reach. Formatting **erases the disk**, so find the right one first:
 
 ```sh
 lsblk -o NAME,SIZE,MODEL,FSTYPE,MOUNTPOINTS
@@ -227,6 +229,15 @@ sudo systemctl daemon-reload
 sudo mount /mnt/backups
 findmnt /mnt/backups
 ```
+
+Give the disk to the game data's owner, whom the panel writes it as, and give it to GameDeck, as a new installation or a repair of one, with this release's `install.sh`:
+
+```sh
+sudo chown "$(stat -c %u:%g /srv/games)" /mnt/backups   # the game data folder's owner
+sh install.sh --dir /opt/gamedeck --backups /mnt/backups
+```
+
+`install.sh` refuses a folder that belongs to someone else, that is or holds the game data folder or GameDeck's own, or that is a home folder or the host's own, and warns if it is on the same disk as the game data. A backup destination in it is then a folder of it, such as `gamedeck`. If the disk is missing when the machine starts, `/mnt/backups` is the empty folder underneath, which belongs to root: the panel starts as always, and backups to the disk fail until it is back. To stop using the disk, run `install.sh --no-backups`; the backups on it stay.
 
 ## Updating
 

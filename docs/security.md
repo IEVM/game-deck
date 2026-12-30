@@ -51,7 +51,7 @@ A manifest says how a game keeps its data, in the panel's own terms. It never na
 
 ## The game data folder
 
-The panel reads and writes the game data folder, which holds the game servers' data, as that folder's owner ([ADR 8](adr/0008-the-panel-runs-as-the-game-data-owner.md)). That user's rights matter only for what is mounted into the panel's container: the game data folder, the panel's own data and `requests/` in the `updates` volume. A compromised panel can change or delete every game server's data, as their owner could, and so can a friend's account only as far as the panel lets it. Backups to a destination the panel cannot delete from (a later step) are what protects the worlds.
+The panel reads and writes the game data folder, which holds the game servers' data, as that folder's owner ([ADR 8](adr/0008-the-panel-runs-as-the-game-data-owner.md)). That user's rights matter only for what is mounted into the panel's container: the game data folder, the panel's own data and `requests/` in the `updates` volume. A compromised panel can change or delete every game server's data, as their owner could, and so can a friend's account only as far as the panel lets it. Backups to a destination the panel cannot delete from, a B2 bucket with a key that cannot delete files, are what protects the worlds.
 
 `install.sh` refuses a game data folder the panel should not have: one that belongs to root, so the panel never runs as root; one that holds GameDeck's own folder, whose files the updater, root on the host, reads and runs, including the owner's `compose.override.yaml`; and a home folder or a folder of the host's own, such as `/home` or `/etc`. The folder can still hold anything else its owner puts there, which the panel then may change.
 
@@ -62,6 +62,8 @@ An uploaded world is a zip from someone with the Files permission, which the pan
 - Unpacked, it may hold at most 16 GiB and 100,000 files and folders. The panel counts what it actually writes, not what the zip claims, so a zip bomb stops at the limit.
 - It may not hold links, absolute paths, `..`, backslashes, names Linux would not take, or the same name twice. The panel creates every file new, follows no link in the game data folder, and writes only inside the upload's own hidden folder next to the world until the world is swapped in.
 - Nothing changes until all of it is unpacked and checked. Then the world it replaces becomes an undo point, so an upload can be undone like a restore.
+
+The backups folder, if the installation has one, is a folder on another disk, mounted at `/backups`, which the panel writes as the same user. A compromised panel can delete the backups there too, so it protects against the game data's disk failing, not against the panel. `install.sh` refuses a backups folder that does not belong to that user, that is, holds or is inside the game data folder or GameDeck's own folder, or that the panel may not have as its game data folder; it warns of one on the game data's disk. Without one, `/backups` is `/dev/null`, which holds nothing.
 
 Before the panel starts, a one-shot container, `data-owner`, gives the panel's data to that user. It has the panel's data volume and nothing else, no network, and only the capabilities to change owners.
 
