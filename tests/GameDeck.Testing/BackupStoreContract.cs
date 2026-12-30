@@ -216,6 +216,80 @@ public abstract class BackupStoreContract
     }
 
     [Fact]
+    public async Task Forgets_the_backups_of_a_server_the_policy_does_not_keep()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 10);
+        CreateFile("valheim/data/worlds_local/dedicated.db", 20);
+        var first = (await Store.BackUpAsync(repository, Request(Minecraft, World, Day(1)), Cancellation)).Value;
+        var valheim = (await Store.BackUpAsync(repository, Request(Valheim, "valheim/data/worlds_local", Day(2)), Cancellation)).Value;
+        await Store.BackUpAsync(repository, Request(Minecraft, World, Day(14).AddHours(-3)), Cancellation);
+        await Store.BackUpAsync(repository, Request(Minecraft, World, Day(14), BackupReason.BeforeUpdate), Cancellation);
+        var tuesday = (await Store.BackUpAsync(repository, Request(Minecraft, World, Day(15), BackupReason.Scheduled), Cancellation)).Value;
+        var newest = (await Store.BackUpAsync(repository, Request(Minecraft, World, Day(21)), Cancellation)).Value;
+
+        // The newest by the last and the daily count, the day before by the daily count, and
+        // the first by the monthly one, which it still has left when it reaches the oldest.
+        var forgotten = await Store.ForgetAsync(repository, Minecraft, new BackupRetention(Last: 1, Daily: 2, Weekly: 0, Monthly: 2), Cancellation);
+
+        forgotten.Succeeded.ShouldBeTrue(forgotten.Error?.Message);
+        forgotten.Value.ShouldBe(2);
+        (await Store.ListAsync(repository, server: null, Cancellation)).Value.ShouldBe([newest, tuesday, valheim, first]);
+    }
+
+    [Fact]
+    public async Task Keeps_the_newest_of_each_week_counted_back_from_the_newest_that_has_one()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 10);
+
+        // Mondays and Sundays of the weeks of the 7th, 14th and 28th; none in the week of the 21st.
+        DateTimeOffset[] times = [Day(7), Day(13), Day(14), Day(20), Day(28), Day(28).AddDays(6)];
+        List<BackupSnapshot> made = [];
+        foreach (var at in times)
+        {
+            made.Add((await Store.BackUpAsync(repository, Request(Minecraft, World, at), Cancellation)).Value);
+        }
+
+        var forgotten = await Store.ForgetAsync(repository, Minecraft, new BackupRetention(Last: 0, Daily: 0, Weekly: 2, Monthly: 0), Cancellation);
+
+        forgotten.Value.ShouldBe(4);
+        (await Store.ListAsync(repository, Minecraft, Cancellation)).Value.ShouldBe([made[5], made[3]]);
+    }
+
+    [Fact]
+    public async Task Forgets_and_prunes_only_in_a_repository_there_is()
+    {
+        var repository = await CreateAsync();
+        var keep = BackupRetention.Default;
+
+        (await Store.ForgetAsync(repository, Minecraft, keep, Cancellation)).Value.ShouldBe(0);
+        (await Store.PruneAsync(repository, Cancellation)).Succeeded.ShouldBeTrue();
+        (await Store.ForgetAsync(repository with { Password = "not the password" }, Minecraft, keep, Cancellation)).Error!.Code.ShouldBe(BackupErrors.WrongPasswordCode);
+        (await Store.PruneAsync(repository with { Password = "not the password" }, Cancellation)).Error!.Code.ShouldBe(BackupErrors.WrongPasswordCode);
+        var nowhere = new BackupRepository(NewLocation(), repository.Password);
+        (await Store.ForgetAsync(nowhere, Minecraft, keep, Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
+        (await Store.PruneAsync(nowhere, Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
+    }
+
+    [Fact]
+    public async Task Prunes_and_still_restores_the_backups_it_kept()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        await Store.BackUpAsync(repository, Request(Minecraft, World, Day(13)), Cancellation);
+        CreateFile($"{World}/level.dat", 2000);
+        var kept = (await Store.BackUpAsync(repository, Request(Minecraft, World, Day(14)), Cancellation)).Value;
+        await Store.ForgetAsync(repository, Minecraft, new BackupRetention(Last: 1, Daily: 0, Weekly: 0, Monthly: 0), Cancellation);
+
+        var pruned = await Store.PruneAsync(repository, Cancellation);
+
+        pruned.Succeeded.ShouldBeTrue(pruned.Error?.Message);
+        (await Store.RestoreAsync(repository, kept, "minecraft/data/.world.restore", Cancellation)).Succeeded.ShouldBeTrue();
+        FilesIn("minecraft/data/.world.restore").ShouldBe(new Dictionary<string, long> { ["level.dat"] = 2000 });
+    }
+
+    [Fact]
     public void Never_shows_its_secrets()
     {
         var b2 = new B2BackupLocation("homelab-backups", "gamedeck", "0051a2b3c4d5e6f0000000001", "K005secretsecretsecret");
@@ -268,6 +342,9 @@ public abstract class BackupStoreContract
 
         public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => inner.WriteAsync(buffer, offset, count, cancellationToken);
     }
+
+    /// <summary>Noon on that day of December 2026, whose 14th is a Monday.</summary>
+    protected static DateTimeOffset Day(int day) => new(2026, 12, day, 12, 0, 0, TimeSpan.Zero);
 
     protected static BackupRequest Request(ServerId server, string folder, DateTimeOffset? at = null, BackupReason reason = BackupReason.ByHand) =>
         new(server, folder, reason, at ?? Noon);

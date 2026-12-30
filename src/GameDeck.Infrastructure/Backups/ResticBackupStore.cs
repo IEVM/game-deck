@@ -35,6 +35,10 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
     private const int WrongPassword = 12;
     private const int SomeFilesUnread = 3;
 
+    // Forgetting and pruning lock the repository for themselves, and backups wait for that
+    // rather than fail; so do they for the backups of other servers.
+    private const string LockWait = "10m";
+
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
 
     public async Task<Result> OpenAsync(BackupRepository repository, CancellationToken cancellationToken = default)
@@ -85,7 +89,7 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
         var ran = await RunAsync(
             repository,
             [
-                "backup", "--json", "--host", Host,
+                "backup", "--json", "--retry-lock", LockWait, "--host", Host,
                 "--time", at.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
                 "--tag", ServerTag + request.Server.Value.ToString("D"),
                 "--tag", ReasonTag + request.Reason,
@@ -193,6 +197,50 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
         return Result.Success(snapshots);
     }
 
+    public async Task<Result<int>> ForgetAsync(BackupRepository repository, ServerId server, BackupRetention keep, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(keep);
+        if (!keep.IsValid)
+        {
+            throw new ArgumentException("Not a policy that keeps some backup.", nameof(keep));
+        }
+
+        // All of the server's backups as one group, whatever their reasons and paths.
+        List<string> arguments =
+        [
+            "forget", "--json", "--retry-lock", LockWait,
+            "--host", Host, "--tag", ServerTag + server.Value.ToString("D"), "--group-by", "host",
+        ];
+        foreach (var (option, count) in new[] { ("--keep-last", keep.Last), ("--keep-daily", keep.Daily), ("--keep-weekly", keep.Weekly), ("--keep-monthly", keep.Monthly) })
+        {
+            if (count > 0)
+            {
+                arguments.AddRange([option, count.ToString(CultureInfo.InvariantCulture)]);
+            }
+        }
+
+        var ran = await RunAsync(repository, arguments, cancellationToken);
+        if (!ran.Succeeded)
+        {
+            return ran.Error;
+        }
+
+        // With no backups to look at, it says nothing at all.
+        var groups = string.IsNullOrWhiteSpace(ran.Value) ? [] : JsonSerializer.Deserialize<List<ForgetGroup>>(ran.Value, _json) ?? [];
+        return groups.Sum(group => group.Remove?.Count ?? 0);
+    }
+
+    public async Task<Result> PruneAsync(BackupRepository repository, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+
+        // Only packs no backup uses at all: repacking those used in part would download them,
+        // which costs on B2. On a key that may not delete, B2 hides them instead.
+        var ran = await RunAsync(repository, ["prune", "--retry-lock", LockWait, "--max-unused", "unlimited"], cancellationToken);
+        return ran.Succeeded ? Result.Success() : ran.Error;
+    }
+
     // A snapshot the panel made, or nothing for one someone else put in the repository.
     private static BackupSnapshot? ToBackup(Snapshot snapshot, string? root)
     {
@@ -252,16 +300,23 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
 
             await process.WaitForExitAsync(cancellationToken);
             var reason = Reason(await error);
+            var location = repository.Location;
+            Func<string, Error> failed = arguments[0] switch
+            {
+                "backup" => why => BackupErrors.Failed(location, why),
+                "restore" or "dump" => why => BackupErrors.NotRestored(location, why),
+                "forget" => why => BackupErrors.NotForgotten(location, why),
+                "prune" => why => BackupErrors.NotPruned(location, why),
+                _ => why => BackupErrors.Unreachable(location, why),
+            };
             return process.ExitCode switch
             {
                 0 => said,
-                MissingRepository => BackupErrors.Missing(repository.Location),
-                WrongPassword => BackupErrors.WrongPassword(repository.Location),
-                Locked => BackupErrors.Failed(repository.Location, $"another restic is using the repository. {reason}"),
-                SomeFilesUnread => BackupErrors.Failed(repository.Location, $"restic could not read every file, so the backup it made is not whole. {reason}"),
-                _ when arguments[0] == "backup" => BackupErrors.Failed(repository.Location, reason),
-                _ when arguments[0] is "restore" or "dump" => BackupErrors.NotRestored(repository.Location, reason),
-                _ => BackupErrors.Unreachable(repository.Location, reason),
+                MissingRepository => BackupErrors.Missing(location),
+                WrongPassword => BackupErrors.WrongPassword(location),
+                Locked => failed($"another restic is using the repository. {reason}"),
+                SomeFilesUnread => BackupErrors.Failed(location, $"restic could not read every file, so the backup it made is not whole. {reason}"),
+                _ => failed(reason),
             };
         }
         catch (Exception exception) when (exception is OperationCanceledException or IOException)
@@ -350,6 +405,8 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
         [property: JsonPropertyName("total_bytes_processed")] long TotalBytesProcessed);
 
     private sealed record Snapshot(string Id, DateTimeOffset Time, IReadOnlyList<string>? Paths, IReadOnlyList<string>? Tags, SnapshotSummary? Summary);
+
+    private sealed record ForgetGroup(IReadOnlyList<JsonElement>? Remove);
 
     private sealed record SnapshotSummary([property: JsonPropertyName("total_bytes_processed")] long TotalBytesProcessed);
 }

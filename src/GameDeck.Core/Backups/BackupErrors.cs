@@ -12,6 +12,8 @@ public static class BackupErrors
     public const string NoBackupCode = "backups.no-backup";
     public const string FolderThereCode = "backups.folder-there";
     public const string NotRestoredCode = "backups.not-restored";
+    public const string NotForgottenCode = "backups.not-forgotten";
+    public const string NotPrunedCode = "backups.not-pruned";
 
     public static Error Missing(BackupLocation location) => new(
         MissingCode,
@@ -48,6 +50,14 @@ public static class BackupErrors
     public static Error NotRestored(BackupLocation location, string reason) => new(
         NotRestoredCode,
         $"Restoring from {Name(location)} failed: {reason}");
+
+    public static Error NotForgotten(BackupLocation location, string reason) => new(
+        NotForgottenCode,
+        $"Forgetting old backups in {Name(location)} failed: {reason}");
+
+    public static Error NotPruned(BackupLocation location, string reason) => new(
+        NotPrunedCode,
+        $"Deleting the data of forgotten backups in {Name(location)} failed: {reason}");
 
     private static string Name(BackupLocation location)
     {

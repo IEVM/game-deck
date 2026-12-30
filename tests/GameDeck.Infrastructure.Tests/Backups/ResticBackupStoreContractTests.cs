@@ -89,6 +89,27 @@ public sealed class ResticBackupStoreContractTests : BackupStoreContract, IDispo
     }
 
     [Fact]
+    [SupportedOSPlatform("linux")]
+    public async Task Forgets_with_the_counts_set_and_prunes_without_repacking()
+    {
+        var said = Path.Combine(_backups.FullName, "said");
+        var fake = Path.Combine(_backups.FullName, "restic");
+        await File.WriteAllTextAsync(fake, $"#!/bin/sh\necho \"$@\" >> '{said}'\n[ \"$2\" = forget ] && echo '[]'\nexit 0\n", Cancellation);
+        File.SetUnixFileMode(fake, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var store = StoreWith(new BackupOptions { Restic = fake, Directory = _backups.FullName });
+        var repository = new BackupRepository(NewLocation(), "password");
+
+        (await store.ForgetAsync(repository, Minecraft, new BackupRetention(Last: 3, Daily: 0, Weekly: 2, Monthly: 0), Cancellation)).Value.ShouldBe(0);
+        (await store.PruneAsync(repository, Cancellation)).Succeeded.ShouldBeTrue();
+
+        (await File.ReadAllLinesAsync(said, Cancellation)).ShouldBe(
+            [
+                $"--no-cache forget --json --retry-lock 10m --host gamedeck --tag gamedeck-server={Minecraft.Value:D} --group-by host --keep-last 3 --keep-weekly 2",
+                "--no-cache prune --retry-lock 10m --max-unused unlimited",
+            ]);
+    }
+
+    [Fact]
     public async Task Says_why_it_cannot_reach_a_repository()
     {
         var withoutFolder = StoreWith(new BackupOptions());
