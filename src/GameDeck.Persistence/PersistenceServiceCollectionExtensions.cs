@@ -1,5 +1,6 @@
 using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
+using GameDeck.Core.Backups;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
@@ -8,6 +9,7 @@ using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
 using GameDeck.Persistence.Accounts;
 using GameDeck.Persistence.Activity;
+using GameDeck.Persistence.Backups;
 using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Catalog;
 using GameDeck.Persistence.Combinations;
@@ -27,7 +29,7 @@ public static class PersistenceServiceCollectionExtensions
 {
     /// <summary>
     /// Adds the services of GameDeck.Persistence: the SQLite database, Identity's account
-    /// storage, the servers, the capacity limits, the activity log, the catalog versions, and the cookie keys,
+    /// storage, the servers, the capacity limits, the activity log, the catalog versions, the backup settings, and the cookie keys,
     /// which are kept in the database so sign-ins survive restarts and updates, encrypted with
     /// the panel's secret key when it has one.
     /// </summary>
@@ -79,6 +81,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddSingleton<CatalogStore>();
         services.AddSingleton<ICatalogStore>(provider => provider.GetRequiredService<CatalogStore>());
         services.AddSingleton<ICatalogSource>(provider => provider.GetRequiredService<CatalogStore>());
+        services.AddSingleton<IBackupSettingsStore, BackupSettingsStore>();
 
         return services;
     }

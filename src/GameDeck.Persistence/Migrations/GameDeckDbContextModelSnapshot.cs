@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220091009_AddCatalogVersions";
+    public override string LastMigrationId => "20261230111552_AddBackupSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -185,6 +185,69 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Servers");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Backups.StoredBackupDestination", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("B2KeyId")
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Bucket")
+                    .HasMaxLength(63)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasMaxLength(8)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
+
+                b.Property<string>("Path")
+                    .IsRequired()
+                    .HasMaxLength(4096)
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Paused")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("SealedB2Key")
+                    .HasColumnType("BLOB");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("BackupDestinations", t =>
+                    {
+                        t.HasCheckConstraint("CK_BackupDestinations_Kind", "(Kind = 'Folder' AND Bucket IS NULL AND B2KeyId IS NULL AND SealedB2Key IS NULL) OR (Kind = 'B2' AND Bucket IS NOT NULL AND B2KeyId IS NOT NULL AND SealedB2Key IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Backups.StoredBackupPassword", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("SealedPassword")
+                    .IsRequired()
+                    .HasColumnType("BLOB");
+
+                b.HasKey("Id");
+
+                b.ToTable("BackupPassword", t =>
+                    {
+                        t.HasCheckConstraint("CK_BackupPassword_OneRow", "Id = 1");
+                    });
             });
 
         modelBuilder.Entity("GameDeck.Persistence.Capacity.StoredCapacityLimits", b =>

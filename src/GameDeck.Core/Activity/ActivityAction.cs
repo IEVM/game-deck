@@ -48,4 +48,11 @@ public enum ActivityAction
     WorldRestoreFailed,
     WorldUploaded,
     WorldUploadFailed,
+    BackupDestinationAdded,
+    BackupDestinationRenamed,
+    BackupDestinationKeyReplaced,
+    BackupDestinationPaused,
+    BackupDestinationResumed,
+    BackupDestinationRemoved,
+    BackupSettingsForgotten,
 }
