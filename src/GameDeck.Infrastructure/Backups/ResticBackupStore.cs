@@ -21,6 +21,8 @@ namespace GameDeck.Infrastructure.Backups;
 /// </summary>
 public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<GameDataOptions> gameData, IGameFiles files) : IBackupStore
 {
+    public bool HasBackupsFolder => options.Value.Directory is not null;
+
     /// <summary>The host every backup is made as.</summary>
     public const string Host = "gamedeck";
 

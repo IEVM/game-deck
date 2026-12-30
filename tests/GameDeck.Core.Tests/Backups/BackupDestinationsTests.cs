@@ -93,6 +93,17 @@ public sealed class BackupDestinationsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Without_a_backups_folder_destinations_are_b2_buckets_only()
+    {
+        Backups.HasBackupsFolder = false;
+
+        (await WithAsync(destinations => destinations.ListAsync(_owner, Cancellation))).Value.HasBackupsFolder.ShouldBeFalse();
+        (await WithAsync(destinations => destinations.AddAsync(_owner, "Second SSD", Ssd, Password, Cancellation))).Error
+            .ShouldBe(BackupDestinationErrors.NoBackupsFolder);
+        (await WithAsync(destinations => destinations.AddAsync(_owner, "B2", B2, Password, Cancellation))).Succeeded.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_destination_that_cannot_be_reached_is_not_added()
     {
         Backups.Disconnect(B2);
@@ -285,6 +296,7 @@ public sealed class BackupDestinationsTests : IAsyncLifetime
     {
         var listed = (await WithAsync(destinations => destinations.ListAsync(_owner, Cancellation))).Value;
         listed.HasPassword.ShouldBeFalse();
+        listed.HasBackupsFolder.ShouldBeTrue();
         listed.Destinations.ShouldBeEmpty();
     }
 
