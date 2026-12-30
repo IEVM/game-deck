@@ -12,6 +12,8 @@
 #                    the game servers' data, which the panel reads and writes
 #   GAMEDECK_UID     the user and group the game data folder belongs to, which the panel
 #   GAMEDECK_GID     runs as, so the files it writes there are theirs: never root
+#   GAMEDECK_BACKUPS the backups folder, as a full path, on another disk than the game
+#                    data, which the panel writes as that user; empty for none
 #
 # The panel's secret key is in secret-key next to this file, which install.sh makes once:
 # 32 random bytes in base64, readable only by GAMEDECK_UID. It encrypts the panel's sign-in
@@ -41,6 +43,8 @@ services:
       # Where the panel asks the updater for a release and reads how it went.
       Updater__Directory: /updates
       GameData__Directory: /games
+      # Empty without a backups folder, which leaves the panel with B2 destinations only.
+      Backups__Directory: ${GAMEDECK_BACKUPS:+/backups}
       Secrets__KeyFile: /run/secrets/secret-key
     # Mounted as it is on the host, so only the panel's user can read it; a setting would
     # show in docker inspect.
@@ -55,6 +59,12 @@ services:
       - type: bind
         source: ${GAMEDECK_GAMES:?Set GAMEDECK_GAMES in .env, see the top of this file}
         target: /games
+        bind:
+          create_host_path: false
+      # Without a backups folder, /backups is /dev/null, which holds nothing.
+      - type: bind
+        source: ${GAMEDECK_BACKUPS:-/dev/null}
+        target: /backups
         bind:
           create_host_path: false
       # The host's clock, so updates install in the owner's hour, not in UTC's.

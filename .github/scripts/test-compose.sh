@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs deploy/compose.yaml as a host runs it, with the panel's image given, and checks
 # that the panel comes up healthy and reaches Docker through the proxy, that it runs as the
-# game data folder's owner with that folder, its own data and its secret key, that its redirects
-# stay on HTTPS behind tailscale serve, that it passes the check install.sh runs once it
+# game data folder's owner with that folder, its own data and its secret key, and with no
+# backups folder when none is set, that its redirects stay on HTTPS behind tailscale serve, that it passes the check install.sh runs once it
 # has started, that resetting the owner runs in it, that each container is labelled as part
 # of GameDeck, and that nothing but the panel may use the proxy.
 #
@@ -91,6 +91,10 @@ key=$(docker container inspect --format '{{range .Mounts}}{{if eq .Destination "
 [ "$key" = "$work/secret-key" ] || fail "The panel has its secret key from: $key"
 docker container inspect --format '{{json .Config.Env}}' "$panel" | grep -q "Secrets__KeyFile=/run/secrets/secret-key" \
   || fail "The panel is not told where its secret key is."
+backups=$(docker container inspect --format '{{range .Mounts}}{{if eq .Destination "/backups"}}{{.Source}}{{end}}{{end}}' "$panel")
+[ "$backups" = /dev/null ] || fail "Without a backups folder, the panel has /backups from: $backups"
+docker container inspect --format '{{json .Config.Env}}' "$panel" | grep -q '"Backups__Directory="' \
+  || fail "Without a backups folder, the panel is told of one."
 owners=$(docker run --rm --label gamedeck.test --volume "${project}_data:/data" busybox:1.37 \
   find /data ! -user "$GAMEDECK_UID" -o ! -group "$GAMEDECK_GID")
 [ -z "$owners" ] || fail "Of the panel's data, these are not the game data's owner's: $owners"

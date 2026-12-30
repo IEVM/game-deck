@@ -4,11 +4,15 @@
 # Running it again repairs an installation, or moves it to this release; the panel's data,
 # any settings you added to .env and the panel's secret key are kept.
 #
-# usage: sh install.sh [--dir <folder>] [--games <folder>] [--port <port>] [--no-tailscale] [--yes]
+# usage: sh install.sh [--dir <folder>] [--games <folder>] [--backups <folder> | --no-backups]
+#                       [--port <port>] [--no-tailscale] [--yes]
 #   --dir <folder>     where GameDeck's files go; /opt/gamedeck if not given
 #   --games <folder>   the folder that holds the game servers' data, which the panel
 #                      reads and writes as its owner; guessed from the running containers
 #                      if not given
+#   --backups <folder> a folder on another disk for backups, which the panel writes as
+#                      the game data's owner; none if not given, and backups go to B2 only
+#   --no-backups       take away the backups folder an earlier run was given
 #   --port <port>      the port on 127.0.0.1 the panel listens on; 5080 if not given
 #   --no-tailscale     leave tailscale serve alone
 #   --yes              ask nothing, take the defaults and the options given
@@ -24,6 +28,7 @@ image='@IMAGE@'
 
 dir=/opt/gamedeck
 games=
+backups=
 port=
 tailscale=yes
 interactive=yes
@@ -38,10 +43,12 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dir) [ $# -ge 2 ] || fail "--dir needs a folder."; dir="$2"; shift 2 ;;
     --games) [ $# -ge 2 ] || fail "--games needs a folder."; games="$2"; shift 2 ;;
+    --backups) [ $# -ge 2 ] || fail "--backups needs a folder."; backups="$2"; shift 2 ;;
+    --no-backups) backups=none; shift ;;
     --port) [ $# -ge 2 ] || fail "--port needs a port."; port="$2"; shift 2 ;;
     --no-tailscale) tailscale=no; shift ;;
     --yes) interactive=no; shift ;;
-    --help | -h) sed -n '2,17s/^# \{0,1\}//p' "$0" 2>/dev/null || say "See https://github.com/IEVM/game-deck/blob/main/docs/deployment.md"; exit 0 ;;
+    --help | -h) sed -n '2,21s/^# \{0,1\}//p' "$0" 2>/dev/null || say "See https://github.com/IEVM/game-deck/blob/main/docs/deployment.md"; exit 0 ;;
     *) fail "unknown option $1; see --help." ;;
   esac
 done
@@ -114,6 +121,23 @@ unfit() { # <folder>
   done
 }
 
+# Why the panel may not have the folder as its backups folder, if it may not. It gets to
+# write everything in it too, so not a folder it may not have as its game data folder, nor
+# one that is, holds or is inside the game data folder or GameDeck's folder.
+unfit_backups() { # <folder>
+  problem=$(unfit "$1")
+  [ -z "$problem" ] || { echo "$problem"; return; }
+  within=${1%/}
+  for other in "${games%/}" "${dir%/}"; do
+    case "$within/" in
+      "$other"/*) echo "it is or is inside $other"; return ;;
+    esac
+    case "$other/" in
+      "$within"/*) echo "it holds $other"; return ;;
+    esac
+  done
+}
+
 # The folders the running containers that are not GameDeck's mount from the host, but for
 # the host's own and root's: where the game servers keep their data, one line each.
 mounted() {
@@ -174,6 +198,35 @@ else
 fi
 [ "$games_uid" != 0 ] && [ "$games_gid" != 0 ] \
   || fail "$games belongs to root, and the panel, which runs as its owner, never runs as root. Give it to the user the game servers run as, such as: sudo chown -R 1000:1000 $games"
+
+# The backups folder, on another disk than the game data's, if there is one: the one
+# given, or else the one an earlier run chose, or none. It is followed to where it really
+# is, and must belong to the game data's owner, whom the panel writes it as.
+[ -n "$backups" ] || backups=$(earlier GAMEDECK_BACKUPS)
+backups=$(ask "Backups folder, on another disk than the game data, or none" "${backups:-none}")
+[ "$backups" != none ] || backups=
+if [ -n "$backups" ]; then
+  problem=$(unfit_backups "$backups")
+  [ -z "$problem" ] || fail "$backups cannot be the backups folder: $problem."
+  if [ -d "$backups" ]; then
+    backups=$(cd "$backups" && pwd -P)
+    problem=$(unfit_backups "$backups")
+    [ -z "$problem" ] || fail "$backups cannot be the backups folder: $problem."
+    backups_owner=$(stat -c %u:%g "$backups")
+    [ "$backups_owner" = "$games_uid:$games_gid" ] \
+      || fail "$backups belongs to $backups_owner, but the panel writes it as the game data's owner. Give it to them: sudo chown $games_uid:$games_gid $backups"
+    if [ -d "$games" ] && [ "$(stat -c %d "$backups")" = "$(stat -c %d "$games")" ]; then
+      say "$backups is on the same disk as the game data, so its backups are lost with that disk."
+      case "$(ask "Keep backups there anyway? (yes/no)" yes)" in
+        y | yes | Y | Yes) ;;
+        *) fail "choose a backups folder on another disk, or none." ;;
+      esac
+    fi
+  elif [ "$backups" != "$(earlier GAMEDECK_BACKUPS)" ]; then
+    # An update cannot see the folder, which it does not mount; Compose checks it is there.
+    fail "there is no folder $backups."
+  fi
+fi
 
 # Running it again keeps the port an earlier run chose.
 if [ -z "$port" ]; then
@@ -240,6 +293,7 @@ set_setting GAMEDECK_DIR "$dir"
 set_setting GAMEDECK_GAMES "$games"
 set_setting GAMEDECK_UID "$games_uid"
 set_setting GAMEDECK_GID "$games_gid"
+set_setting GAMEDECK_BACKUPS "$backups"
 set_setting GAMEDECK_IMAGE "$image"
 set_setting GAMEDECK_PORT "$port"
 
