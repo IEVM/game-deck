@@ -130,6 +130,44 @@ public sealed class BackupsPageTests : PageTests
     }
 
     [Fact]
+    public async Task The_owner_sets_which_backups_the_destinations_keep()
+    {
+        var page = Render<Backups>();
+        page.WaitForElement("[data-retention]");
+        page.Find("[data-keeping]").TextContent.Trim().ShouldStartWith(
+            "Each destination keeps, of each server, the last 10 backups, and the newest of each of the last 14 days, 8 weeks and 12 months that have one.");
+        page.Find("[data-save-retention]").HasAttribute("disabled").ShouldBeTrue();
+
+        page.Find("input[data-keep=last]").Input("3");
+        page.Find("input[data-keep=weekly]").Input("0");
+        page.Find("input[data-keep=monthly]").Input("1");
+        page.Find("[data-keeping]").TextContent.Trim().ShouldStartWith(
+            "Each destination keeps, of each server, the last 3 backups, and the newest of each of the last 14 days and 1 month that have one.");
+        page.Find("[data-save-retention]").Click();
+
+        page.WaitForElement("[data-saved]");
+        page.Find("[data-save-retention]").HasAttribute("disabled").ShouldBeTrue();
+        await using var scope = Panel.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<BackupRetentionPolicy>().LoadAsync(Owner, Cancellation)).Value
+            .ShouldBe(new BackupRetention(Last: 3, Daily: 14, Weekly: 0, Monthly: 1));
+    }
+
+    [Fact]
+    public void A_policy_that_keeps_nothing_is_not_saved()
+    {
+        var page = Render<Backups>();
+        page.WaitForElement("[data-retention]");
+
+        foreach (var count in new[] { "last", "daily", "weekly", "monthly" })
+        {
+            page.Find($"input[data-keep={count}]").Input("0");
+        }
+
+        page.Find("[data-keeping]").TextContent.Trim().ShouldBe(BackupRetentionPolicy.Invalid.Message);
+        page.Find("[data-save-retention]").HasAttribute("disabled").ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task Settings_stored_with_another_secret_key_are_forgotten_once_the_owner_confirms()
     {
         await AddAsync("Second SSD", new FolderBackupLocation("gamedeck"));

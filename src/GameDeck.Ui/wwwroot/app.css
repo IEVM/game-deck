@@ -130,6 +130,13 @@
     width: 120px;
 }
 
+/* Backups */
+
+.gd-keep {
+    flex: 0 0 auto;
+    width: 140px;
+}
+
 /* Page heading */
 
 .gd-heading {

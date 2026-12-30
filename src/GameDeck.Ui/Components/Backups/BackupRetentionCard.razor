@@ -1,0 +1,92 @@
+@* Which backups of each server the destinations keep: four counts, the sentence they make,
+   and Save. *@
+@using GameDeck.Ui.GameData
+@inherits OwningComponentBase<BackupRetentionPolicy>
+
+<MudPaper Outlined="true" Class="gd-card pa-6 mt-6" data-retention>
+    <MudText Typo="Typo.h6" HtmlTag="h2">Keep</MudText>
+    @if (_retention is not { } retention)
+    {
+        @if (_error is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+        }
+    }
+    else
+    {
+        <div class="d-flex flex-wrap gap-4 mt-3">
+            <MudNumericField T="int" Value="retention.Last" ValueChanged="last => Edit(retention with { Last = last })" Label="Last" Min="0" Max="BackupRetention.Most"
+                             Variant="Variant.Outlined" Immediate="true" Disabled="_busy" Class="gd-keep" data-keep="last" />
+            <MudNumericField T="int" Value="retention.Daily" ValueChanged="daily => Edit(retention with { Daily = daily })" Label="Days" Min="0" Max="BackupRetention.Most"
+                             Variant="Variant.Outlined" Immediate="true" Disabled="_busy" Class="gd-keep" data-keep="daily" />
+            <MudNumericField T="int" Value="retention.Weekly" ValueChanged="weekly => Edit(retention with { Weekly = weekly })" Label="Weeks" Min="0" Max="BackupRetention.Most"
+                             Variant="Variant.Outlined" Immediate="true" Disabled="_busy" Class="gd-keep" data-keep="weekly" />
+            <MudNumericField T="int" Value="retention.Monthly" ValueChanged="monthly => Edit(retention with { Monthly = monthly })" Label="Months" Min="0" Max="BackupRetention.Most"
+                             Variant="Variant.Outlined" Immediate="true" Disabled="_busy" Class="gd-keep" data-keep="monthly" />
+        </div>
+        <MudText Typo="Typo.body2" Class="gd-muted mt-3" data-keeping>
+            @if (retention.IsValid)
+            {
+                @($"Each destination keeps, of each server, {BackupText.Keeping(retention)}. After each backup of a server, its other backups are forgotten; on Sundays from {BackupMaintenance.Hour:00}:00 on the host's clock, the panel deletes their data. Days, weeks and months are counted in UTC.")
+            }
+            else
+            {
+                @BackupRetentionPolicy.Invalid.Message
+            }
+        </MudText>
+        <div class="d-flex align-center gap-3 mt-4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy || !retention.IsValid || retention == _saved" OnClick="SaveAsync" data-save-retention>
+                Save
+            </MudButton>
+            @if (_justSaved)
+            {
+                <MudText Typo="Typo.body2" Class="gd-muted" data-saved>Saved.</MudText>
+            }
+        </div>
+    }
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4" data-retention-error>@_error</MudAlert>
+    }
+</MudPaper>
+
+@code {
+    private BackupRetention? _retention;
+    private BackupRetention? _saved;
+    private bool _justSaved;
+    private bool _busy;
+    private string? _error;
+
+    /// <summary>The owner, who alone may see and change it.</summary>
+    [Parameter, EditorRequired]
+    public Actor Actor { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var loaded = await Service.LoadAsync(Actor);
+        _retention = _saved = loaded.Succeeded ? loaded.Value : null;
+        _error = loaded.Error?.Message;
+    }
+
+    private void Edit(BackupRetention retention)
+    {
+        _retention = retention;
+        _justSaved = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        var retention = _retention!;
+        var saved = await Service.SetAsync(Actor, retention);
+        if (saved.Succeeded)
+        {
+            _saved = retention;
+            _justSaved = true;
+        }
+
+        _error = saved.Error?.Message;
+        _busy = false;
+    }
+}
