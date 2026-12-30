@@ -240,7 +240,7 @@ Copying a world while the game writes to it can produce a damaged backup. Each c
 
 ### Retention
 
-Per server, defaults that can be changed: the last 10 backups, plus one a day for 14 days, one a week for 8 weeks and one a month for 12 months.
+One policy for every server, which the owner can change on **Backups**: by default the last 10 backups of each server, plus the newest of each of 14 days, 8 weeks and 12 months. Each destination that got a backup forgets the server's others right after it; every Sunday the panel prunes each destination, deleting only data no kept backup uses, so it never downloads to repack.
 
 ### Restoring and checking
 
