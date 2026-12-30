@@ -239,6 +239,29 @@ sh install.sh --dir /opt/gamedeck --backups /mnt/backups
 
 `install.sh` refuses a folder that belongs to someone else, that is or holds the game data folder or GameDeck's own, or that is a home folder or the host's own, and warns if it is on the same disk as the game data. A backup destination in it is then a folder of it, such as `gamedeck`. If the disk is missing when the machine starts, `/mnt/backups` is the empty folder underneath, which belongs to root: the panel starts as always, and backups to the disk fail until it is back. To stop using the disk, run `install.sh --no-backups`; the backups on it stay.
 
+## Backup destinations
+
+On **Backups**, under Owner, add the places backups go: folders of the [backups folder](#preparing-the-second-ssd-for-backups), if the installation has one, and Backblaze B2 buckets. Adding one opens the restic repository there, or makes one if there is none, so it fails at once if the panel cannot reach it. A destination can be renamed, paused and removed; removing one leaves its backups where they are, and adding it again uses them again. Without the [secret key](#the-panels-secret-key), the panel keeps no destinations.
+
+The first destination brings the backup password, which encrypts every backup. GameDeck makes a new one and shows it once; keep a copy with the secret key's, as no backup can be read without it. Or give the password of backups an earlier installation made, to use their repositories again. Every later destination uses the same password.
+
+### A B2 bucket the panel cannot empty
+
+Whatever the panel can delete, a compromised panel can too. A B2 key for one bucket that may write files but not delete them keeps backups out of its reach: restic then hides what it would delete, and B2 deletes hidden files only once the bucket's lifecycle settings allow.
+
+1. On B2's web page, create a private bucket, such as `homelab-backups`. In its **Lifecycle Settings**, choose **Keep prior versions for this number of days**, such as 30: how long a hidden backup can still be brought back.
+2. B2's web page only makes keys that may delete, so make the key with the [B2 command line tool](https://www.backblaze.com/docs/cloud-storage-command-line-tools), version 4, signed in with your account's master key:
+
+   ```sh
+   b2 account authorize
+   b2 key create --bucket homelab-backups gamedeck listBuckets,listFiles,readFiles,writeFiles
+   ```
+
+   It prints the key's ID and the key, which B2 never shows again.
+3. On **Backups**, add a destination: **A Backblaze B2 bucket**, the bucket's name, a folder in it such as `gamedeck`, and the key's ID and key.
+
+To replace the key later, make a new one the same way, use **Replace key** on its row, and then delete the old one in B2.
+
 ## Updating
 
 The updater installs a newer release when asked. In the panel, open **Updates** (under Owner), press **Check for updates**, and then **Update to …**. The page shows how the update goes, and the last few updates; the panel itself is gone for about a minute while the new release starts, so reload the page then. The panel asks GitHub for the newest release only when you press the button, or every hour if the schedule checks.
