@@ -1,3 +1,4 @@
+using GameDeck.Core.Activity;
 using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
 
@@ -9,8 +10,9 @@ namespace GameDeck.Core.Backups;
 /// server. The backup is restored into a hidden folder next to the world while the server
 /// runs on; only then is the server stopped, the world swapped and the server started
 /// again. One that was off stays off. The world it replaces becomes an undo point, so the
-/// restore can be undone. Both need the Files permission. Who restores learns only how
-/// many destinations hold a backup, never which.
+/// restore can be undone. A backup can also be downloaded as a zip while the server runs
+/// on. All need the Files permission. Who restores learns only how many destinations hold
+/// a backup, never which.
 /// </summary>
 public sealed class WorldBackups(
     WorldAccess access,
@@ -19,7 +21,9 @@ public sealed class WorldBackups(
     BackupTargets targets,
     ServerOperations operations,
     WorldBackupRun run,
-    WorkFolders workFolders)
+    WorkFolders workFolders,
+    IActivityLog activity,
+    TimeProvider time)
 {
     private const string Work = "restore";
 
@@ -85,6 +89,33 @@ public sealed class WorldBackups(
         return operations.BeginWork(server, ServerOperation.Restore, user, () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
+    }
+
+    /// <summary>
+    /// Finds a backup to download: the name its zip goes by, and how to write it. The
+    /// server is left as it is.
+    /// </summary>
+    /// <param name="actor">Who asks.</param>
+    /// <param name="id">The server.</param>
+    /// <param name="at">When the backup was made, as <see cref="ListAsync"/> gives it.</param>
+    /// <param name="cancellationToken">Ends the search.</param>
+    public async Task<Result<WorldBackupDownload>> DownloadAsync(Actor actor, ServerId id, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        var found = await access.FindAsync(actor, id, cancellationToken);
+        if (!found.Succeeded)
+        {
+            return found.Error;
+        }
+
+        var held = await FindAsync(id, cancellationToken);
+        if (!held.Succeeded)
+        {
+            return held.Error;
+        }
+
+        return held.Value.Backups.FirstOrDefault(backup => backup.Backup.At == at) is { } chosen
+            ? new WorldBackupDownload(found.Value.User, found.Value.Server.Name, chosen.Backup, chosen.Copies, backups, activity, time)
+            : WorldBackupErrors.NoBackup;
     }
 
     // Every destination's backups of the server, asked all at once, with those of the same

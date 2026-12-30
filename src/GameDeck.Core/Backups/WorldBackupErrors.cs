@@ -25,6 +25,20 @@ public static class WorldBackupErrors
         };
     }
 
+    /// <summary>
+    /// No destination that has the backup gave its zip. Friends learn only that; the owner,
+    /// who is shown the details, which destinations failed, and why.
+    /// </summary>
+    public static Error NotDownloaded(IReadOnlyList<(string Destination, Error Reason)> failures)
+    {
+        ArgumentNullException.ThrowIfNull(failures);
+        var why = string.Join(" ", failures.Select(failure => $"From {failure.Destination}: {failure.Reason.Message}"));
+        return new("world-backups.not-downloaded", "Could not get the backup from any destination that has it. Try again later, or ask the owner to look at the backup destinations.")
+        {
+            Details = $"Could not get the backup. {why}",
+        };
+    }
+
     public static Error NoWorld(string marker) => new(
         "world-backups.no-world",
         $"The backup holds no {marker}, so it holds no world of this game. The world is as it was.");

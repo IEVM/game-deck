@@ -57,4 +57,5 @@ public enum ActivityAction
     BackupSettingsForgotten,
     ServerBackedUp,
     ServerBackupFailed,
+    BackupDownloaded,
 }
