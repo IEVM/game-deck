@@ -117,12 +117,16 @@ public sealed class ServerBackupsTests : IAsyncLifetime
         (await StateOfAsync()).ShouldBe(ContainerState.Running);
         var failure = _operations.Find(server.Id)!.Failure!;
         failure.Code.ShouldBe(ServerBackupErrors.FailedCode);
+
+        // Friends see the card too, but not the destinations.
         failure.Message.ShouldBe(
+            "Backing up to 1 of 2 destinations failed; the others have their backup. It was started again. The owner can see why in the activity log.");
+        failure.Details.ShouldBe(
             $"Backing up to B2 failed: {BackupErrors.Unreachable(B2, "it does not answer.").Message} It was backed up to Second SSD. It was started again.");
         (await SnapshotsAsync(Ssd)).ShouldHaveSingleItem();
         var logged = await LatestActivityAsync();
         logged.Action.ShouldBe(ActivityAction.ServerBackupFailed);
-        logged.Details.ShouldBe(failure.Message);
+        logged.Details.ShouldBe(failure.Details);
     }
 
     [Fact]
@@ -135,7 +139,9 @@ public sealed class ServerBackupsTests : IAsyncLifetime
         (await BackUpAsync(_owner, server)).Succeeded.ShouldBeTrue();
 
         await Eventually.TrueAsync(() => _operations.Find(server.Id) is { IsRunning: false });
-        _operations.Find(server.Id)!.Failure!.Message.ShouldBe(
+        var failure = _operations.Find(server.Id)!.Failure!;
+        failure.Message.ShouldBe("Backing up failed, so no backup was made. The owner can see why in the activity log.");
+        failure.Details.ShouldBe(
             $"Backing up to Second SSD failed: {BackupErrors.Unreachable(Ssd, "it does not answer.").Message} No backup was made.");
     }
 

@@ -24,7 +24,10 @@ public static class ServerBackupErrors
         return new("server-backups.not-stopped", $"The server did not stop, so nothing was backed up: {reason.Message}");
     }
 
-    /// <summary>Backing up to some destinations failed; the others have their backup.</summary>
+    /// <summary>
+    /// Backing up to some destinations failed; the others have their backup. Friends learn
+    /// only how many failed; the owner which, and why.
+    /// </summary>
     /// <param name="failures">Each destination that failed, by name, with why.</param>
     /// <param name="madeTo">The destinations that have their backup, by name; maybe none.</param>
     /// <param name="after">What became of the server then, said as a sentence; empty if it was off.</param>
@@ -34,19 +37,29 @@ public static class ServerBackupErrors
         ArgumentNullException.ThrowIfNull(madeTo);
         ArgumentNullException.ThrowIfNull(after);
 
-        var failed = string.Join(" ", failures.Select(failure => $"Backing up to {failure.Destination} failed: {failure.Reason.Message}"));
+        var then = after.Length == 0 ? "" : " " + after;
+        var failed = madeTo.Count == 0
+            ? "Backing up failed, so no backup was made."
+            : $"Backing up to {failures.Count} of {failures.Count + madeTo.Count} destinations failed; the others have their backup.";
+        var why = string.Join(" ", failures.Select(failure => $"Backing up to {failure.Destination} failed: {failure.Reason.Message}"));
         var made = madeTo.Count == 0 ? " No backup was made." : $" It was backed up to {List(madeTo)}.";
-        return new(FailedCode, $"{failed}{made}{(after.Length == 0 ? "" : " " + after)}");
+        return new(FailedCode, $"{failed}{then} The owner can see why in the activity log.")
+        {
+            Details = $"{why}{made}{then}",
+        };
     }
 
     /// <summary>The world was backed up to every destination, but the server did not start again.</summary>
-    /// <param name="madeTo">The destinations, by name.</param>
+    /// <param name="madeTo">The destinations, by name, which only the owner is told.</param>
     /// <param name="reason">Why the server did not start.</param>
     public static Error NotStarted(IReadOnlyList<string> madeTo, Error reason)
     {
         ArgumentNullException.ThrowIfNull(madeTo);
         ArgumentNullException.ThrowIfNull(reason);
-        return new("server-backups.not-started", $"Backed up to {List(madeTo)}, but the server did not start again: {reason.Message}");
+        return new("server-backups.not-started", $"The world was backed up, but the server did not start again: {reason.Message}")
+        {
+            Details = $"Backed up to {List(madeTo)}, but the server did not start again: {reason.Message}",
+        };
     }
 
     /// <summary>The names as a sentence says them: "A", "A and B", "A, B and C".</summary>
