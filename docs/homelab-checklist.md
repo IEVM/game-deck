@@ -6,7 +6,7 @@ Work through it in order and tick what behaves as described. Whatever does not i
 
 ## Before
 
-- [ ] Each game server's world is backed up somewhere GameDeck does not touch. GameDeck does not back up worlds yet, and its own backups hold only the panel's database.
+- [ ] Each game server's world is backed up somewhere GameDeck does not touch. GameDeck backs up a world only when asked, and its own backups hold only the panel's database.
 - [ ] `docker version` and `docker compose version` are new enough for the [deployment guide](deployment.md#what-you-need), and `id` lists the `docker` group.
 - [ ] `df -h /var/lib/docker` leaves a few GiB free.
 - [ ] `tailscale serve status` shows what is served now, to compare with afterwards.
@@ -27,6 +27,7 @@ Install the release before the newest one, so there is something to update to: f
 - [ ] Start, stop and restart from the page work, and the logs show the game's output. The old panel, if it still runs, shows the same states.
 - [ ] A friend's account that may only start one server sees every server, can start that one, and cannot stop it or start the others.
 - [ ] The RAM bar shows the host's RAM. A start that would not fit is refused for the friend, and the owner can override it.
+- [ ] With a backup destination on **Backups**, **Back up** on a running server's card stops it, backs it up and starts it again. The activity log says how large the backup was and where it went, and a folder destination's folder on the second SSD is no longer empty.
 
 ## Updating
 
