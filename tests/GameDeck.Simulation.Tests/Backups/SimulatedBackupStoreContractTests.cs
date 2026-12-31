@@ -24,6 +24,8 @@ public sealed class SimulatedBackupStoreContractTests : BackupStoreContract
             .Where(file => file.Key.StartsWith(folder + "/", StringComparison.Ordinal))
             .ToDictionary(file => file.Key[(folder.Length + 1)..], file => file.Value, StringComparer.Ordinal);
 
+    protected override void Damage(BackupLocation location) => _store.Damage(location);
+
     [Fact]
     public async Task Keeps_the_files_a_backup_holds()
     {

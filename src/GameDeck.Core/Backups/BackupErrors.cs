@@ -14,6 +14,7 @@ public static class BackupErrors
     public const string NotRestoredCode = "backups.not-restored";
     public const string NotForgottenCode = "backups.not-forgotten";
     public const string NotPrunedCode = "backups.not-pruned";
+    public const string NotCheckedCode = "backups.not-checked";
 
     public static Error Missing(BackupLocation location) => new(
         MissingCode,
@@ -58,6 +59,10 @@ public static class BackupErrors
     public static Error NotPruned(BackupLocation location, string reason) => new(
         NotPrunedCode,
         $"Deleting the data of forgotten backups in {Name(location)} failed: {reason}");
+
+    public static Error NotChecked(BackupLocation location, string reason) => new(
+        NotCheckedCode,
+        $"Checking {Name(location)} failed: {reason}");
 
     private static string Name(BackupLocation location)
     {

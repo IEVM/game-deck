@@ -47,6 +47,20 @@ public sealed class ResticBackupStoreContractTests : BackupStoreContract, IDispo
             : new Dictionary<string, long>();
     }
 
+    // Every pack, which restic keeps read-only, gets a few wrong bytes in its first piece of
+    // data, after the 16 bytes that start its encryption.
+    protected override void Damage(BackupLocation location)
+    {
+        var data = new DirectoryInfo(Path.Combine(_backups.FullName, ((FolderBackupLocation)location).Folder, "data"));
+        foreach (var pack in data.EnumerateFiles("*", SearchOption.AllDirectories))
+        {
+            pack.Attributes &= ~FileAttributes.ReadOnly;
+            using var written = pack.OpenWrite();
+            written.Position = 16;
+            written.Write("garbage!"u8);
+        }
+    }
+
     [Fact]
     public async Task Lists_only_the_backups_the_panel_made()
     {
