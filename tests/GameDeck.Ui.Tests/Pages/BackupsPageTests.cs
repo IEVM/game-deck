@@ -168,6 +168,40 @@ public sealed class BackupsPageTests : PageTests
     }
 
     [Fact]
+    public async Task Check_now_checks_a_destination_and_shows_how_it_went()
+    {
+        await AddAsync("Second SSD", new FolderBackupLocation("gamedeck"));
+        var page = Render<Backups>();
+        page.WaitForAssertion(() => page.Find("[data-last-check='Second SSD']").TextContent.Trim().ShouldBe("Not yet"));
+
+        page.Find("[data-check-now='Second SSD']").Click();
+
+        page.WaitForAssertion(() => page.Find("[data-last-check='Second SSD']").TextContent.ShouldContain("Passed"));
+        page.FindAll("[data-check-failed]").ShouldBeEmpty();
+        (await Panel.Provider.GetRequiredService<IActivityLog>().ListRecentAsync(1, Cancellation))[0].Action.ShouldBe(ActivityAction.BackupChecked);
+    }
+
+    [Fact]
+    public async Task A_failed_check_stays_on_the_page_until_one_passes()
+    {
+        await AddAsync("Second SSD", new FolderBackupLocation("gamedeck"));
+        var id = await IdOfAsync("Second SSD");
+        await Panel.Provider.GetRequiredService<IBackupCheckStore>().SetAsync(
+            new BackupCheck(id, Panel.Time.GetUtcNow(), "Checking it failed: repository contains errors."),
+            Cancellation);
+        var page = Render<Backups>();
+
+        var alert = page.WaitForElement("[data-check-failed='Second SSD']");
+        alert.TextContent.ShouldContain("found a problem: Checking it failed: repository contains errors.");
+        page.Find("[data-last-check='Second SSD']").TextContent.ShouldContain("Failed");
+
+        page.Find("[data-check-now='Second SSD']").Click();
+
+        page.WaitForAssertion(() => page.FindAll("[data-check-failed]").ShouldBeEmpty());
+        page.Find("[data-last-check='Second SSD']").TextContent.ShouldContain("Passed");
+    }
+
+    [Fact]
     public async Task Settings_stored_with_another_secret_key_are_forgotten_once_the_owner_confirms()
     {
         await AddAsync("Second SSD", new FolderBackupLocation("gamedeck"));
@@ -202,6 +236,12 @@ public sealed class BackupsPageTests : PageTests
 
     private static IElement ButtonIn(IElement scope, string text) =>
         scope.QuerySelectorAll("button").Single(button => button.TextContent.Trim() == text);
+
+    private async Task<BackupDestinationId> IdOfAsync(string name)
+    {
+        await using var scope = Panel.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<BackupDestinations>().ListAsync(Owner, Cancellation)).Value.Destinations.Single(destination => destination.Name == name).Id;
+    }
 
     private async Task AddAsync(string name, BackupLocation location)
     {

@@ -74,7 +74,7 @@ public sealed class BackupChecksTests : IAsyncLifetime
         await Eventually.TrueAsync(() => !Run.IsChecking(_ssd));
         (await WithChecksAsync(checks => checks.ListAsync(_owner, Cancellation))).Value
             .ShouldBe([new BackupCheck(_ssd, _services.Time.GetUtcNow(), null)]);
-        (await WithChecksAsync(checks => checks.AnyFailedAsync(_owner, Cancellation))).ShouldBeFalse();
+        (await Run.AnyFailedAsync(Cancellation)).ShouldBeFalse();
         var logged = await LatestActivityAsync();
         logged.Action.ShouldBe(ActivityAction.BackupChecked);
         logged.ActorName.ShouldBe(TestAccounts.OwnerName);
@@ -93,7 +93,7 @@ public sealed class BackupChecksTests : IAsyncLifetime
 
         var failed = (await WithChecksAsync(checks => checks.ListAsync(_owner, Cancellation))).Value.ShouldHaveSingleItem();
         failed.Problem.ShouldBe("The newest backup of Enshrouded, of 2026-12-14 12:00:00 UTC, holds no *.ksd, so it is no world of its game.");
-        (await WithChecksAsync(checks => checks.AnyFailedAsync(_owner, Cancellation))).ShouldBeTrue();
+        (await Run.AnyFailedAsync(Cancellation)).ShouldBeTrue();
         var logged = await LatestActivityAsync();
         logged.Action.ShouldBe(ActivityAction.BackupCheckFailed);
         logged.Details.ShouldBe(failed.Problem);
@@ -124,7 +124,6 @@ public sealed class BackupChecksTests : IAsyncLifetime
 
         (await WithChecksAsync(checks => checks.CheckNowAsync(friend, _ssd, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
         (await WithChecksAsync(checks => checks.ListAsync(friend, Cancellation))).Error.ShouldBe(ServerErrors.OwnerOnly);
-        (await WithChecksAsync(checks => checks.AnyFailedAsync(friend, Cancellation))).ShouldBeFalse();
         (await WithChecksAsync(checks => checks.CheckNowAsync(_owner, BackupDestinationId.New(), Cancellation))).Error.ShouldBe(BackupDestinationErrors.NotFound);
     }
 

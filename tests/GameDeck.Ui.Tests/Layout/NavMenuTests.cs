@@ -1,5 +1,6 @@
 using Bunit;
 using GameDeck.Core;
+using GameDeck.Core.Backups;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Updates;
 using GameDeck.Simulation.Catalog;
@@ -39,6 +40,30 @@ public sealed class NavMenuTests : PageTests
         theirs.FindAll("a[href=catalog]").ShouldBeEmpty();
         theirs.FindAll("a[href=backups]").ShouldBeEmpty();
         theirs.FindAll("a[href=updates]").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Marks_backups_while_a_check_has_found_a_problem()
+    {
+        BackupDestinationId id;
+        await using (var scope = Panel.CreateScope())
+        {
+            var added = await scope.ServiceProvider.GetRequiredService<BackupDestinations>().AddAsync(
+                Owner, "Second SSD", new FolderBackupLocation("gamedeck"), BackupPassword.Generate(), Cancellation);
+            id = added.Value.Destination.Id;
+        }
+
+        Render<NavMenu>().FindAll("[data-check-failed]").ShouldBeEmpty();
+        await Panel.Provider.GetRequiredService<IBackupCheckStore>().SetAsync(new BackupCheck(id, Panel.Time.GetUtcNow(), "Checking it failed."), Cancellation);
+        var menu = Render<NavMenu>();
+        menu.Find("a[href=backups] [data-check-failed]").GetAttribute("aria-label").ShouldBe("A backup check found a problem");
+
+        await using (var scope = Panel.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<BackupChecks>().CheckNowAsync(Owner, id, Cancellation)).Succeeded.ShouldBeTrue();
+        }
+
+        menu.WaitForAssertion(() => menu.FindAll("[data-check-failed]").ShouldBeEmpty());
     }
 
     [Fact]
