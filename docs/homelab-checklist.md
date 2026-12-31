@@ -31,7 +31,8 @@ Install the release before the newest one, so there is something to update to: f
 - [ ] **World…** on the same card lists the backup. **Restore** on it stops the server, puts the backup back and starts it again, and the world before is an undo point.
 - [ ] **Download** on the backup saves a zip whose files are the world's, and the activity log has the download.
 - [ ] With **Keep** on **Backups** set to the last 2 and nothing else, a third **Back up** of the same server leaves two backups in **World…**, and its activity log entry says it forgot 1 old backup in each destination. Set **Keep** back after.
-- [ ] On the Sunday after, the activity log has a prune of each destination that is not paused.
+- [ ] On the Sunday after, the activity log has a prune and a check of each destination that is not paused.
+- [ ] **Check now** on each destination's row on **Backups** passes, and its activity log entry names the servers whose newest backup it read.
 
 ## Updating
 

@@ -248,7 +248,7 @@ One policy for every server, which the owner can change on **Backups**: by defau
 - **Restore** (permission **Files**) first makes an undo point of the current world, so a restore can itself be undone.
 - **Download** (permission **Files**) gives the world as a zip.
 - Backups cannot be deleted from the panel.
-- Weekly, the panel restores the newest backup of each server into a temporary folder and checks that it looks like a world (the manifest names a marker file, such as `level.dat`), and runs restic's own integrity check. Failures are shown prominently.
+- Weekly, after pruning, the panel runs restic's own integrity check on each destination, reading a 52nd of the data each week, and reads the newest backup of each server whole, without keeping it, checking that it looks like a world (the manifest names a marker file, such as `level.dat`). Failures show on **Backups** and in the menu until a check passes; **Check now** runs one at any time.
 
 ### In the architecture
 

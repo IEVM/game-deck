@@ -278,6 +278,17 @@ After each backup of a server, once the server runs again, each destination that
 
 On a [B2 key that cannot delete](#a-b2-bucket-the-panel-cannot-empty), forgetting and pruning hide the files instead, and B2 deletes them once the bucket's lifecycle settings allow, so a forgotten backup can be brought back until then.
 
+### Checking backups
+
+After pruning a destination on Sunday, the panel checks it, and **Check now** on its row on **Backups** checks it at any time, paused or not:
+
+- restic checks the repository's structure, and reads one 52nd of its data, this week's, so a year reads all of it. On B2 that downloads about 2% of the repository a week.
+- The newest backup of each server is read whole, as restoring it would, but nothing is kept, and the game data folder is not touched. It must hold its game's marker file, such as `level.dat`. On B2, that downloads the newest worlds.
+
+The row says when each destination was last checked and whether that passed, and the activity log has each check. A check that finds a problem shows as an alert on **Backups**, and as a red dot next to Backups in the menu, until a check of that destination passes. To see what restic found in detail, run `restic check` by hand against the repository with the backup password.
+
+If the panel stops while restic runs, restic is interrupted as with Ctrl+C, so it takes its lock off the repository, and the next backup does not have to wait for it.
+
 ### Restoring a backup
 
 The **World…** dialog on a server's card lists its backups under its undo points, newest first: when each was made, why, in how many destinations, and how large the world was. Paused destinations are asked too, and one that cannot be reached is counted, so its backups are missing from the list. A friend needs the Files permission, as for undo points, and sees how many destinations hold a backup, never which.
