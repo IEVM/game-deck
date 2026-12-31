@@ -37,6 +37,10 @@ public sealed partial class BackupCheckRun(
     /// <summary>Whether the destination is being checked.</summary>
     public bool IsChecking(BackupDestinationId destination) => _running.ContainsKey(destination);
 
+    /// <summary>Whether some destination's last check found a problem, for a menu only the owner sees.</summary>
+    public async Task<bool> AnyFailedAsync(CancellationToken cancellationToken = default) =>
+        (await checks.ListAsync(cancellationToken)).Any(check => !check.Passed);
+
     /// <summary>The part of the data to read on that day: its week of the year, the 53rd as the first.</summary>
     public static int PartOn(DateOnly day) => ((ISOWeek.GetWeekOfYear(day.ToDateTime(TimeOnly.MinValue)) - 1) % Parts) + 1;
 

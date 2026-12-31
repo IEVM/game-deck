@@ -117,6 +117,10 @@
     vertical-align: middle;
 }
 
+.gd-nav-dot-error {
+    background: var(--mud-palette-error);
+}
+
 .gd-nav-version {
     display: block;
     padding: 16px 24px 8px;

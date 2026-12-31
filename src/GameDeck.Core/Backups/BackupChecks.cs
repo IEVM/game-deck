@@ -25,10 +25,6 @@ public sealed class BackupChecks(UserManager<User> users, IBackupCheckStore stor
         return Result.Success(await store.ListAsync(cancellationToken));
     }
 
-    /// <summary>Whether some destination's last check found a problem, for the menu; for the owner only, else false.</summary>
-    public async Task<bool> AnyFailedAsync(Actor actor, CancellationToken cancellationToken = default) =>
-        await ListAsync(actor, cancellationToken) is { Succeeded: true } listed && listed.Value.Any(check => !check.Passed);
-
     /// <summary>
     /// Begins checking the destination, paused or not, and returns; <see cref="BackupCheckRun"/>
     /// tells when it ends.

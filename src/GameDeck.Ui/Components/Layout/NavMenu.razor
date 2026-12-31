@@ -1,9 +1,11 @@
+@using GameDeck.Core.Backups
 @using GameDeck.Core.Catalog
 @using GameDeck.Core.Updates
 @implements IDisposable
 @inject IOptions<UiOptions> Options
 @inject UpdateScheduler Scheduler
 @inject CatalogDownloads Catalog
+@inject BackupCheckRun BackupChecks
 
 <MudNavMenu Color="Color.Primary">
     <MudText Typo="Typo.overline" Class="gd-nav-title">Workspace</MudText>
@@ -20,7 +22,13 @@
                 <span class="gd-nav-dot" role="img" aria-label="A newer catalog version waits" title="A newer catalog version waits" data-catalog-waits></span>
             }
         </MudNavLink>
-        <MudNavLink Href="backups" Icon="@Icons.Material.Outlined.Backup">Backups</MudNavLink>
+        <MudNavLink Href="backups" Icon="@Icons.Material.Outlined.Backup">
+            Backups
+            @if (_checkFailed)
+            {
+                <span class="gd-nav-dot gd-nav-dot-error" role="img" aria-label="A backup check found a problem" title="A backup check found a problem" data-check-failed></span>
+            }
+        </MudNavLink>
         <MudNavLink Href="updates" Icon="@Icons.Material.Outlined.SystemUpdateAlt">
             Updates
             @if (Scheduler.Latest is { IsNewer: true })
@@ -56,12 +64,15 @@
 
 @code {
     private bool _catalogWaits;
+    private bool _checkFailed;
 
     protected override async Task OnInitializedAsync()
     {
         Scheduler.Changed += OnChecked;
         Catalog.Changed += OnCatalogChanged;
+        BackupChecks.Changed += OnBackupChecked;
         _catalogWaits = await Catalog.FindWaitingAsync() is not null;
+        _checkFailed = await BackupChecks.AnyFailedAsync();
     }
 
     // Raised on the scheduler's thread; rendering belongs on the menu's.
@@ -74,9 +85,17 @@
         StateHasChanged();
     });
 
+    // Raised on the thread of the check, when it begins and when it ends.
+    private void OnBackupChecked(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        _checkFailed = await BackupChecks.AnyFailedAsync();
+        StateHasChanged();
+    });
+
     public void Dispose()
     {
         Scheduler.Changed -= OnChecked;
         Catalog.Changed -= OnCatalogChanged;
+        BackupChecks.Changed -= OnBackupChecked;
     }
 }

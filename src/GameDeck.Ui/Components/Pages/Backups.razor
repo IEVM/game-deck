@@ -1,10 +1,14 @@
 @page "/backups"
 @attribute [Authorize(Policy = AccountPolicies.Owner)]
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
 @using GameDeck.Ui.Components.Backups
 @* The page gets its own service scope, so its database work does not share state with
    the rest of the connection, which lives for hours. *@
 @inherits OwningComponentBase<BackupDestinations>
 @inject IDialogService Dialogs
+@inject BackupCheckRun Checking
+@inject TimeProvider Time
 
 <PageTitle>Backups · GameDeck</PageTitle>
 
@@ -36,6 +40,14 @@ else if (_list is null)
 }
 else
 {
+    @foreach (var (name, check) in FailedChecks(_list))
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-6" data-check-failed="@name">
+            The check of @name on @Local(check.At).ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture) found a problem: @check.Problem
+            It stays here until a check of @name passes: fix the cause, then use <b>Check now</b> on its row.
+        </MudAlert>
+    }
+
     <MudPaper Outlined="true" Class="gd-card pa-6">
         <div class="d-flex align-center justify-space-between flex-wrap gap-3 mb-3">
             <MudText Typo="Typo.h6" HtmlTag="h2">Destinations</MudText>
@@ -55,6 +67,7 @@ else
                     <MudTh>Where</MudTh>
                     <MudTh>B2 key</MudTh>
                     <MudTh>Status</MudTh>
+                    <MudTh>Last check</MudTh>
                     <MudTh><span class="gd-visually-hidden">Actions</span></MudTh>
                 </HeaderContent>
                 <RowTemplate>
@@ -71,7 +84,23 @@ else
                             <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined" Size="Size.Small">Active</MudChip>
                         }
                     </MudTd>
+                    <MudTd DataLabel="Last check" data-last-check="@context.Name">
+                        @if (Checking.IsChecking(context.Id))
+                        {
+                            <span class="gd-muted">Checking…</span>
+                        }
+                        else if (_checks.GetValueOrDefault(context.Id) is not { } check)
+                        {
+                            <span class="gd-muted">Not yet</span>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Color="@(check.Passed ? Color.Success : Color.Error)" Variant="Variant.Outlined" Size="Size.Small">@(check.Passed ? "Passed" : "Failed")</MudChip>
+                            <span class="gd-muted">@Local(check.At).ToString("ddd d MMM HH:mm", CultureInfo.InvariantCulture)</span>
+                        }
+                    </MudTd>
                     <MudTd>
+                        <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_busy || Checking.IsChecking(context.Id)" OnClick="() => CheckNowAsync(context)" data-check-now="@context.Name">Check now</MudButton>
                         <MudButton Variant="Variant.Text" Size="Size.Small" Disabled="_busy" OnClick="() => RenameAsync(context)">Rename</MudButton>
                         @if (context.B2KeyId is { } keyId)
                         {
@@ -97,6 +126,7 @@ else
 
 @code {
     private BackupDestinationList? _list;
+    private Dictionary<BackupDestinationId, BackupCheck> _checks = [];
     private bool _locked;
     private bool _noSecretKey;
     private string? _error;
@@ -109,11 +139,14 @@ else
     protected override async Task OnInitializedAsync()
     {
         _actor = (await AuthenticationState).User.ToActor();
+        Checking.Changed += OnChecked;
         await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
+        var checks = await ScopedServices.GetRequiredService<BackupChecks>().ListAsync(_actor);
+        _checks = checks.Succeeded ? checks.Value.ToDictionary(check => check.Destination) : [];
         var listed = await Service.ListAsync(_actor);
         _list = listed.Succeeded ? listed.Value : null;
         _locked = listed.Error?.Code == BackupDestinationErrors.LockedCode;
@@ -167,6 +200,33 @@ else
             },
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
         await ReloadAfterAsync(dialog);
+    }
+
+    private Task CheckNowAsync(BackupDestinationSummary destination) =>
+        RunAsync(() => ScopedServices.GetRequiredService<BackupChecks>().CheckNowAsync(_actor, destination.Id));
+
+    // Raised on the thread of the check, when it begins and when it ends.
+    private void OnChecked(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private IEnumerable<(string Name, BackupCheck Check)> FailedChecks(BackupDestinationList list) =>
+        list.Destinations
+            .Where(destination => _checks.GetValueOrDefault(destination.Id) is { Passed: false })
+            .Select(destination => (destination.Name, _checks[destination.Id]));
+
+    private DateTimeOffset Local(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, Time.LocalTimeZone);
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Checking.Changed -= OnChecked;
+        }
+
+        base.Dispose(disposing);
     }
 
     private Task PauseAsync(BackupDestinationSummary destination) => RunAsync(() => Service.PauseAsync(_actor, destination.Id));
