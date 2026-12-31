@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230182509_AddBackupRetention";
+    public override string LastMigrationId => "20261231103116_AddBackupChecks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -185,6 +185,23 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Servers");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Backups.StoredBackupCheck", b =>
+            {
+                b.Property<Guid>("DestinationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("At")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Problem")
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("DestinationId");
+
+                b.ToTable("BackupChecks");
             });
 
         modelBuilder.Entity("GameDeck.Persistence.Backups.StoredBackupDestination", b =>
@@ -556,6 +573,15 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("UserId", "LoginProvider", "Name");
 
                 b.ToTable("UserTokens");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Backups.StoredBackupCheck", b =>
+            {
+                b.HasOne("GameDeck.Persistence.Backups.StoredBackupDestination", null)
+                    .WithOne()
+                    .HasForeignKey("GameDeck.Persistence.Backups.StoredBackupCheck", "DestinationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("GameDeck.Persistence.Catalog.StoredCatalogManifest", b =>
