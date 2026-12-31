@@ -73,4 +73,22 @@ public interface IBackupStore
     /// reading any back: data that some backup still uses in part stays.
     /// </summary>
     Task<Result> PruneAsync(BackupRepository repository, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks that the repository is whole: its structure, and the data of one part of
+    /// <paramref name="parts"/>, so that checking each part in turn reads it all. Fails with
+    /// <see cref="BackupErrors.NotChecked"/> if it finds damage, or cannot look.
+    /// </summary>
+    /// <param name="repository">The repository.</param>
+    /// <param name="part">Which part of the data to read, from 1 to <paramref name="parts"/>.</param>
+    /// <param name="parts">How many parts the data is read in.</param>
+    /// <param name="cancellationToken">Ends it.</param>
+    Task<Result> CheckAsync(BackupRepository repository, int part, int parts, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads all a backup holds, as restoring it would, but keeps none of it; the paths of
+    /// its files, inside the folder it holds. Fails as <see cref="RestoreAsync"/> does if it
+    /// cannot read some of it.
+    /// </summary>
+    Task<Result<IReadOnlyList<string>>> ReadAsync(BackupRepository repository, BackupSnapshot backup, CancellationToken cancellationToken = default);
 }

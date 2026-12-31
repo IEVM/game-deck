@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Formats.Tar;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -173,7 +174,7 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
             repository,
             ["dump", "--archive", "zip", "--", $"{backup.Id}:{Path.Combine(root, backup.Folder)}", "/"],
             cancellationToken,
-            output);
+            (said, cancelled) => said.CopyToAsync(output, cancelled));
         return ran.Succeeded ? Result.Success() : Unless(ran.Error, repository, backup);
     }
 
@@ -245,6 +246,81 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
         return ran.Succeeded ? Result.Success() : ran.Error;
     }
 
+    public async Task<Result> CheckAsync(BackupRepository repository, int part, int parts, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentOutOfRangeException.ThrowIfLessThan(parts, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(part, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(part, parts);
+
+        var ran = await RunAsync(
+            repository,
+            ["check", "--retry-lock", LockWait, "--read-data-subset", string.Create(CultureInfo.InvariantCulture, $"{part}/{parts}")],
+            cancellationToken);
+        return ran.Succeeded ? Result.Success() : ran.Error;
+    }
+
+    public async Task<Result<IReadOnlyList<string>>> ReadAsync(BackupRepository repository, BackupSnapshot backup, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(backup);
+
+        if (gameData.Value.Directory is not { } root)
+        {
+            return GameDataErrors.NoGameData;
+        }
+
+        // A tar is read as it comes, and restic checks each piece of each file as it reads it.
+        List<string> files = [];
+        var whole = true;
+        var ran = await RunAsync(
+            repository,
+            ["dump", "--archive", "tar", "--", $"{backup.Id}:{Path.Combine(root, backup.Folder)}", "/"],
+            cancellationToken,
+            async (tar, cancelled) => whole = await ReadTarAsync(tar, files, cancelled));
+        if (!ran.Succeeded)
+        {
+            return Unless(ran.Error, repository, backup);
+        }
+
+        return whole ? files : BackupErrors.NotRestored(repository.Location, "what restic gave was not a whole tar.");
+    }
+
+    /// <summary>Reads a tar to its end, with every file's data; whether it was one.</summary>
+    private static async Task<bool> ReadTarAsync(Stream tar, List<string> files, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var reader = new TarReader(tar, leaveOpen: true);
+            await using (reader)
+            {
+                while (await reader.GetNextEntryAsync(copyData: false, cancellationToken) is { } entry)
+                {
+                    if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile)
+                    {
+                        files.Add(entry.Name);
+                        if (entry.DataStream is { } data)
+                        {
+                            await data.CopyToAsync(Stream.Null, cancellationToken);
+                        }
+                    }
+                }
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException)
+        {
+            // Such as nothing at all, from a restic that could not begin.
+            return false;
+        }
+        finally
+        {
+            // What follows the tar's end, so restic is never left waiting to write it.
+            await tar.CopyToAsync(Stream.Null, cancellationToken);
+        }
+    }
+
     // A snapshot the panel made, or nothing for one someone else put in the repository.
     private static BackupSnapshot? ToBackup(Snapshot snapshot, string? root)
     {
@@ -268,9 +344,13 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
 
     /// <summary>
     /// Runs restic on the repository; what it wrote, or what went wrong in the panel's terms.
-    /// With <paramref name="output"/>, what it writes goes there as it comes instead.
+    /// With <paramref name="read"/>, that reads what it writes, as it comes, instead.
     /// </summary>
-    private async Task<Result<string>> RunAsync(BackupRepository repository, List<string> arguments, CancellationToken cancellationToken, Stream? output = null)
+    private async Task<Result<string>> RunAsync(
+        BackupRepository repository,
+        List<string> arguments,
+        CancellationToken cancellationToken,
+        Func<Stream, CancellationToken, Task>? read = null)
     {
         var start = Start(repository, arguments);
         if (!start.Succeeded)
@@ -293,13 +373,13 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
             process.StandardInput.Close();
             var error = process.StandardError.ReadToEndAsync(cancellationToken);
             var said = "";
-            if (output is null)
+            if (read is null)
             {
                 said = await process.StandardOutput.ReadToEndAsync(cancellationToken);
             }
             else
             {
-                await process.StandardOutput.BaseStream.CopyToAsync(output, cancellationToken);
+                await read(process.StandardOutput.BaseStream, cancellationToken);
             }
 
             await process.WaitForExitAsync(cancellationToken);
@@ -311,6 +391,7 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
                 "restore" or "dump" => why => BackupErrors.NotRestored(location, why),
                 "forget" => why => BackupErrors.NotForgotten(location, why),
                 "prune" => why => BackupErrors.NotPruned(location, why),
+                "check" => why => BackupErrors.NotChecked(location, why),
                 _ => why => BackupErrors.Unreachable(location, why),
             };
             return process.ExitCode switch
@@ -323,10 +404,10 @@ public sealed class ResticBackupStore(IOptions<BackupOptions> options, IOptions<
                 _ => failed(reason),
             };
         }
-        catch (Exception exception) when (exception is OperationCanceledException or IOException)
+        catch
         {
             // Cancelled, as when the panel stops, or where its output goes is gone, such as a
-            // browser that left.
+            // browser that left: nothing reads what it writes any more.
             await StopAsync(process);
             throw;
         }

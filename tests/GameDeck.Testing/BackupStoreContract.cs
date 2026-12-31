@@ -34,6 +34,9 @@ public abstract class BackupStoreContract
     /// <summary>The files in the folder of the game data folder, by their paths inside it, with their sizes; none if it is not there.</summary>
     protected abstract IReadOnlyDictionary<string, long> FilesIn(string folder);
 
+    /// <summary>Damages the data of the repository there, as a failing disk would, but leaves its list of backups.</summary>
+    protected abstract void Damage(BackupLocation location);
+
     [Fact]
     public async Task Makes_a_repository_where_there_is_none_and_opens_it()
     {
@@ -287,6 +290,50 @@ public abstract class BackupStoreContract
         pruned.Succeeded.ShouldBeTrue(pruned.Error?.Message);
         (await Store.RestoreAsync(repository, kept, "minecraft/data/.world.restore", Cancellation)).Succeeded.ShouldBeTrue();
         FilesIn("minecraft/data/.world.restore").ShouldBe(new Dictionary<string, long> { ["level.dat"] = 2000 });
+    }
+
+    [Fact]
+    public async Task Checks_a_repository_in_parts_and_reads_a_backup_whole()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        CreateFile($"{World}/region/r.0.0.mca", 4000);
+        var backup = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+
+        (await Store.CheckAsync(repository, 1, 52, Cancellation)).Succeeded.ShouldBeTrue();
+        (await Store.CheckAsync(repository, 1, 1, Cancellation)).Succeeded.ShouldBeTrue();
+        var read = await Store.ReadAsync(repository, backup, Cancellation);
+
+        read.Succeeded.ShouldBeTrue(read.Error?.Message);
+        read.Value.ShouldBe(["level.dat", "region/r.0.0.mca"], ignoreOrder: true);
+        FilesIn("minecraft/data").Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Finds_the_damage_of_a_repository()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        var backup = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+
+        Damage(repository.Location);
+
+        (await Store.CheckAsync(repository, 1, 1, Cancellation)).Error!.Code.ShouldBe(BackupErrors.NotCheckedCode);
+        (await Store.ReadAsync(repository, backup, Cancellation)).Error!.Code.ShouldBe(BackupErrors.NotRestoredCode);
+    }
+
+    [Fact]
+    public async Task Checks_and_reads_only_what_is_there()
+    {
+        var repository = await CreateAsync();
+        CreateFile($"{World}/level.dat", 1000);
+        var backup = (await Store.BackUpAsync(repository, Request(Minecraft, World), Cancellation)).Value;
+        var nowhere = new BackupRepository(NewLocation(), repository.Password);
+
+        (await Store.CheckAsync(nowhere, 1, 52, Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
+        (await Store.CheckAsync(repository with { Password = "not the password" }, 1, 52, Cancellation)).Error!.Code.ShouldBe(BackupErrors.WrongPasswordCode);
+        (await Store.ReadAsync(repository, backup with { Id = "deadbeef" }, Cancellation)).Error!.Code.ShouldBe(BackupErrors.NoBackupCode);
+        (await Store.ReadAsync(nowhere, backup, Cancellation)).Error!.Code.ShouldBe(BackupErrors.MissingCode);
     }
 
     [Fact]

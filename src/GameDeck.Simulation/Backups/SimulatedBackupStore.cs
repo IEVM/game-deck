@@ -265,6 +265,42 @@ public sealed class SimulatedBackupStore(SimulatedGameFiles files) : IBackupStor
         }
     }
 
+    public Task<Result> CheckAsync(BackupRepository repository, int part, int parts, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentOutOfRangeException.ThrowIfLessThan(parts, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(part, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(part, parts);
+        lock (_lock)
+        {
+            var opened = Open(repository);
+            if (!opened.Succeeded)
+            {
+                return Task.FromResult<Result>(opened.Error);
+            }
+
+            return Task.FromResult(_damaged.Contains(repository.Location.Name)
+                ? BackupErrors.NotChecked(repository.Location, "repository contains errors.")
+                : Result.Success());
+        }
+    }
+
+    public Task<Result<IReadOnlyList<string>>> ReadAsync(BackupRepository repository, BackupSnapshot backup, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(backup);
+
+        var found = Find(repository, backup);
+        if (!found.Succeeded)
+        {
+            return Task.FromResult<Result<IReadOnlyList<string>>>(found.Error);
+        }
+
+        var held = found.Value.Snapshot.Folder.Length + 1;
+        IReadOnlyList<string> files = [.. found.Value.Files.Keys.Select(file => file[held..]).Order(StringComparer.Ordinal)];
+        return Task.FromResult(Result.Success(files));
+    }
+
     /// <summary>
     /// Which of the times, newest first, the policy keeps, by their places in the list, as
     /// restic decides it: each count takes a backup whose day, week or month differs from
