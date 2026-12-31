@@ -87,6 +87,8 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<BackupDestinations>();
         services.AddScoped<BackupTargets>();
         services.AddScoped<BackupRetentionPolicy>();
+        services.AddSingleton<BackupCheckRun>();
+        services.AddScoped<BackupChecks>();
         services.AddSingleton<BackupMaintenance>();
         services.AddHostedService<BackupMaintenanceService>();
         services.AddSingleton<ServerBackupRun>();

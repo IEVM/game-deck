@@ -30,11 +30,12 @@ public sealed class BackupTargets(IBackupSettingsStore settings)
             .Where(destination => withPaused || !destination.Paused)
             .OrderBy(destination => destination.Location is FolderBackupLocation ? 0 : 1)
             .ThenBy(destination => destination.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(destination => new BackupTarget(destination.Name, new BackupRepository(destination.Location, password)))]);
+            .Select(destination => new BackupTarget(destination.Id, destination.Name, new BackupRepository(destination.Location, password)))]);
     }
 }
 
 /// <summary>A destination to back up to, or restore from.</summary>
+/// <param name="Id">The destination's ID.</param>
 /// <param name="Name">Its name, as the owner gave it.</param>
 /// <param name="Repository">Its repository, with the password.</param>
-public sealed record BackupTarget(string Name, BackupRepository Repository);
+public sealed record BackupTarget(BackupDestinationId Id, string Name, BackupRepository Repository);

@@ -77,6 +77,20 @@ public sealed class BackupMaintenanceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Checks_each_destination_after_pruning_it()
+    {
+        _services.Time.SetUtcNow(SundayAtFour);
+
+        await Maintenance.TickAsync(Cancellation);
+
+        var logged = await _services.Provider.GetRequiredService<IActivityLog>().ListRecentAsync(50, [ActivityAction.BackupChecked, ActivityAction.BackupCheckFailed], Cancellation);
+        logged.Select(entry => (entry.Action, entry.SubjectName, entry.ActorName)).ShouldBe(
+            [(ActivityAction.BackupChecked, "B2", BackupMaintenance.ActorName), (ActivityAction.BackupChecked, "Second SSD", BackupMaintenance.ActorName)],
+            ignoreOrder: true);
+        (await _services.Provider.GetRequiredService<IBackupCheckStore>().ListAsync(Cancellation)).Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task Prunes_later_on_the_sunday_if_the_panel_did_not_run_at_four()
     {
         _services.Time.SetUtcNow(SundayAtFour.AddHours(11));

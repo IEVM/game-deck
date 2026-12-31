@@ -68,6 +68,8 @@ public static class ActivityText
             ActivityAction.BackupRetentionChanged => "Changed which backups the destinations keep",
             ActivityAction.BackupsPruned => $"Deleted the data of forgotten backups in {entry.SubjectName}",
             ActivityAction.BackupPruneFailed => $"Could not delete the data of forgotten backups in {entry.SubjectName}",
+            ActivityAction.BackupChecked => $"Checked the backup destination {entry.SubjectName}",
+            ActivityAction.BackupCheckFailed => $"Found a problem in the backup destination {entry.SubjectName}",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };
