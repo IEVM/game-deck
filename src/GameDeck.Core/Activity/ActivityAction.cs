@@ -61,4 +61,6 @@ public enum ActivityAction
     BackupRetentionChanged,
     BackupsPruned,
     BackupPruneFailed,
+    BackupChecked,
+    BackupCheckFailed,
 }

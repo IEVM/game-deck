@@ -9,12 +9,14 @@ namespace GameDeck.Core.Backups;
 /// Looks after the backup destinations once a week while the panel runs: on Sunday from
 /// <see cref="Hour"/> on the host's clock, or as soon as it runs after that on the Sunday,
 /// it prunes each destination that is not paused, deleting the data of the backups
-/// forgotten since. The activity log says how each went. Backups made meanwhile wait for
-/// the prune of their destination to finish.
+/// forgotten since, and then checks it (<see cref="BackupCheckRun"/>). The activity log
+/// says how each went. Backups made meanwhile wait for the prune of their destination to
+/// finish.
 /// </summary>
 public sealed partial class BackupMaintenance(
     IServiceScopeFactory scopes,
     IBackupStore backups,
+    BackupCheckRun checks,
     IActivityLog activity,
     TimeProvider time,
     ILogger<BackupMaintenance> logger)
@@ -97,6 +99,7 @@ public sealed partial class BackupMaintenance(
         foreach (var destination in destinations)
         {
             await PruneAsync(destination, cancellationToken);
+            await checks.RunAsync(destination, new CheckedBy(null, ActorName), cancellationToken);
         }
     }
 
