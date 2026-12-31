@@ -83,6 +83,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddSingleton<ICatalogSource>(provider => provider.GetRequiredService<CatalogStore>());
         services.AddSingleton<IBackupSettingsStore, BackupSettingsStore>();
         services.AddSingleton<IBackupRetentionStore, BackupRetentionStore>();
+        services.AddSingleton<IBackupCheckStore, BackupCheckStore>();
 
         return services;
     }
