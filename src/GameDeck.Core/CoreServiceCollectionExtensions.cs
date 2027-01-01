@@ -99,6 +99,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<ServerScheduler>();
         services.AddHostedService<ServerSchedulerService>();
         services.AddSingleton<DestinationBackups>();
+        services.AddSingleton<GameRcon>();
         services.AddSingleton<WorldSaves>();
         services.AddSingleton<ServerBackupRun>();
         services.AddScoped<ServerBackups>();
