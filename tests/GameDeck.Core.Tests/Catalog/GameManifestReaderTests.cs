@@ -14,6 +14,18 @@ public sealed class GameManifestReaderTests
           marker: level.dat
         """;
 
+    // How Minecraft is backed up while it runs, for a manifest of schema 3.
+    private const string Backup = """
+
+        backup:
+          save: minecraft
+          rcon:
+            settings: server.properties
+            enabled: enable-rcon
+            port: rcon.port
+            password: rcon.password
+        """;
+
     [Fact]
     public void Reads_a_manifest()
     {
@@ -54,11 +66,11 @@ public sealed class GameManifestReaderTests
     [InlineData("name: ''", "name must be from 1 to 64 characters long.")]
     [InlineData("schema: '1'", "schema must be a whole number.")]
     [InlineData("schema: 1.5", "schema must be a whole number.")]
-    [InlineData("schema: 0", "schema must be from 1 to 2.")]
+    [InlineData("schema: 0", "schema must be from 1 to 3.")]
     [InlineData("id: Minecraft", "id must be lower-case letters and digits, with single hyphens between them, such as minecraft.")]
     [InlineData("id: mine--craft", "id must be lower-case letters and digits, with single hyphens between them, such as minecraft.")]
     [InlineData("id: ''", "id must be from 1 to 40 characters long.")]
-    [InlineData("colour: green", "colour is not a field of a manifest, which has schema, id, name, world, description, update.")]
+    [InlineData("colour: green", "colour is not a field of a manifest, which has schema, id, name, world, description, update, backup.")]
     public void Says_what_is_wrong_with_a_field(string line, string problem)
     {
         var key = line[..line.IndexOf(':', StringComparison.Ordinal)];
@@ -174,6 +186,28 @@ public sealed class GameManifestReaderTests
     public void Refuses_an_update_in_a_manifest_for_schema_1() =>
         Refused(Minecraft + "\nupdate:\n  - stop\n").ShouldBe("update needs schema: 2 or later, so a GameDeck too old for it says so.");
 
+    [Fact]
+    public void Reads_how_to_back_up_a_running_server() =>
+        GameManifestReader.Read(Schema3(Minecraft) + Backup).Value.Backup.ShouldBe(
+            new BackupManifest("minecraft", new RconManifest("server.properties", "enable-rcon", "rcon.port", "rcon.password")));
+
+    [Fact]
+    public void Refuses_a_backup_in_a_manifest_for_an_older_schema() =>
+        Refused(Replace("schema: 1", "schema: 2") + Backup).ShouldBe("backup needs schema: 3 or later, so a GameDeck too old for it says so.");
+
+    [Theory]
+    [InlineData("save: minecraft", "save: paper", "backup.save must be minecraft, the one way GameDeck knows to have a game save.")]
+    [InlineData("settings: server.properties", "settings: ../server.properties", "backup.rcon.settings must be a file in the server's data folder, such as server.properties, with / between folders and none of them . or ...")]
+    [InlineData("settings: server.properties", "settings: '.'", "backup.rcon.settings must be a file in the server's data folder, such as server.properties, with / between folders and none of them . or ...")]
+    [InlineData("port: rcon.port", "port: 'rcon port'", "backup.rcon.port must be a key of the settings file, such as rcon.port.")]
+    [InlineData("password: rcon.password", "password: 25575", "backup.rcon.password must be text; quote it if it looks like something else.")]
+    public void Says_what_is_wrong_with_a_backup(string line, string wrong, string problem) =>
+        Refused(Schema3(Minecraft) + Backup.Replace(line, wrong, StringComparison.Ordinal)).ShouldBe(problem);
+
+    [Fact]
+    public void A_backup_needs_the_rcon_settings() =>
+        Refused(Schema3(Minecraft) + "\nbackup:\n  save: minecraft\n").ShouldBe("backup.rcon is missing.");
+
     [Theory]
     [InlineData("steamapps/appmanifest_*.acf", true)]
     [InlineData("server.jar", true)]
@@ -242,4 +276,6 @@ public sealed class GameManifestReaderTests
         Minecraft.ShouldContain(original);
         return Minecraft.Replace(original, replacement, StringComparison.Ordinal);
     }
+
+    private static string Schema3(string manifest) => manifest.Replace("schema: 1", "schema: 3", StringComparison.Ordinal);
 }
