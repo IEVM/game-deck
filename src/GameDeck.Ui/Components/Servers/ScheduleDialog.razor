@@ -1,0 +1,124 @@
+@* When the panel backs a server up and restarts it on its own, for whoever may configure it. *@
+@using GameDeck.Core.Schedules
+@inherits OwningComponentBase<ServerSchedules>
+@inject TimeProvider Time
+
+<MudDialog>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4">@_error</MudAlert>
+        }
+
+        @if (!_loaded)
+        {
+            @if (_error is null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+        }
+        else
+        {
+            <div class="d-flex align-center flex-wrap gap-2">
+                <MudSwitch T="bool" @bind-Value="_backsUp" Color="Color.Primary" Disabled="_busy || (!CanBackUp && !_backsUp)" data-backs-up>
+                    Back it up
+                </MudSwitch>
+                <MudSelect T="int" @bind-Value="_backupEvery" Disabled="_busy || !_backsUp"
+                           Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="gd-interval" aria-label="How often to back it up" data-backup-every>
+                    @foreach (var every in ServerSchedule.BackupIntervals)
+                    {
+                        <MudSelectItem T="int" Value="every">@(every == 24 ? "every day" : $"every {every} hours")</MudSelectItem>
+                    }
+                </MudSelect>
+                <MudText data-backup-from>@(_backupEvery == 24 ? "at" : "from")</MudText>
+                <HourSelect @bind-Hour="_backupHour" Disabled="_busy || !_backsUp" Label="Hour to back it up at" data-backup-hour />
+            </div>
+            @if (!CanBackUp)
+            {
+                <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block" data-no-world>
+                    The panel backs up only a server whose game it knows, in a game data folder it can reach.
+                </MudText>
+            }
+            <div class="d-flex align-center flex-wrap gap-2 mt-2">
+                <MudSwitch T="bool" @bind-Value="_restarts" Color="Color.Primary" Disabled="_busy" data-restarts>
+                    Restart it every day at
+                </MudSwitch>
+                <HourSelect @bind-Hour="_restartHour" Disabled="_busy || !_restarts" Label="Hour to restart it at" data-restart-hour />
+            </div>
+            <MudText Typo="Typo.caption" Class="gd-muted d-block mt-3" data-clock>
+                On the host's clock: @Time.LocalTimeZone.DisplayName. A backup stops the server while its world is backed up and
+                starts it again after, as Back up does; one that is off stays off. A restart leaves a server that is off alone.
+            </MudText>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Cancel()">Cancel</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="!_loaded || _busy" OnClick="SaveAsync" data-save>Save</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private bool _loaded;
+    private bool _busy;
+    private string? _error;
+    private Actor _actor = Actor.Anonymous;
+    private bool _backsUp;
+    private int _backupEvery = 24;
+    private int _backupHour = 4;
+    private bool _restarts;
+    private int _restartHour = 5;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ServerId Server { get; set; }
+
+    /// <summary>Whether the panel knows where the server's world is, so it can back it up.</summary>
+    [Parameter]
+    public bool CanBackUp { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthenticationState).User.ToActor();
+        var found = await Service.FindAsync(_actor, Server);
+        if (!found.Succeeded)
+        {
+            _error = found.Error.Message;
+            return;
+        }
+
+        var schedule = found.Value;
+        _backsUp = schedule.BackupHour is not null;
+        _backupHour = schedule.BackupHour ?? _backupHour;
+        _backupEvery = schedule.BackupEvery;
+        _restarts = schedule.RestartHour is not null;
+        _restartHour = schedule.RestartHour ?? _restartHour;
+        _loaded = true;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var schedule = new ServerSchedule(_backsUp ? _backupHour : null, _backsUp ? _backupEvery : 24, _restarts ? _restartHour : null);
+            var saved = await Service.SetAsync(_actor, Server, schedule);
+            if (!saved.Succeeded)
+            {
+                _error = saved.Error.Message;
+                return;
+            }
+
+            Dialog.Close(schedule);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

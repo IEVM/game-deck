@@ -209,7 +209,7 @@ public sealed partial class ServersPageTests
         var valheim = await WithValheimNotFittingAsync();
         var dialogs = Render<MudDialogProvider>();
         var page = Render<Servers>();
-        page.WaitForAssertion(() => ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start anyway…", "Edit", "Remove"]));
+        page.WaitForAssertion(() => ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start anyway…", "Schedule…", "Edit", "Remove"]));
 
         ButtonIn(page.Find("[data-server=valheim]"), "Start anyway…").Click();
         var asked = dialogs.WaitForElement(".mud-dialog");
@@ -234,7 +234,7 @@ public sealed partial class ServersPageTests
         await AdoptAsync("Valheim", "valheim", Gib(8));
         var dialogs = Render<MudDialogProvider>();
         var page = Render<Servers>();
-        page.WaitForAssertion(() => ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start", "Edit", "Remove"]));
+        page.WaitForAssertion(() => ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start", "Schedule…", "Edit", "Remove"]));
 
         // Changed in another tab, which this page does not hear about.
         await using (var scope = Panel.CreateScope())
