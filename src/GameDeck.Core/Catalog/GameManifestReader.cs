@@ -74,6 +74,11 @@ public static partial class GameManifestReader
             problems.Add($"update needs schema: {GameManifest.UpdateSchemaVersion} or later, so a GameDeck too old for it says so.");
         }
 
+        if (manifest.Backup is not null && manifest.Schema < GameManifest.BackupSchemaVersion)
+        {
+            problems.Add($"backup needs schema: {GameManifest.BackupSchemaVersion} or later, so a GameDeck too old for it says so.");
+        }
+
         return problems.Count > 0 ? CatalogErrors.Invalid(problems) : manifest;
     }
 
