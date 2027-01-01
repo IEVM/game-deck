@@ -88,6 +88,10 @@ else
                         var (worldText, warns) = WorldText.Of(world);
                         <MudText Typo="Typo.caption" Color="warns ? Color.Warning : Color.Inherit" Class="@(warns ? "d-block" : "gd-muted d-block")" data-world>@worldText</MudText>
                     }
+                    @if (_oldBackups?.Of(server.Id, _worlds.GetValueOrDefault(server.Id)) is { } old)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block" data-old-backup>@OldBackupText(old, _oldBackups.Now)</MudText>
+                    }
                     <div class="mt-3">
                         @if (operation is { IsRunning: true })
                         {
@@ -261,6 +265,8 @@ else
     private IReadOnlyDictionary<ServerId, WorldCheck> _worlds = new Dictionary<ServerId, WorldCheck>();
     /// <summary>Whether there is a backup destination to back worlds up to.</summary>
     private bool _haveBackupDestinations;
+    /// <summary>Each server's newest backup, and when it is old; null until loaded, or if it could not be.</summary>
+    private OldBackupReport? _oldBackups;
     private Actor _actor = Actor.Anonymous;
     /// <summary>The sampler's samples of the last minutes, oldest first.</summary>
     private IReadOnlyList<UsageSample> _recent = [];
@@ -276,7 +282,7 @@ else
         // The list comes from the database once; the states come from the monitor, which
         // already knows them, on every change. The forecast is asked for again on each.
         Containers.Changed += OnChanged;
-        Operations.Changed += OnChanged;
+        Operations.Changed += OnOperationsChanged;
 
         // Samples come more often while the page is open, and each is shown as it comes.
         _watching = Sampler.Watch();
@@ -287,6 +293,7 @@ else
         _actor = user.ToActor();
         _isOwner = user.IsOwner();
         await LoadAsync();
+        await LoadOldBackupsAsync();
         await ForecastAsync();
     }
 
@@ -601,6 +608,30 @@ else
         StateHasChanged();
     });
 
+    // A backup that ended may have made the newest backup new again.
+    private void OnOperationsChanged(object? sender, EventArgs e) => _ = InvokeAsync(async () =>
+    {
+        StateHasChanged();
+        await LoadOldBackupsAsync();
+        await ForecastAsync();
+        StateHasChanged();
+    });
+
+    /// <summary>In a scope of its own, as the forecast is, as it is asked for again on each change.</summary>
+    private async Task LoadOldBackupsAsync()
+    {
+        await using var scope = ScopeFactory.CreateAsyncScope();
+        var loaded = await scope.ServiceProvider.GetRequiredService<OldBackups>().LoadAsync(_actor);
+        _oldBackups = loaded.Succeeded ? loaded.Value : null;
+    }
+
+    private static string OldBackupText(OldBackup old, DateTimeOffset now) => old.At switch
+    {
+        null => "No backup yet",
+        { } at when (now - at).Days == 1 => "Newest backup 1 day ago",
+        { } at => $"Newest backup {(now - at).Days} days ago",
+    };
+
     private void OnSampled(object? sender, EventArgs e) => _ = InvokeAsync(() =>
     {
         _recent = Sampler.Recent;
@@ -630,7 +661,7 @@ else
         if (disposing)
         {
             Containers.Changed -= OnChanged;
-            Operations.Changed -= OnChanged;
+            Operations.Changed -= OnOperationsChanged;
             Sampler.Sampled -= OnSampled;
             _watching?.Dispose();
         }

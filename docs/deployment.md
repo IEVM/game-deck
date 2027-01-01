@@ -300,6 +300,12 @@ An update runs every day at an hour too, for a game whose [manifest](game-manife
 
 Each job runs once in its hour, also when the panel restarts during the hour, as it does for an update at the same hour. While the server is starting, stopping or doing something else, the panel tries again every minute until the hour is over. The activity log has each scheduled backup, update and restart, by "Schedule". It also lists a job that was refused, as when there is no backup destination, and one that could not begin in its hour. On the night the clocks go forward over a job's hour, the job runs an hour later. On the night they go back, it runs once.
 
+### Old backups
+
+A server's card says when its newest backup is more than 7 days old, as "Newest backup 9 days ago", or "No backup yet" if it has none, so a schedule that stopped working, or one never set, does not go unnoticed. It says so for each server whose world the panel finds, once there is a backup destination, paused ones included, and everyone who sees the card sees it. A backup counts once one destination has it: by hand, on a schedule, or before an update. **Old backups** on **Backups** sets after how many days, from 1 to 365, or turns it off; each change is in the activity log.
+
+The panel notes each backup as it makes it. On updating to the release that brought this, it takes each server's newest backup from the activity log, by the server's name; a server renamed since says "No backup yet" until its next backup.
+
 ### Keeping backups
 
 **Keep** on **Backups** says which backups of each server every destination keeps: the last 10, and the newest of each of the last 14 days, 8 weeks and 12 months that have a backup, unless the owner sets other numbers, each from 0 to 1000. Days, weeks and months are counted in UTC. While a number is not used up, the oldest backup counts for it, so the history reaches as far back as there are backups.

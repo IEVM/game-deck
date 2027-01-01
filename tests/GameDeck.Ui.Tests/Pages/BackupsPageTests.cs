@@ -168,6 +168,43 @@ public sealed class BackupsPageTests : PageTests
     }
 
     [Fact]
+    public async Task The_owner_sets_when_a_servers_newest_backup_is_old_or_turns_it_off()
+    {
+        var page = Render<Backups>();
+        page.WaitForElement("[data-old-backup-flag]");
+        page.Find("input[data-old-backup-days]").GetAttribute("value").ShouldBe("7");
+        page.Find("[data-save-old-backup]").HasAttribute("disabled").ShouldBeTrue();
+
+        page.Find("input[data-old-backup-days]").Input("3");
+        page.Find("[data-save-old-backup]").Click();
+        page.WaitForElement("[data-old-backup-flag] [data-saved]");
+        (await OldBackupFlagAsync()).ShouldBe(new OldBackupFlag(3));
+
+        page.Find("input[data-old-backup-on]").Change(false);
+        page.Find("input[data-old-backup-days]").HasAttribute("disabled").ShouldBeTrue();
+        page.Find("[data-save-old-backup]").Click();
+        page.WaitForElement("[data-old-backup-flag] [data-saved]");
+        (await OldBackupFlagAsync()).ShouldBe(OldBackupFlag.Off);
+        (await Panel.Provider.GetRequiredService<IActivityLog>().ListRecentAsync(10, [ActivityAction.OldBackupFlagChanged], Cancellation))
+            .Select(entry => entry.Details).ShouldBe(["off", "after 3 days"]);
+    }
+
+    [Theory]
+    [InlineData("0", 1)]
+    [InlineData("400", OldBackupFlag.Most)]
+    public async Task Days_are_held_from_1_to_a_year(string typed, int saved)
+    {
+        var page = Render<Backups>();
+        page.WaitForElement("[data-old-backup-flag]");
+
+        page.Find("input[data-old-backup-days]").Input(typed);
+        page.Find("[data-save-old-backup]").Click();
+
+        page.WaitForElement("[data-old-backup-flag] [data-saved]");
+        (await OldBackupFlagAsync()).ShouldBe(new OldBackupFlag(saved));
+    }
+
+    [Fact]
     public async Task Check_now_checks_a_destination_and_shows_how_it_went()
     {
         await AddAsync("Second SSD", new FolderBackupLocation("gamedeck"));
@@ -252,6 +289,12 @@ public sealed class BackupsPageTests : PageTests
         await using var scope = Panel.CreateScope();
         var added = await scope.ServiceProvider.GetRequiredService<BackupDestinations>().AddAsync(Owner, name, location, Earlier, Cancellation);
         added.Succeeded.ShouldBeTrue(added.Error?.Message);
+    }
+
+    private async Task<OldBackupFlag> OldBackupFlagAsync()
+    {
+        await using var scope = Panel.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<OldBackupFlagSetting>().LoadAsync(Owner, Cancellation)).Value;
     }
 }
 

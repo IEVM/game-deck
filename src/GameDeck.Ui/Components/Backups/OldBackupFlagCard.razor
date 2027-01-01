@@ -1,0 +1,94 @@
+@* When a server's card says its newest backup is old: on or off, after how many days, and
+   Save. *@
+@inherits OwningComponentBase<OldBackupFlagSetting>
+
+<MudPaper Outlined="true" Class="gd-card pa-6 mt-6" data-old-backup-flag>
+    <MudText Typo="Typo.h6" HtmlTag="h2">Old backups</MudText>
+    @if (_saved is null)
+    {
+        @if (_error is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+        }
+    }
+    else
+    {
+        <div class="d-flex align-center flex-wrap gap-2 mt-3">
+            <MudSwitch T="bool" Value="_on" ValueChanged="on => Edit(on, _days)" Color="Color.Primary" Disabled="_busy" data-old-backup-on>
+                Say so on a server's card when its newest backup is older than
+            </MudSwitch>
+            <MudNumericField T="int" Value="_days" ValueChanged="days => Edit(_on, days)" Label="Days" Min="1" Max="OldBackupFlag.Most"
+                             Variant="Variant.Outlined" Immediate="true" Disabled="_busy || !_on" Class="gd-keep" data-old-backup-days />
+        </div>
+        <MudText Typo="Typo.body2" Class="gd-muted mt-3" data-old-backup-note>
+            The card of each server whose world the panel finds says so, and so does that of one never backed up, once there
+            is a backup destination. Everyone who sees the card sees it. A backup counts once one destination has it.
+        </MudText>
+        <div class="d-flex align-center gap-3 mt-4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy || Flag == _saved" OnClick="SaveAsync" data-save-old-backup>
+                Save
+            </MudButton>
+            @if (_justSaved)
+            {
+                <MudText Typo="Typo.body2" Class="gd-muted" data-saved>Saved.</MudText>
+            }
+        </div>
+    }
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-4" data-old-backup-error>@_error</MudAlert>
+    }
+</MudPaper>
+
+@code {
+    private bool _on;
+    private int _days;
+    private OldBackupFlag? _saved;
+    private bool _justSaved;
+    private bool _busy;
+    private string? _error;
+
+    /// <summary>The owner, who alone may see and change it.</summary>
+    [Parameter, EditorRequired]
+    public Actor Actor { get; set; } = default!;
+
+    // The field holds the days from 1 to the most, so the flag is always one the panel takes.
+    private OldBackupFlag Flag => _on ? new OldBackupFlag(_days) : OldBackupFlag.Off;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var loaded = await Service.LoadAsync(Actor);
+        if (loaded.Succeeded)
+        {
+            _saved = loaded.Value;
+            _on = loaded.Value.Days is not null;
+
+            // Turned on again, it starts from the default.
+            _days = loaded.Value.Days ?? OldBackupFlag.Default.Days!.Value;
+        }
+
+        _error = loaded.Error?.Message;
+    }
+
+    private void Edit(bool on, int days)
+    {
+        (_on, _days) = (on, days);
+        _justSaved = false;
+    }
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        _error = null;
+        var flag = Flag;
+        var saved = await Service.SetAsync(Actor, flag);
+        if (saved.Succeeded)
+        {
+            _saved = flag;
+            _justSaved = true;
+        }
+
+        _error = saved.Error?.Message;
+        _busy = false;
+    }
+}
