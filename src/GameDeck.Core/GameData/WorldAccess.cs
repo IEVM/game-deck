@@ -57,11 +57,11 @@ public sealed class WorldAccess(
         }
 
         var located = await WorldOfAsync(server, cancellationToken);
-        return located.Succeeded ? new ServerWorld(user, server, located.Value.World, located.Value.Marker) : located.Error;
+        return located.Succeeded ? new ServerWorld(user, server, located.Value.World, located.Value.Marker, located.Value.Save) : located.Error;
     }
 
     /// <summary>The server and where its world is, for the panel acting on its own, such as its schedule.</summary>
-    internal async Task<Result<(Server Server, string World, string Marker)>> LocateAsync(ServerId id, CancellationToken cancellationToken)
+    internal async Task<Result<(Server Server, string World, string Marker, WorldSave? Save)>> LocateAsync(ServerId id, CancellationToken cancellationToken)
     {
         if (await servers.FindAsync(id, cancellationToken) is not { } server)
         {
@@ -74,10 +74,10 @@ public sealed class WorldAccess(
         }
 
         var located = await WorldOfAsync(server, cancellationToken);
-        return located.Succeeded ? (server, located.Value.World, located.Value.Marker) : located.Error;
+        return located.Succeeded ? (server, located.Value.World, located.Value.Marker, located.Value.Save) : located.Error;
     }
 
-    private async Task<Result<(string World, string Marker)>> WorldOfAsync(Server server, CancellationToken cancellationToken)
+    private async Task<Result<(string World, string Marker, WorldSave? Save)>> WorldOfAsync(Server server, CancellationToken cancellationToken)
     {
         if (server.Game is not { } gameId)
         {
@@ -99,7 +99,8 @@ public sealed class WorldAccess(
             return GameDataErrors.NoGameData;
         }
 
-        return (GameFolder.World(dataFolder, game.World), game.World.Marker);
+        var save = game.Backup is { Rcon: var rcon } ? new WorldSave($"{dataFolder}/{rcon.Settings}", rcon) : null;
+        return (GameFolder.World(dataFolder, game.World), game.World.Marker, save);
     }
 
     /// <summary>Whether the server runs, is stopped, or neither, so its world is left alone.</summary>
@@ -116,4 +117,5 @@ public sealed class WorldAccess(
 /// <param name="Server">The server.</param>
 /// <param name="World">The world's folder, in the game data folder.</param>
 /// <param name="Marker">The file that shows a world is in a folder, such as level.dat.</param>
-public sealed record ServerWorld(User User, Server Server, string World, string Marker);
+/// <param name="Save">How to have the game hold its world still while it runs; null if the panel must stop it.</param>
+public sealed record ServerWorld(User User, Server Server, string World, string Marker, WorldSave? Save);

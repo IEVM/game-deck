@@ -7,7 +7,8 @@ namespace GameDeck.Simulation.GameData;
 /// <summary>
 /// A game data folder in memory, empty until files and folders are put into it. Paths are
 /// compared exactly, as on Linux, and hidden folders are not offered, as on disk. A file
-/// put there by a test has a size but reads as empty; one written holds what was written.
+/// put there by a test has a size but reads as empty, unless the test gives its text; one
+/// written holds what was written.
 /// There are no links.
 /// </summary>
 public sealed class SimulatedGameFiles : IGameFiles
@@ -41,6 +42,18 @@ public sealed class SimulatedGameFiles : IGameFiles
         lock (_lock)
         {
             _files[file] = new Entry(size, []);
+        }
+    }
+
+    /// <summary>Puts the file there, holding the text, and the folders it is in.</summary>
+    public void AddFile(string file, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var content = System.Text.Encoding.UTF8.GetBytes(text);
+        AddFolder(Parent(file));
+        lock (_lock)
+        {
+            _files[file] = new Entry(content.Length, content);
         }
     }
 
