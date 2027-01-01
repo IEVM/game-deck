@@ -7,9 +7,10 @@ namespace GameDeck.Core.Backups;
 /// Backs a world up to each destination in turn, and has each that got it forget the
 /// server's backups the retention policy does not keep, for the operations that back up a
 /// world they hold still: a backup, and a game update. A destination that fails does not
-/// keep the others from their backup.
+/// keep the others from their backup. A backup one of them got is noted as the server's
+/// newest, for <see cref="OldBackups"/>.
 /// </summary>
-public sealed partial class DestinationBackups(IBackupStore backups, ILogger<DestinationBackups> logger)
+public sealed partial class DestinationBackups(IBackupStore backups, INewestBackupStore newest, ILogger<DestinationBackups> logger)
 {
     /// <summary>Backs the world up to each destination in turn, and says how that went.</summary>
     internal async Task<BackupsMade> BackUpAsync(BackupRequest request, IReadOnlyList<BackupTarget> destinations)
@@ -32,6 +33,11 @@ public sealed partial class DestinationBackups(IBackupStore backups, ILogger<Des
             {
                 failures.Add((target.Name, made.Error));
             }
+        }
+
+        if (madeTo.Count > 0)
+        {
+            await newest.RecordAsync(request.Server, request.At, CancellationToken.None);
         }
 
         return new BackupsMade(madeTo, failures, size ?? 0);

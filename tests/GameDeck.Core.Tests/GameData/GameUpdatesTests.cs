@@ -131,6 +131,8 @@ public sealed class GameUpdatesTests : IAsyncLifetime
         (await LatestActivityAsync()).Details.ShouldBe(
             "undo point enshrouded/data/savegame.backup-20261214-120000; backed up 2 MiB to Second SSD and B2; "
             + "deleted 1 file steamapps/appmanifest_*.acf; forgot 1 old backup in Second SSD");
+        (await _services.Provider.GetRequiredService<INewestBackupStore>().ListAsync(Cancellation))
+            .ShouldBe(new Dictionary<ServerId, DateTimeOffset> { [server.Id] = _services.Time.GetUtcNow() });
     }
 
     [Fact]

@@ -87,6 +87,8 @@ public static class PersistenceServiceCollectionExtensions
         services.AddSingleton<IBackupRetentionStore, BackupRetentionStore>();
         services.AddSingleton<IBackupCheckStore, BackupCheckStore>();
         services.AddSingleton<IServerScheduleStore, ServerScheduleStore>();
+        services.AddSingleton<IOldBackupFlagStore, OldBackupFlagStore>();
+        services.AddSingleton<INewestBackupStore, NewestBackupStore>();
 
         return services;
     }
