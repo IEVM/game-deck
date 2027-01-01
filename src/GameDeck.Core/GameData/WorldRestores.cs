@@ -43,7 +43,7 @@ public sealed class WorldRestores(
             return found.Error;
         }
 
-        var (user, server, world, _) = found.Value;
+        var (user, server, world, _, _) = found.Value;
         if (!await undoPoints.HasAsync(world, point, cancellationToken))
         {
             return GameDataErrors.NotAnUndoPoint(point);

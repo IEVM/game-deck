@@ -40,7 +40,7 @@ public sealed class WorldUploads(
             return found.Error;
         }
 
-        var (user, server, world, marker) = found.Value;
+        var (user, server, world, marker, _) = found.Value;
         if (length is not { } size)
         {
             return WorldUploadErrors.NoLength;

@@ -55,7 +55,7 @@ public sealed class WorldBackups(
             return found.Error;
         }
 
-        var (user, server, world, marker) = found.Value;
+        var (user, server, world, marker, _) = found.Value;
         if (access.IsRunning(server) is not { } running)
         {
             return WorldRestoreErrors.NotNow(server.Name);

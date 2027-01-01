@@ -33,8 +33,8 @@ public sealed class ServerBackups(
             return found.Error;
         }
 
-        var (user, server, world, _) = found.Value;
-        return await BeginAsync(server, world, BackupReason.ByHand, Requester.Of(user), cancellationToken);
+        var (user, server, world, _, save) = found.Value;
+        return await BeginAsync(server, world, save, BackupReason.ByHand, Requester.Of(user), cancellationToken);
     }
 
     /// <summary>Begins a backup the server's schedule asks for, as <see cref="BackUpAsync"/> does for a user.</summary>
@@ -46,11 +46,11 @@ public sealed class ServerBackups(
             return located.Error;
         }
 
-        var (server, world, _) = located.Value;
-        return await BeginAsync(server, world, BackupReason.Scheduled, schedule, cancellationToken);
+        var (server, world, _, save) = located.Value;
+        return await BeginAsync(server, world, save, BackupReason.Scheduled, schedule, cancellationToken);
     }
 
-    private async Task<Result> BeginAsync(Server server, string world, BackupReason reason, Requester requestedBy, CancellationToken cancellationToken)
+    private async Task<Result> BeginAsync(Server server, string world, WorldSave? save, BackupReason reason, Requester requestedBy, CancellationToken cancellationToken)
     {
         var destinations = await DestinationsAsync(cancellationToken);
         if (!destinations.Succeeded)
@@ -74,7 +74,7 @@ public sealed class ServerBackups(
         }
 
         var keep = await retention.CurrentAsync(cancellationToken);
-        var plan = new ServerBackupPlan(server.Id, server.ContainerName, world, reason, destinations.Value, running, keep);
+        var plan = new ServerBackupPlan(server.Id, server.ContainerName, world, reason, destinations.Value, running, keep, save);
         return operations.BeginWork(server, ServerOperation.BackUp, requestedBy, () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
@@ -92,4 +92,13 @@ public sealed class ServerBackups(
 /// <param name="Destinations">Where to back it up to, in turn.</param>
 /// <param name="WasRunning">Whether the server ran when it began.</param>
 /// <param name="Keep">Which of the server's backups the destinations keep after.</param>
-public sealed record ServerBackupPlan(ServerId Server, string Container, string World, BackupReason Reason, IReadOnlyList<BackupTarget> Destinations, bool WasRunning, BackupRetention Keep);
+/// <param name="Save">How to have the game hold its world still while it runs, instead of stopping it; null if there is none.</param>
+public sealed record ServerBackupPlan(
+    ServerId Server,
+    string Container,
+    string World,
+    BackupReason Reason,
+    IReadOnlyList<BackupTarget> Destinations,
+    bool WasRunning,
+    BackupRetention Keep,
+    WorldSave? Save);
