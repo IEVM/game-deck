@@ -63,4 +63,5 @@ public enum ActivityAction
     BackupPruneFailed,
     BackupChecked,
     BackupCheckFailed,
+    ServerScheduleChanged,
 }

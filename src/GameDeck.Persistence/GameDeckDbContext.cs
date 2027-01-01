@@ -10,6 +10,7 @@ using GameDeck.Persistence.Backups;
 using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Catalog;
 using GameDeck.Persistence.Combinations;
+using GameDeck.Persistence.Schedules;
 using GameDeck.Persistence.Servers;
 using GameDeck.Persistence.Updates;
 using GameDeck.Persistence.Usage;
@@ -56,6 +57,8 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
 
     internal DbSet<StoredBackupCheck> BackupChecks => Set<StoredBackupCheck>();
 
+    internal DbSet<StoredServerSchedule> ServerSchedules => Set<StoredServerSchedule>();
+
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -92,5 +95,6 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new StoredBackupPasswordConfiguration());
         builder.ApplyConfiguration(new StoredBackupRetentionConfiguration());
         builder.ApplyConfiguration(new StoredBackupCheckConfiguration());
+        builder.ApplyConfiguration(new StoredServerScheduleConfiguration());
     }
 }
