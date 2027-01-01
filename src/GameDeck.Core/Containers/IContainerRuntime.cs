@@ -43,6 +43,12 @@ public interface IContainerRuntime
     Task<Result<IAsyncEnumerable<string>>> FollowLogsSinceAsync(string name, DateTimeOffset since, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The container's last <paramref name="tail"/> lines, stdout and stderr together, each
+    /// with when it was written, without waiting for more: a stopped container's too.
+    /// </summary>
+    Task<Result<IReadOnlyList<LogLine>>> ReadLogsAsync(string name, int tail, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// What each of the named containers uses now. Only those that are running are in it:
     /// one that is stopped, gone or one of GameDeck's own is left out.
     /// </summary>
