@@ -270,6 +270,12 @@ A destination that fails does not keep the others from their backup. The card te
 
 When the panel stops, it lets a backup finish for up to 90 seconds, like any server operation. One that takes longer is cut off, and its server stays stopped until someone starts it, so stop GameDeck while nothing is being backed up, or restored.
 
+### Backing up and restarting on a schedule
+
+**Schedule…** on a server's card sets when the panel backs the server up and restarts it on its own, on the host's clock. Each is off until someone turns it on. Backups run every day at an hour, or every 12 or 6 hours from it. A scheduled backup stops and starts the server as **Back up** does, and one that is off stays off. A restart runs every day at an hour and leaves a server that is off alone. The owner may set every server's schedule; a friend needs the Configure permission on it. A backup needs a game the panel knows for the server, in a game data folder it can reach.
+
+Each job runs once in its hour, also when the panel restarts during the hour, as it does for an update at the same hour. While the server is starting, stopping or doing something else, the panel tries again every minute until the hour is over. The activity log has each scheduled backup and restart, by "Schedule". It also lists a job that was refused, as when there is no backup destination, and one that could not begin in its hour. On the night the clocks go forward over a job's hour, the job runs an hour later. On the night they go back, it runs once.
+
 ### Keeping backups
 
 **Keep** on **Backups** says which backups of each server every destination keeps: the last 10, and the newest of each of the last 14 days, 8 weeks and 12 months that have a backup, unless the owner sets other numbers, each from 0 to 1000. Days, weeks and months are counted in UTC. While a number is not used up, the oldest backup counts for it, so the history reaches as far back as there are backups.

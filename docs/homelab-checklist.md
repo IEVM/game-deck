@@ -6,7 +6,7 @@ Work through it in order and tick what behaves as described. Whatever does not i
 
 ## Before
 
-- [ ] Each game server's world is backed up somewhere GameDeck does not touch. GameDeck backs up a world only when asked, and its own backups hold only the panel's database.
+- [ ] Each game server's world is backed up somewhere GameDeck does not touch. GameDeck backs up a world only when asked or on a schedule someone has set, and its own backups hold only the panel's database.
 - [ ] `docker version` and `docker compose version` are new enough for the [deployment guide](deployment.md#what-you-need), and `id` lists the `docker` group.
 - [ ] `df -h /var/lib/docker` leaves a few GiB free.
 - [ ] `tailscale serve status` shows what is served now, to compare with afterwards.
@@ -32,6 +32,7 @@ Install the release before the newest one, so there is something to update to: f
 - [ ] **Download** on the backup saves a zip whose files are the world's, and the activity log has the download.
 - [ ] With **Keep** on **Backups** set to the last 2 and nothing else, a third **Back up** of the same server leaves two backups in **World…**, and its activity log entry says it forgot 1 old backup in each destination. Set **Keep** back after.
 - [ ] On the Sunday after, the activity log has a prune and a check of each destination that is not paused.
+- [ ] **Schedule…** on a running server's card, with a backup at the next hour and a restart at the hour after, backs it up and then restarts it. The activity log has both, by "Schedule". Turn them off after, or set the hours you want.
 - [ ] **Check now** on each destination's row on **Backups** passes, and its activity log entry names the servers whose newest backup it read.
 
 ## Updating

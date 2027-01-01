@@ -359,7 +359,11 @@ The panel reaches the game servers' files through one folder of the host, mounte
 3. game actions as steps from a fixed vocabulary, run by the panel's interpreter: update (including the Enshrouded manifest fix), world upload and world restore, each with an undo point;
 4. backups: the destinations page, restic, and backing up by hand;
 5. per-server backup schedules and retention, restore, download and the weekly restore test;
-6. the scheduler for backups, game updates, restarts and panel updates, with its runs in the activity log.
+6. the scheduler for backups, game updates, restarts and panel updates, with its runs in the activity log. Each server's schedule is set by anyone with the Configure permission on it. Backups run daily at an hour on the host's clock, or every 12 or 6 hours from it. Game updates and restarts run daily at an hour. Each is off until turned on. In four pull requests:
+   1. the Configure permission, the schedules, and the job that backs servers up and restarts them, each once in its hour; then the Schedule dialog on the server card;
+   2. a backup before every game update, and scheduled game updates;
+   3. Minecraft saved with RCON (`save-off`, `save-all`) instead of stopped for a backup, its settings read from `server.properties` as its manifest names them;
+   4. a flag on a server's card when its newest backup is older than a number of days set on **Backups**.
 
 Backups land before automatic game updates can be switched on.
 
