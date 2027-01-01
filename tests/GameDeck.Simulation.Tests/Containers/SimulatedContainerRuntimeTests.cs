@@ -43,6 +43,20 @@ public sealed class SimulatedContainerRuntimeTests
     }
 
     [Fact]
+    public async Task Says_a_container_is_stopping_from_when_its_stop_begins_until_it_has_stopped()
+    {
+        _runtime.IsStopping("enshrouded").ShouldBeFalse();
+
+        var stopping = _runtime.StopAsync("enshrouded", Cancellation);
+        _runtime.IsStopping("enshrouded").ShouldBeTrue();
+
+        _time.Advance(_saving);
+        await stopping.WaitAsync(_moment, Cancellation);
+        _runtime.IsStopping("enshrouded").ShouldBeFalse();
+        _runtime.IsStopping("valheim").ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task A_second_stop_waits_for_the_first_and_the_container_stops_once()
     {
         using var watching = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);

@@ -158,6 +158,18 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         }
     }
 
+    /// <summary>
+    /// Whether the container is stopping, its stop waiting out its <see cref="SimulatedContainer.StopDuration"/>
+    /// from when it began, so a test moves the clock past it only once it has.
+    /// </summary>
+    public bool IsStopping(string name)
+    {
+        lock (_gate)
+        {
+            return _containers.TryGetValue(name, out var entry) && entry.Stopping is not null;
+        }
+    }
+
     /// <summary>Removes a container, as <c>docker rm --force</c> would.</summary>
     public void Remove(string name)
     {
@@ -215,7 +227,7 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     public async Task<Result> StopAsync(string name, CancellationToken cancellationToken = default)
     {
         Task stopped;
-        Entry? startedStopping = null;
+        (Entry Entry, Task Saved)? startedStopping = null;
         lock (_gate)
         {
             EnsureConnected();
@@ -237,18 +249,19 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
             // A second stop waits for the first, as with Docker.
             if (entry.Stopping is null)
             {
+                // Its time runs from now, as IsStopping says, whenever the rest follows.
                 entry.Stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                startedStopping = entry;
+                startedStopping = (entry, Task.Delay(entry.StopDuration, time, CancellationToken.None));
             }
 
             stopped = entry.Stopping.Task;
         }
 
-        if (startedStopping is not null)
+        if (startedStopping is var (stoppingEntry, saved))
         {
             // Not tied to the caller's token: like Docker, the container stops even if
             // nobody waits for it any more.
-            _ = FinishStoppingAsync(startedStopping);
+            _ = FinishStoppingAsync(stoppingEntry, saved);
         }
 
         await stopped.WaitAsync(cancellationToken);
@@ -378,9 +391,9 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
         return channel.Reader.ReadAllAsync(cancellationToken);
     }
 
-    private async Task FinishStoppingAsync(Entry entry)
+    private async Task FinishStoppingAsync(Entry entry, Task saved)
     {
-        await Task.Delay(entry.StopDuration, time);
+        await saved;
 
         lock (_gate)
         {
