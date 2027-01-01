@@ -29,7 +29,8 @@ namespace GameDeck.Playground.Servers;
 /// in use as the owner would. In the game data folder, Minecraft's world is where its game
 /// keeps it, with undo points from a day and from three days before, and RCON on, so it
 /// is backed up while it runs; it was last backed up 9 days before, which its card says
-/// once there is a backup destination. Enshrouded has not
+/// once there is a backup destination. Its whitelist turned away two players, whom the
+/// owner can let in. Enshrouded has not
 /// saved one yet, and Valheim's data folder is set without a
 /// game, which the sample catalog does not have. A newer catalog version waits for the
 /// owner: it adds Valheim, changes Minecraft's description, and drops Enshrouded, which a
@@ -170,7 +171,15 @@ internal static class SampleServers
         await services.GetRequiredService<INewestBackupStore>().RecordAsync(ids["Minecraft"], now.AddDays(-9));
 
         files.AddFile("minecraft/data/server.properties", "enable-rcon=true\nrcon.port=25575\nrcon.password=made up by the image\n");
-        services.GetRequiredService<SimulatedRcon>().Listen("minecraft", 25575, "made up by the image");
+        services.GetRequiredService<SimulatedRcon>().Listen("minecraft", 25575, "made up by the image", "minecraft/data/whitelist.json");
+
+        // Its whitelist turned away two players, and Steve, whom it lets in since.
+        files.AddFile("minecraft/data/whitelist.json", """[{"uuid":"8667ba71-b85a-4004-af54-457a9734eed7","name":"Steve"}]""");
+        foreach (var (player, address) in (ReadOnlySpan<(string, string)>)[("Steve", "10.0.0.4:50211"), ("Pixel_Fox", "10.0.0.7:50273"), ("oakleaf", "10.0.0.8:50311"), ("Pixel_Fox", "10.0.0.7:50290")])
+        {
+            containers.WriteLog("minecraft", $"[Server thread/INFO]: {player} (/{address}) lost connection: You are not white-listed on this server!");
+        }
+
         files.AddFolder("enshrouded/data/savegame");
         files.AddFile("enshrouded/data/enshrouded_server.json");
         files.AddFile("enshrouded/data/enshrouded_server.exe");

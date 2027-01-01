@@ -82,6 +82,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<ServerBackups>();
         UsesScoped<WorldBackups>();
         UsesScoped<ServerSchedules>();
+        UsesScoped<ServerPlayers>();
 
         _authorization = AddAuthorization();
         await SignInAsync(Owner);

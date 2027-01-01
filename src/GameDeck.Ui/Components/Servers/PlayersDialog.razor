@@ -1,0 +1,134 @@
+@* The players a server's whitelist turned away, for whoever may let them in. *@
+@inherits OwningComponentBase<ServerPlayers>
+@inject TimeProvider Time
+
+<MudDialog>
+    <DialogContent>
+        @if (_error is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-4" data-error>@_error</MudAlert>
+        }
+
+        @if (_letIn is not null)
+        {
+            <MudAlert Severity="Severity.Success" Class="mb-4" data-let-in>@_letIn can join @ServerName now.</MudAlert>
+        }
+
+        @if (_players is null)
+        {
+            @if (_error is null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+        }
+        else
+        {
+            @if (_players.Players.Count == 0)
+            {
+                <MudText Class="gd-muted" data-no-players>No one was turned away lately.</MudText>
+            }
+            else
+            {
+                <MudSimpleTable Dense="true" Elevation="0">
+                    <thead>
+                        <tr>
+                            <th>Player</th>
+                            <th>Last tried</th>
+                            <th><span class="gd-visually-hidden">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var player in _players.Players)
+                        {
+                            <tr data-player="@player.Name">
+                                <td>@player.Name</td>
+                                <td>
+                                    @WorldRestoreText.When(player.LastTried, Time.LocalTimeZone) <span class="gd-muted">· @WorldRestoreText.Ago(Time.GetUtcNow() - player.LastTried)</span>
+                                    @if (player.Tries > 1)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="gd-muted d-block">Tried @player.Tries times</MudText>
+                                    }
+                                </td>
+                                <td>
+                                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.PersonAdd"
+                                               Disabled="!_players.IsRunning || _busy" OnClick="() => LetInAsync(player.Name)"
+                                               aria-label="@($"Let {player.Name} into {ServerName}")">Let in</MudButton>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+
+            <MudText Typo="Typo.caption" Class="gd-muted d-block mt-3">
+                From the last @ServerPlayers.LogLines.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) lines of its log. Letting a player in adds them to the game's whitelist; those already on it are not listed.
+            </MudText>
+
+            @if (!_players.IsRunning)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning" Class="mt-3" data-hint>
+                    Start @ServerName to let players in: the game adds them to its whitelist itself.
+                </MudText>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Variant="Variant.Text" OnClick="() => Dialog.Close()">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private TurnedAwayPlayers? _players;
+    private string? _error;
+    private string? _letIn;
+    private bool _busy;
+    private Actor _actor = Actor.Anonymous;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = default!;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationState { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public ServerId Server { get; set; }
+
+    [Parameter, EditorRequired]
+    public string ServerName { get; set; } = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _actor = (await AuthenticationState).User.ToActor();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var loaded = await Service.LoadAsync(_actor, Server);
+        _players = loaded.Succeeded ? loaded.Value : null;
+        _error = loaded.Error?.Message;
+    }
+
+    /// <summary>Lets the player in, then reads the list again, which leaves them out now.</summary>
+    private async Task LetInAsync(string player)
+    {
+        _busy = true;
+        _letIn = null;
+        try
+        {
+            var letIn = await Service.LetInAsync(_actor, Server, player);
+            if (!letIn.Succeeded)
+            {
+                _error = letIn.Error.Message;
+                return;
+            }
+
+            await LoadAsync();
+            _letIn = player;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
