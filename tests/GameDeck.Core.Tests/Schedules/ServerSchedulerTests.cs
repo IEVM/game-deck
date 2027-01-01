@@ -294,6 +294,9 @@ public sealed class ServerSchedulerTests : IAsyncLifetime
         _services.Time.SetUtcNow(_four);
         await using var scope = _services.CreateScope();
         (await scope.ServiceProvider.GetRequiredService<ServerControl>().StopAsync(_owner, server.Id, Cancellation)).Succeeded.ShouldBeTrue();
+
+        // The stop begins in the background; its time runs from when it does.
+        await Eventually.TrueAsync(() => _services.Containers.IsStopping(server.ContainerName));
     }
 
     private async Task<ServerSummary> AdoptAsync(ContainerState state, TimeSpan stopDuration = default)
