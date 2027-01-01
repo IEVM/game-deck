@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231103116_AddBackupChecks";
+    public override string LastMigrationId => "20270101125643_AddServerSchedules";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -406,6 +406,38 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("CombinationServers");
             });
 
+        modelBuilder.Entity("GameDeck.Persistence.Schedules.StoredServerSchedule", b =>
+            {
+                b.Property<Guid>("ServerId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("BackupEvery")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("BackupHour")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime?>("LastBackup")
+                    .HasColumnType("TEXT");
+
+                b.Property<DateTime?>("LastRestart")
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("RestartHour")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("ServerId");
+
+                b.ToTable("ServerSchedules", t =>
+                    {
+                        t.HasCheckConstraint("CK_ServerSchedules_BackupEvery", "BackupEvery IN (24, 12, 6)");
+
+                        t.HasCheckConstraint("CK_ServerSchedules_BackupHour", "BackupHour IS NULL OR BackupHour BETWEEN 0 AND 23");
+
+                        t.HasCheckConstraint("CK_ServerSchedules_RestartHour", "RestartHour IS NULL OR RestartHour BETWEEN 0 AND 23");
+                    });
+            });
+
         modelBuilder.Entity("GameDeck.Persistence.Servers.ServerPermissionGrant", b =>
             {
                 b.Property<Guid>("UserId")
@@ -604,6 +636,15 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("GameDeck.Core.Servers.Server", null)
                     .WithMany()
                     .HasForeignKey("ServerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Schedules.StoredServerSchedule", b =>
+            {
+                b.HasOne("GameDeck.Core.Servers.Server", null)
+                    .WithOne()
+                    .HasForeignKey("GameDeck.Persistence.Schedules.StoredServerSchedule", "ServerId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

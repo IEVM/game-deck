@@ -4,6 +4,7 @@ using GameDeck.Core.Backups;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
+using GameDeck.Core.Schedules;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
@@ -13,6 +14,7 @@ using GameDeck.Persistence.Backups;
 using GameDeck.Persistence.Capacity;
 using GameDeck.Persistence.Catalog;
 using GameDeck.Persistence.Combinations;
+using GameDeck.Persistence.Schedules;
 using GameDeck.Persistence.Secrets;
 using GameDeck.Persistence.Servers;
 using GameDeck.Persistence.Updates;
@@ -84,6 +86,7 @@ public static class PersistenceServiceCollectionExtensions
         services.AddSingleton<IBackupSettingsStore, BackupSettingsStore>();
         services.AddSingleton<IBackupRetentionStore, BackupRetentionStore>();
         services.AddSingleton<IBackupCheckStore, BackupCheckStore>();
+        services.AddSingleton<IServerScheduleStore, ServerScheduleStore>();
 
         return services;
     }

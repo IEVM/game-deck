@@ -41,6 +41,7 @@ public static class ServerErrors
         {
             ServerPermissions.Start => $"You may not start {serverName}. The owner can allow it.",
             ServerPermissions.StopRestart => $"You may not stop or restart {serverName}. The owner can allow it.",
+            ServerPermissions.Configure => $"You may not set the schedule of {serverName}. The owner can allow it with the Configure permission.",
             _ => $"You may not read the logs of {serverName}. The owner can allow it.",
         });
 

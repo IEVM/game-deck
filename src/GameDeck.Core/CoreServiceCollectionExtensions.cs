@@ -6,6 +6,7 @@ using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
 using GameDeck.Core.Containers;
 using GameDeck.Core.GameData;
+using GameDeck.Core.Schedules;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using GameDeck.Core.Usage;
@@ -91,6 +92,8 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<BackupChecks>();
         services.AddSingleton<BackupMaintenance>();
         services.AddHostedService<BackupMaintenanceService>();
+
+        services.AddScoped<ServerSchedules>();
         services.AddSingleton<ServerBackupRun>();
         services.AddScoped<ServerBackups>();
         services.AddSingleton<WorldBackupRun>();
