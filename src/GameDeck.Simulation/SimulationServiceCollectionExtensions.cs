@@ -18,7 +18,7 @@ public static class SimulationServiceCollectionExtensions
 {
     /// <summary>
     /// Adds the services of GameDeck.Simulation: simulated adapters that stand in for Docker,
-    /// the host, the updater, GitHub, the catalog and the game data folder. The simulated runtime starts empty; the host puts
+    /// the host, the updater, GitHub, the catalog, the game data folder and the game servers' RCON. The simulated runtime starts empty; the host puts
     /// containers into it.
     /// </summary>
     public static IServiceCollection AddSimulation(this IServiceCollection services)
@@ -37,6 +37,8 @@ public static class SimulationServiceCollectionExtensions
         services.AddSingleton<ICatalogFeed>(provider => provider.GetRequiredService<SimulatedCatalogFeed>());
         services.AddSingleton<SimulatedGameFiles>();
         services.AddSingleton<IGameFiles>(provider => provider.GetRequiredService<SimulatedGameFiles>());
+        services.AddSingleton<SimulatedRcon>();
+        services.AddSingleton<IRconClient>(provider => provider.GetRequiredService<SimulatedRcon>());
         services.AddSingleton<SimulatedBackupStore>();
         services.AddSingleton<IBackupStore>(provider => provider.GetRequiredService<SimulatedBackupStore>());
 
