@@ -28,6 +28,7 @@
                         <th>Stop and restart</th>
                         <th>Logs</th>
                         <th>Files</th>
+                        <th>Configure</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -35,7 +36,7 @@
                     {
                         <tr data-server="@row.Server.ContainerName">
                             <td>@row.Server.Name</td>
-                            @foreach (var permission in (ServerPermissions[])[ServerPermissions.Start, ServerPermissions.StopRestart, ServerPermissions.Logs, ServerPermissions.Files])
+                            @foreach (var permission in (ServerPermissions[])[ServerPermissions.Start, ServerPermissions.StopRestart, ServerPermissions.Logs, ServerPermissions.Files, ServerPermissions.Configure])
                             {
                                 <td>
                                     <MudCheckBox T="bool" Value="row.Permissions.HasFlag(permission)" ValueChanged="granted => row.Set(permission, granted)"
@@ -120,7 +121,8 @@
         ServerPermissions.Start => "Start",
         ServerPermissions.StopRestart => "Stop and restart",
         ServerPermissions.Logs => "Read the logs of",
-        _ => "Change the world of",
+        ServerPermissions.Files => "Change the world of",
+        _ => "Set the schedule of",
     };
 
     private sealed class Row(ServerSummary server, ServerPermissions saved)

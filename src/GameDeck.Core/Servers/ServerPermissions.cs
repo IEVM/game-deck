@@ -21,5 +21,8 @@ public enum ServerPermissions
     /// <summary>Change its world: put back an undo point, which stops and starts it if it runs.</summary>
     Files = 8,
 
-    All = Start | StopRestart | Logs | Files,
+    /// <summary>Set its schedule: when it is backed up, its game updated and it restarted.</summary>
+    Configure = 16,
+
+    All = Start | StopRestart | Logs | Files | Configure,
 }
