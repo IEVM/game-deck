@@ -37,6 +37,35 @@ public sealed class ServerControl(
     public Task<Result> RestartAsync(Actor actor, ServerId id, CancellationToken cancellationToken = default) =>
         BeginAsync(actor, id, ServerOperation.Restart, beyondCapacity: false, cancellationToken);
 
+    /// <summary>
+    /// Begins the restart the server's schedule asks for, admitted as a user's is. A server
+    /// that is not running is left as it is.
+    /// </summary>
+    internal async Task<Result> RestartOnScheduleAsync(ServerId id, Requester schedule, CancellationToken cancellationToken)
+    {
+        if (await servers.FindAsync(id, cancellationToken) is not { } server)
+        {
+            return ServerErrors.NotFound;
+        }
+
+        if (containers.IsPartOfGameDeck(server.ContainerName))
+        {
+            return ServerErrors.PartOfGameDeck(server.ContainerName);
+        }
+
+        if (containers.StateOf(ServerSummary.Of(server)) != ServerState.Running)
+        {
+            return Result.Success();
+        }
+
+        return await operations.BeginAsync(
+            server,
+            ServerOperation.Restart,
+            schedule,
+            starting => capacity.AdmitAsync(server, beyondCapacity: false, starting, cancellationToken),
+            cancellationToken);
+    }
+
     private async Task<Result> BeginAsync(
         Actor actor,
         ServerId id,

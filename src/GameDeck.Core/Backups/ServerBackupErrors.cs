@@ -5,6 +5,8 @@ public static class ServerBackupErrors
 {
     public const string FailedCode = "server-backups.failed";
 
+    public const string NotNowCode = "server-backups.not-now";
+
     public static Error NotAllowed(string server) => new(
         "server-backups.not-allowed",
         $"You may not back up {server}, which stops and starts it. The owner can allow it with the Stop/Restart permission.");
@@ -14,7 +16,7 @@ public static class ServerBackupErrors
         "There is no backup destination to back up to. The owner can add one, or resume a paused one, on the Backups page.");
 
     public static Error NotNow(string server) => new(
-        "server-backups.not-now",
+        NotNowCode,
         $"The panel backs up {server} only while it runs or is stopped, not while its container is missing, paused or restarting.");
 
     /// <summary>The server did not stop, so nothing was backed up.</summary>
