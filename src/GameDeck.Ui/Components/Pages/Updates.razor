@@ -110,13 +110,7 @@
                                Disabled="_busy || !schedule.Checks || !Service.HasUpdater" data-installs>
                         Install them at
                     </MudSwitch>
-                    <MudSelect T="int" Value="schedule.InstallHour" ValueChanged="SetInstallHour" Disabled="_busy || !schedule.Installs"
-                               Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="gd-hour" aria-label="Hour to install at" data-install-hour>
-                        @foreach (var hour in Enumerable.Range(0, 24))
-                        {
-                            <MudSelectItem T="int" Value="hour">@Hour(hour)</MudSelectItem>
-                        }
-                    </MudSelect>
+                    <HourSelect Hour="schedule.InstallHour" HourChanged="SetInstallHour" Disabled="_busy || !schedule.Installs" Label="Hour to install at" data-install-hour />
                 </div>
                 <MudText Typo="Typo.caption" Class="gd-muted d-block mt-1" data-clock>
                     On the host's clock: @Time.LocalTimeZone.DisplayName. Once a day, only a newer release, and never one whose last update did not work.
@@ -271,8 +265,6 @@ else
     }
 
     private DateTimeOffset Local(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, Time.LocalTimeZone);
-
-    private static string Hour(int hour) => $"{hour:00}:00";
 
     // Raised on the scheduler's thread. Its check is as new as the owner's, or newer.
     private void OnChecked(object? sender, EventArgs e) => _ = InvokeAsync(() =>
