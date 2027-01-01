@@ -363,7 +363,7 @@ The panel reaches the game servers' files through one folder of the host, mounte
    1. the Configure permission, the schedules, and the job that backs servers up and restarts them, each once in its hour; then the Schedule dialog on the server card;
    2. a backup before every game update, right after its first stop, which goes on if one destination got it; and scheduled game updates, daily at an hour, only with a backup destination, standing in for that hour's backup and restart;
    3. Minecraft saved with RCON (`save-off`, `save-all flush`, then `save-on`) instead of stopped for a backup, its settings read from `server.properties` as its manifest's `backup` section names them, in schema 3; the panel reaches it at its container name on the `gamedeck_games` network, and stops the server as before when RCON cannot be used, or restarts it when it is not told to save again;
-   4. a flag on a server's card when its newest backup is older than a number of days set on **Backups**.
+   4. a flag on a server's card when its newest backup is older than a number of days set on **Backups**, 7 by default, or when it has none; the panel notes each backup that one destination got, and takes earlier ones from the activity log.
 
 Backups land before automatic game updates can be switched on.
 

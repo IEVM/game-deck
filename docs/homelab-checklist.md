@@ -35,6 +35,7 @@ Install the release before the newest one, so there is something to update to: f
 - [ ] **Schedule…** on a running server's card, with a backup at the next hour and a restart at the hour after, backs it up and then restarts it. The activity log has both, by "Schedule". Turn them off after, or set the hours you want.
 - [ ] **Update** on Enshrouded's card says it backs the world up, and the update's activity log entry says where to. A scheduled update at the next hour does the same, and the hour's backup and restart, if set, do not run as well.
 - [ ] With Minecraft's compose on the `gamedeck_games` network and the catalog at schema 3, **Back up** on its running card says it keeps running, and it does: players stay on, and the activity log says "while it ran". With `enable-rcon=false` in its `server.properties` and the server restarted, **Back up** stops and starts it, and the activity log says RCON is off. Set it back after.
+- [ ] After the update that brought old backups, a server backed up in the last 7 days has no "Newest backup" line on its card, and one that was not says when its newest backup was, or "No backup yet". With **Old backups** on **Backups** set to 1 day, a server backed up yesterday says so; set it back after.
 - [ ] **Check now** on each destination's row on **Backups** passes, and its activity log entry names the servers whose newest backup it read.
 
 ## Updating

@@ -1,6 +1,7 @@
 using System.Globalization;
 using GameDeck.Core;
 using GameDeck.Core.Accounts;
+using GameDeck.Core.Backups;
 using GameDeck.Core.Capacity;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
@@ -27,7 +28,8 @@ namespace GameDeck.Playground.Servers;
 /// fit; All off stops everything. The catalog in use is the sample one, downloaded and put
 /// in use as the owner would. In the game data folder, Minecraft's world is where its game
 /// keeps it, with undo points from a day and from three days before, and RCON on, so it
-/// is backed up while it runs; Enshrouded has not
+/// is backed up while it runs; it was last backed up 9 days before, which its card says
+/// once there is a backup destination. Enshrouded has not
 /// saved one yet, and Valheim's data folder is set without a
 /// game, which the sample catalog does not have. A newer catalog version waits for the
 /// owner: it adds Valheim, changes Minecraft's description, and drops Enshrouded, which a
@@ -163,6 +165,9 @@ internal static class SampleServers
         {
             files.AddFile(string.Create(CultureInfo.InvariantCulture, $"minecraft/data/world.backup-{now.AddDays(-daysAgo):yyyyMMdd-HHmmss}/level.dat"), size);
         }
+
+        // Backed up so long ago that its card says so, once there is a destination.
+        await services.GetRequiredService<INewestBackupStore>().RecordAsync(ids["Minecraft"], now.AddDays(-9));
 
         files.AddFile("minecraft/data/server.properties", "enable-rcon=true\nrcon.port=25575\nrcon.password=made up by the image\n");
         services.GetRequiredService<SimulatedRcon>().Listen("minecraft", 25575, "made up by the image");
