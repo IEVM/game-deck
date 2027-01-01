@@ -57,6 +57,15 @@ public sealed class SimulatedGameFiles : IGameFiles
         }
     }
 
+    /// <summary>The text the file holds, or null if there is no such file.</summary>
+    public string? ReadText(string file)
+    {
+        lock (_lock)
+        {
+            return _files.TryGetValue(file, out var entry) ? System.Text.Encoding.UTF8.GetString(entry.Content) : null;
+        }
+    }
+
     /// <summary>Takes the folder away, with everything in it.</summary>
     public void Remove(string folder)
     {

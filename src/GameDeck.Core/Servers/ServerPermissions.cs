@@ -24,5 +24,8 @@ public enum ServerPermissions
     /// <summary>Set its schedule: when it is backed up, its game updated and it restarted.</summary>
     Configure = 16,
 
-    All = Start | StopRestart | Logs | Files | Configure,
+    /// <summary>Let in the players its whitelist turned away, for a game whose whitelist GameDeck knows.</summary>
+    Players = 32,
+
+    All = Start | StopRestart | Logs | Files | Configure | Players,
 }

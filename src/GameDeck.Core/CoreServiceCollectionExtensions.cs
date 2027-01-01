@@ -101,6 +101,7 @@ public static class CoreServiceCollectionExtensions
         services.AddSingleton<DestinationBackups>();
         services.AddSingleton<GameRcon>();
         services.AddSingleton<WorldSaves>();
+        services.AddScoped<ServerPlayers>();
         services.AddSingleton<ServerBackupRun>();
         services.AddScoped<ServerBackups>();
         services.AddSingleton<WorldBackupRun>();
