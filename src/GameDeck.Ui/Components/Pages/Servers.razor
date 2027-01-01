@@ -147,6 +147,9 @@ else
                         var canSeeWorld = !own && _worlds.GetValueOrDefault(server.Id) is { WorldFolder: not null } && allowed.HasFlag(ServerPermissions.Files);
                         var canChangeWorld = idle && state is (ServerState.Running or ServerState.Stopped);
 
+                        // When the panel backs it up and restarts it on its own.
+                        var canSchedule = !own && allowed.HasFlag(ServerPermissions.Configure);
+
                         // Unknown while Docker cannot be asked; starting then says why it cannot.
                         var counted = _forecast is not { } forecast || forecast.Counts(server.Id);
                         var rival = counted ? null : _forecast!.RivalOf(server);
@@ -165,7 +168,7 @@ else
                             Needs @server.MemoryToPlanFor of RAM; @FreeInWords() free.
                         </MudText>
                     }
-                    @if (canStart || canStop || canUpdate || canBackUp || canSeeWorld || canReadLogs || _isOwner)
+                    @if (canStart || canStop || canUpdate || canBackUp || canSeeWorld || canSchedule || canReadLogs || _isOwner)
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
@@ -193,6 +196,10 @@ else
                             @if (canSeeWorld)
                             {
                                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Public" OnClick="() => WorldAsync(server, state == ServerState.Running, canChangeWorld)" data-world-button>World…</MudButton>
+                            }
+                            @if (canSchedule)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Schedule" OnClick="() => ScheduleAsync(server)" data-schedule>Schedule…</MudButton>
                             }
                             @if (canReadLogs)
                             {
@@ -538,6 +545,13 @@ else
             { dialog => dialog.Running, running },
             { dialog => dialog.CanChange, canChange },
         }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
+
+    private Task ScheduleAsync(ServerSummary server) =>
+        Dialogs.ShowAsync<ScheduleDialog>($"Schedule of {server.Name}", new DialogParameters<ScheduleDialog>
+        {
+            { dialog => dialog.Server, server.Id },
+            { dialog => dialog.CanBackUp, _worlds.GetValueOrDefault(server.Id) is { WorldFolder: not null } },
+        }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
 
     /// <summary>Begins an operation; it runs on after this returns, and the card follows it.</summary>
     private async Task ControlAsync(Func<ServerControl, Task<Result>> operation)

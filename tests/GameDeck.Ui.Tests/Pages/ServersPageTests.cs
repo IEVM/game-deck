@@ -250,12 +250,12 @@ public sealed partial class ServersPageTests : PageTests
         await AdoptAsync("Valheim", "valheim");
         var page = Render<Servers>();
         page.WaitForAssertion(() => StateOf(page, "valheim").ShouldBe("Stopped"));
-        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start", "Edit", "Remove"]);
+        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Start", "Schedule…", "Edit", "Remove"]);
 
         ButtonIn(page.Find("[data-server=valheim]"), "Start").Click();
 
         page.WaitForAssertion(() => StateOf(page, "valheim").ShouldBe("Running"));
-        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Restart", "Stop", "Edit", "Remove"]);
+        ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Restart", "Stop", "Schedule…", "Edit", "Remove"]);
     }
 
     [Fact]
@@ -277,7 +277,7 @@ public sealed partial class ServersPageTests : PageTests
 
         page.WaitForAssertion(() => StateOf(page, "minecraft").ShouldBe("Stopping…"));
         page.Find("[data-server=minecraft] [role=progressbar]").GetAttribute("aria-label").ShouldBe("Stopping Minecraft");
-        ButtonsIn(page.Find("[data-server=minecraft]")).ShouldBe(["Edit", "Remove"]);
+        ButtonsIn(page.Find("[data-server=minecraft]")).ShouldBe(["Schedule…", "Edit", "Remove"]);
 
         await SaveAndFinishAsync(server, saving);
 

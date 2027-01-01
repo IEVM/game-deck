@@ -8,6 +8,7 @@ using GameDeck.Core.Capacity;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Combinations;
 using GameDeck.Core.GameData;
+using GameDeck.Core.Schedules;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using GameDeck.Testing;
@@ -78,6 +79,7 @@ public abstract class PageTests : BunitContext, IAsyncLifetime
         UsesScoped<BackupChecks>();
         UsesScoped<ServerBackups>();
         UsesScoped<WorldBackups>();
+        UsesScoped<ServerSchedules>();
 
         _authorization = AddAuthorization();
         await SignInAsync(Owner);

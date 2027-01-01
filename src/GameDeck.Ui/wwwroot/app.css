@@ -127,11 +127,21 @@
     color: var(--mud-palette-text-disabled);
 }
 
-/* Updates */
+/* Schedules */
 
 .gd-hour {
     flex: 0 0 auto;
     width: 120px;
+}
+
+.gd-interval {
+    flex: 0 0 auto;
+    width: 170px;
+}
+
+/* The select's wrapper takes the class's width, not the rest of the row. */
+.mud-select:has(> .gd-hour, > .gd-interval) {
+    flex: 0 0 auto;
 }
 
 /* Backups */

@@ -115,7 +115,7 @@ public sealed partial class ServersPageTests
         await SignInAsync(friend);
 
         var page = Render<Servers>();
-        page.WaitForAssertion(() => ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Restart", "Stop"]));
+        page.WaitForAssertion(() => ButtonsIn(page.Find("[data-server=valheim]")).ShouldBe(["Restart", "Stop", "Schedule…"]));
 
         await GrantWorldAsync(friend, server, ServerPermissions.Files);
         var withFiles = Render<Servers>();
