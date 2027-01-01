@@ -26,6 +26,18 @@ public sealed class GameManifestReaderTests
             password: rcon.password
         """;
 
+    // Minecraft's RCON settings, at the top level, for a manifest of schema 4.
+    private const string Rcon = """
+
+        rcon:
+          settings: server.properties
+          enabled: enable-rcon
+          port: rcon.port
+          password: rcon.password
+        """;
+
+    private static RconManifest Settings { get; } = new("server.properties", "enable-rcon", "rcon.port", "rcon.password");
+
     [Fact]
     public void Reads_a_manifest()
     {
@@ -48,8 +60,8 @@ public sealed class GameManifestReaderTests
             new GameStep(GameStepKind.Start),
             new GameStep(GameStepKind.WaitForLog, "[Session] 'HostOnline' (up)!"),
         ]);
-        samples["minecraft.yaml"].Value.Backup.ShouldBe(new BackupManifest(
-            "minecraft", new RconManifest("server.properties", "enable-rcon", "rcon.port", "rcon.password")));
+        var minecraft = samples["minecraft.yaml"].Value;
+        (minecraft.Rcon, minecraft.Backup, minecraft.Whitelist).ShouldBe((Settings, new BackupManifest("minecraft"), "minecraft"));
     }
 
     [Theory]
@@ -67,11 +79,11 @@ public sealed class GameManifestReaderTests
     [InlineData("name: ''", "name must be from 1 to 64 characters long.")]
     [InlineData("schema: '1'", "schema must be a whole number.")]
     [InlineData("schema: 1.5", "schema must be a whole number.")]
-    [InlineData("schema: 0", "schema must be from 1 to 3.")]
+    [InlineData("schema: 0", "schema must be from 1 to 4.")]
     [InlineData("id: Minecraft", "id must be lower-case letters and digits, with single hyphens between them, such as minecraft.")]
     [InlineData("id: mine--craft", "id must be lower-case letters and digits, with single hyphens between them, such as minecraft.")]
     [InlineData("id: ''", "id must be from 1 to 40 characters long.")]
-    [InlineData("colour: green", "colour is not a field of a manifest, which has schema, id, name, world, description, update, backup.")]
+    [InlineData("colour: green", "colour is not a field of a manifest, which has schema, id, name, world, description, update, backup, rcon, whitelist.")]
     public void Says_what_is_wrong_with_a_field(string line, string problem)
     {
         var key = line[..line.IndexOf(':', StringComparison.Ordinal)];
@@ -207,7 +219,38 @@ public sealed class GameManifestReaderTests
 
     [Fact]
     public void A_backup_needs_the_rcon_settings() =>
-        Refused(Schema3(Minecraft) + "\nbackup:\n  save: minecraft\n").ShouldBe("backup.rcon is missing.");
+        Refused(Schema3(Minecraft) + "\nbackup:\n  save: minecraft\n").ShouldBe(
+            "backup.rcon is missing: before schema: 4, backup has the RCON settings, to tell the game to save.");
+
+    [Fact]
+    public void Reads_the_rcon_settings_next_to_backup_and_the_whitelist_from_schema_4()
+    {
+        var read = GameManifestReader.Read(Schema4(Minecraft) + Rcon + "\nbackup:\n  save: minecraft\nwhitelist: minecraft\n").Value;
+
+        read.Rcon.ShouldBe(Settings);
+        (read.Backup, read.Whitelist).ShouldBe((new BackupManifest("minecraft"), "minecraft"));
+        read.RconSettings().ShouldBe(Settings);
+        GameManifestReader.Read(Schema3(Minecraft) + Backup).Value.RconSettings().ShouldBe(Settings);
+        GameManifestReader.Read(Minecraft).Value.RconSettings().ShouldBeNull();
+    }
+
+    [Fact]
+    public void Refuses_rcon_and_a_whitelist_before_schema_4() =>
+        Refused(Schema3(Minecraft) + Backup.Replace("backup:\n  save: minecraft\n  rcon:", "rcon:", StringComparison.Ordinal).Replace("\n    ", "\n  ", StringComparison.Ordinal) + "\nwhitelist: minecraft\n")
+            .ShouldBe(
+                "rcon needs schema: 4 or later, so a GameDeck too old for it says so; before, backup has it, as backup.rcon. "
+                + "whitelist needs schema: 4 or later, so a GameDeck too old for it says so.");
+
+    [Fact]
+    public void Refuses_the_rcon_settings_in_backup_from_schema_4() =>
+        Refused(Schema4(Minecraft) + Backup).ShouldBe("backup.rcon is rcon from schema: 4, next to backup, where whitelist uses it too.");
+
+    [Theory]
+    [InlineData("\nbackup:\n  save: minecraft\n", "backup needs rcon, to tell the game to save.")]
+    [InlineData("\nwhitelist: minecraft\n", "whitelist needs rcon, to let players in.")]
+    [InlineData(Rcon + "\nwhitelist: paper\n", "whitelist must be minecraft, the one whitelist GameDeck knows.")]
+    public void Refuses_a_backup_or_whitelist_without_rcon_from_schema_4(string fields, string problem) =>
+        Refused(Schema4(Minecraft) + fields).ShouldBe(problem);
 
     [Theory]
     [InlineData("steamapps/appmanifest_*.acf", true)]
@@ -279,4 +322,6 @@ public sealed class GameManifestReaderTests
     }
 
     private static string Schema3(string manifest) => manifest.Replace("schema: 1", "schema: 3", StringComparison.Ordinal);
+
+    private static string Schema4(string manifest) => manifest.Replace("schema: 1", "schema: 4", StringComparison.Ordinal);
 }

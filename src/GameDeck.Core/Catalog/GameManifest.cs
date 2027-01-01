@@ -5,13 +5,13 @@ namespace GameDeck.Core.Catalog;
 
 /// <summary>
 /// A game the panel knows, as the catalog describes it in a manifest: what it is called,
-/// where a server of it keeps its world, how to update it, and how to back it up while it
-/// runs. Manifests are YAML, read by
+/// where a server of it keeps its world, how to update it, how to back it up while it
+/// runs, and whether the panel manages its whitelist. Manifests are YAML, read by
 /// <see cref="GameManifestReader"/>. The attributes are the rules both for that reader and
 /// for schemas/game-manifest.schema.json, which <see cref="GameManifestSchema"/>
 /// generates from these records. Their messages follow the field's name.
 /// </summary>
-[Description("A game that GameDeck knows: what it is called, where a server of it keeps its world, how to update it, and how to back it up while it runs.")]
+[Description("A game that GameDeck knows: what it is called, where a server of it keeps its world, how to update it, how to back it up while it runs, and whether GameDeck manages its whitelist.")]
 public sealed record GameManifest(
     [property: Description("The version of this schema the manifest is written for. A GameDeck too old for it leaves the game out and says so.")]
     [property: Range(1, GameManifest.SchemaVersion, ErrorMessage = "must be from {1} to {2}")]
@@ -38,10 +38,17 @@ public sealed record GameManifest(
     IReadOnlyList<GameStep>? Update = null,
 
     [property: Description("How to back up a running server of the game without stopping it, from schema 3. Without backup, GameDeck stops the server while it backs up its world, and starts it again after.")]
-    BackupManifest? Backup = null)
+    BackupManifest? Backup = null,
+
+    [property: Description("Where the server keeps its RCON settings, from schema 4, which backup and whitelist use to send the game commands. In schema 3, backup has them.")]
+    RconManifest? Rcon = null,
+
+    [property: Description("How GameDeck manages the game's whitelist, from schema 4: minecraft, which lists the players the whitelist turned away, from the server's log, and lets them in with whitelist add over RCON. Needs rcon.")]
+    [property: RegularExpression(GameManifest.WhitelistPattern, ErrorMessage = "must be minecraft, the one whitelist GameDeck knows")]
+    string? Whitelist = null)
 {
     /// <summary>The newest version of the schema this panel reads.</summary>
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
 
     /// <summary>The first version of the schema with <see cref="Update"/>.</summary>
     public const int UpdateSchemaVersion = 2;
@@ -49,10 +56,21 @@ public sealed record GameManifest(
     /// <summary>The first version of the schema with <see cref="Backup"/>.</summary>
     public const int BackupSchemaVersion = 3;
 
+    /// <summary>The first version of the schema with <see cref="Rcon"/> and <see cref="Whitelist"/>, where backup's RCON settings moved to.</summary>
+    public const int RconSchemaVersion = 4;
+
+    public const string WhitelistPattern = "^minecraft$";
+
     public const string IdPattern = "^[a-z0-9]+(-[a-z0-9]+)*$";
     public const int MaxIdLength = 40;
     public const int MaxNameLength = 64;
     public const int MaxDescriptionLength = 300;
+
+    /// <summary>
+    /// The server's RCON settings, wherever the manifest's schema keeps them; null if it has
+    /// none. A method, as the manifest's fields are its properties.
+    /// </summary>
+    public RconManifest? RconSettings() => Rcon ?? Backup?.Rcon;
 }
 
 /// <summary>Where a server of the game keeps its world, inside the server's data folder.</summary>
@@ -87,8 +105,8 @@ public sealed record BackupManifest(
     [property: RegularExpression(BackupManifest.SavePattern, ErrorMessage = "must be minecraft, the one way GameDeck knows to have a game save")]
     string Save,
 
-    [property: Description("Where the server keeps its RCON settings, which GameDeck reads before each backup.")]
-    RconManifest Rcon)
+    [property: Description("Where the server keeps its RCON settings, in schema 3, which GameDeck reads before each backup. From schema 4, they are rcon, next to backup.")]
+    RconManifest? Rcon = null)
 {
     public const string SavePattern = "^minecraft$";
 }
