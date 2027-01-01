@@ -54,7 +54,7 @@ Check what an image does when it starts before writing its steps: an update whos
 
 | Step | What it does |
 | --- | --- |
-| `stop` | Stops the server, if it runs. The first step is always `stop`: once the server has stopped, GameDeck copies the world to an undo point next to it, so the update can be undone. |
+| `stop` | Stops the server, if it runs. The first step is always `stop`: once the server has stopped, GameDeck copies the world to an undo point next to it, so the update can be undone, and backs it up to every [backup destination](deployment.md#backup-destinations) that is not paused. |
 | `start` | Starts the server again, if it was running before the update. A server that was off stays off, and `wait-for-log` is left out with it. |
 | `delete: <files>` | Deletes the files inside the server's data folder that it names, such as `steamapps/appmanifest_*.acf`: folders separated by `/`, none of them `.` or `..`, then a file name, in which `*` stands for any characters and `?` for one. Only files, never folders, and none through a link. |
 | `wait-for-log: <text>` | Waits until the server's log has a line holding the text, as written, so the update ends once the game is up. It comes after a `start`. |
@@ -64,9 +64,12 @@ GameDeck runs these steps itself; a manifest cannot run commands or reach outsid
 **Update** on a server's card runs them, for a server whose game has `update` steps and whose data folder is set, once it is running or stopped. It says first what it will do, then runs in the background like a start or a stop, and the card shows "Updating…" until it ends. The owner may update every server; a friend needs the Stop/Restart permission on it, as an update stops and starts it.
 
 - A `wait-for-log` step counts only what the server writes after the update started it, never a line from the time before, and waits at most 15 minutes.
+- If no destination gets the backup, the update goes no further: nothing is changed, and a server that was running is started again. A destination that fails while another gets the backup does not stop the update. Without any destination, the undo point is all the update keeps, and it says so first.
 - If a step fails, the update ends there. A server that was running and is stopped then is started again, so its players are not left without it. The card says which step failed and why, and where the undo point is.
 - A game that has not saved a world yet is updated without an undo point.
-- The activity log has each update, with its undo point and the files it deleted, or the step it failed at.
+- The activity log has each update, with its undo point, where it was backed up to and the files it deleted, or the step it failed at. Once it ends, the destinations forget the server's backups the [policy](deployment.md#keeping-backups) does not keep, as after a backup.
+
+A server's [schedule](deployment.md#backing-up-updating-and-restarting-on-a-schedule) may also update it every day.
 
 ## Restoring a world
 
