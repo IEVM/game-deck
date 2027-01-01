@@ -51,6 +51,7 @@ public static class InfrastructureServiceCollectionExtensions
             .Validate(options => options.Directory is null || Directory.Exists(options.Directory), "GameData:Directory must be a folder that is there; compose.yaml mounts it.")
             .ValidateOnStart();
         services.AddSingleton<IGameFiles, FolderGameFiles>();
+        services.AddSingleton<IRconClient, RconClient>();
 
         services.AddOptions<BackupOptions>()
             .BindConfiguration(BackupOptions.Section)
