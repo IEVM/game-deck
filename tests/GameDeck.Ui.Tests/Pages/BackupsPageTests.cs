@@ -197,8 +197,12 @@ public sealed class BackupsPageTests : PageTests
 
         page.Find("[data-check-now='Second SSD']").Click();
 
-        page.WaitForAssertion(() => page.FindAll("[data-check-failed]").ShouldBeEmpty());
-        page.Find("[data-last-check='Second SSD']").TextContent.ShouldContain("Passed");
+        // Both at once: the page may render the destinations anew between them.
+        page.WaitForAssertion(() =>
+        {
+            page.Find("[data-last-check='Second SSD']").TextContent.ShouldContain("Passed");
+            page.FindAll("[data-check-failed]").ShouldBeEmpty();
+        });
     }
 
     [Fact]
