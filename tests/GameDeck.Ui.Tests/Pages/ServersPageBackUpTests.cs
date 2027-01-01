@@ -2,8 +2,11 @@ using Bunit;
 using GameDeck.Core;
 using GameDeck.Core.Backups;
 using GameDeck.Core.Containers;
+using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
 using GameDeck.Simulation.Backups;
+using GameDeck.Simulation.Containers;
+using GameDeck.Simulation.GameData;
 using GameDeck.Testing;
 using GameDeck.Ui.Components.Pages;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +37,36 @@ public sealed partial class ServersPageTests
         await Eventually.TrueAsync(() => Panel.Provider.GetRequiredService<ServerOperations>().Find(server.Id) is null);
         (await BackupsInAsync()).ShouldHaveSingleItem().Server.ShouldBe(server.Id);
         page.WaitForAssertion(() => StateOf(page, "enshrouded").ShouldBe("Running"));
+    }
+
+    [Fact]
+    public async Task A_game_that_can_be_told_to_save_is_said_to_keep_running_and_does()
+    {
+        Panel.Containers.Add(new SimulatedContainer("minecraft", "itzg/minecraft-server") { State = ContainerState.Running });
+        await Panel.UseSampleCatalogAsync();
+        await Panel.StartContainerMonitorAsync();
+        GameFiles.AddFile("minecraft/data/world/level.dat", 2 * 1024 * 1024);
+        GameFiles.AddFile("minecraft/data/server.properties", "enable-rcon=true\nrcon.port=25575\nrcon.password=made up\n");
+        Panel.Provider.GetRequiredService<SimulatedRcon>().Listen("minecraft", 25575, "made up");
+        var server = await AdoptAsync("Minecraft", "minecraft");
+        await using (var scope = Panel.CreateScope())
+        {
+            (await scope.ServiceProvider.GetRequiredService<ServerGames>().SetAsync(Owner, server.Id, "minecraft", "minecraft/data", Cancellation)).Succeeded.ShouldBeTrue();
+        }
+
+        await AddBackupDestinationAsync();
+        var dialogs = Render<MudDialogProvider>();
+        var page = Render<Servers>();
+
+        page.WaitForElement("[data-server=minecraft] [data-back-up]").Click();
+        dialogs.WaitForAssertion(() => dialogs.Find(".mud-dialog").TextContent.ShouldContain(
+            "It keeps running while its world is backed up to every backup destination: it is told to save first"));
+        ButtonIn(dialogs.Find(".mud-dialog"), "Back up").Click();
+
+        await Eventually.TrueAsync(() => Panel.Provider.GetRequiredService<ServerOperations>().Find(server.Id) is null);
+        (await BackupsInAsync()).ShouldHaveSingleItem().Server.ShouldBe(server.Id);
+        Panel.Provider.GetRequiredService<SimulatedRcon>().SentTo("minecraft", 25575).ShouldBe(["save-off", "save-all flush", "save-on"]);
+        StateOf(page, "minecraft").ShouldBe("Running");
     }
 
     [Fact]
