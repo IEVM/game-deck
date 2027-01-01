@@ -8,7 +8,7 @@
       "type": "integer",
       "description": "The version of this schema the manifest is written for. A GameDeck too old for it leaves the game out and says so.",
       "minimum": 1,
-      "maximum": 3
+      "maximum": 4
     },
     "id": {
       "type": "string",
@@ -123,7 +123,10 @@
           "pattern": "^minecraft$"
         },
         "rcon": {
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
             "settings": {
               "type": "string",
@@ -161,16 +164,70 @@
             "password"
           ],
           "additionalProperties": false,
-          "description": "Where the server keeps its RCON settings, which GameDeck reads before each backup."
+          "default": null,
+          "description": "Where the server keeps its RCON settings, in schema 3, which GameDeck reads before each backup. From schema 4, they are rcon, next to backup."
         }
       },
       "required": [
-        "save",
-        "rcon"
+        "save"
       ],
       "additionalProperties": false,
       "default": null,
       "description": "How to back up a running server of the game without stopping it, from schema 3. Without backup, GameDeck stops the server while it backs up its world, and starts it again after."
+    },
+    "rcon": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "settings": {
+          "type": "string",
+          "description": "The file, in the server's data folder, such as server.properties. Folders are separated by /, and none may be . or ..",
+          "pattern": "^(?!\\.\\.?(/|$))[^/\\\\:\\x00-\\x1f]+(/(?!\\.\\.?(/|$))[^/\\\\:\\x00-\\x1f]+)*$",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "enabled": {
+          "type": "string",
+          "description": "The key that says whether RCON is on, such as enable-rcon; GameDeck uses RCON only while it is true.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "port": {
+          "type": "string",
+          "description": "The key of the port RCON listens on in the server's container, such as rcon.port.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "password": {
+          "type": "string",
+          "description": "The key of RCON's password, such as rcon.password.",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": [
+        "settings",
+        "enabled",
+        "port",
+        "password"
+      ],
+      "additionalProperties": false,
+      "default": null,
+      "description": "Where the server keeps its RCON settings, from schema 4, which backup and whitelist use to send the game commands. In schema 3, backup has them."
+    },
+    "whitelist": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null,
+      "description": "How GameDeck manages the game's whitelist, from schema 4: minecraft, which lists the players the whitelist turned away, from the server's log, and lets them in with whitelist add over RCON. Needs rcon.",
+      "pattern": "^minecraft$"
     }
   },
   "required": [
@@ -180,5 +237,5 @@
     "world"
   ],
   "additionalProperties": false,
-  "description": "A game that GameDeck knows: what it is called, where a server of it keeps its world, how to update it, and how to back it up while it runs."
+  "description": "A game that GameDeck knows: what it is called, where a server of it keeps its world, how to update it, how to back it up while it runs, and whether GameDeck manages its whitelist."
 }

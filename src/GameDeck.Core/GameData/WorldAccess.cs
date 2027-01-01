@@ -99,7 +99,7 @@ public sealed class WorldAccess(
             return GameDataErrors.NoGameData;
         }
 
-        var save = game.Backup is { Rcon: var rcon } ? new WorldSave($"{dataFolder}/{rcon.Settings}", rcon) : null;
+        var save = game is { Backup: not null } && game.RconSettings() is { } rcon ? new WorldSave($"{dataFolder}/{rcon.Settings}", rcon) : null;
         return (GameFolder.World(dataFolder, game.World), game.World.Marker, save);
     }
 

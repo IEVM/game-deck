@@ -23,7 +23,7 @@ The panel's own samples, which the playground uses, are in [`src/GameDeck.Simula
 
 | Field | What it is |
 | --- | --- |
-| `schema` | The version of the manifest schema it is written for: 1, 2 for a manifest with `update`, or 3 for one with `backup`. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
+| `schema` | The version of the manifest schema it is written for: 1, 2 for a manifest with `update`, 3 for one with `backup`, or 4 for one with `rcon`. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
 | `id` | What GameDeck knows the game by, such as `minecraft`: lower-case letters and digits, with single hyphens between them, at most 40. Two manifests for the same id: the one whose file name sorts first counts. |
 | `name` | The game's name as people know it, at most 64 characters. |
 | `description` | Optional: a sentence about the game or the image it runs in, at most 300 characters. |
@@ -31,6 +31,7 @@ The panel's own samples, which the playground uses, are in [`src/GameDeck.Simula
 | `world.marker` | A file in the world's folder that shows a world is there, such as `level.dat`. `*` stands for any characters and `?` for one, as in `*.ksd`. |
 | `update` | Optional, from schema 2: the steps that update the game, at most 20; see [Updating a game](#updating-a-game). Without it, a server of the game is not updated from GameDeck. |
 | `backup` | Optional, from schema 3: how to tell the game to hold its files still, so it is backed up while it runs; see [Backing up while it runs](#backing-up-while-it-runs). Without it, a server that runs is stopped while it is backed up. |
+| `rcon` | Optional, from schema 4: where the game keeps its RCON settings, which GameDeck uses to send it commands; see [Backing up while it runs](#backing-up-while-it-runs). In schema 3, `backup` holds them, as `backup.rcon`. |
 
 Any other field is refused, so a misspelt one does not go unnoticed.
 
@@ -77,24 +78,28 @@ A server's [schedule](deployment.md#backing-up-updating-and-restarting-on-a-sche
 A backup copies the world's files, which a game changes as it saves. So GameDeck stops a server while it backs it up, unless its manifest says how to have the game hold still instead. Minecraft's, from the catalog:
 
 ```yaml
-schema: 3
+schema: 4
 # The other fields, as above.
+rcon:
+  settings: server.properties
+  enabled: enable-rcon
+  port: rcon.port
+  password: rcon.password
 backup:
   save: minecraft
-  rcon:
-    settings: server.properties
-    enabled: enable-rcon
-    port: rcon.port
-    password: rcon.password
 ```
+
+In schema 3, the same settings are `backup.rcon`, inside `backup`; from schema 4, they are `rcon`, next to it, and `backup.rcon` is refused.
 
 | Field | What it is |
 | --- | --- |
 | `backup.save` | How the game is told: `minecraft`, the one way GameDeck knows. Over RCON, it sends `save-off` and `save-all flush` before the backup, so the game has saved everything and writes nothing more, and `save-on` after. |
-| `backup.rcon.settings` | The file inside the server's data folder where the game keeps its RCON settings, as `key=value` lines, such as `server.properties`. |
-| `backup.rcon.enabled` | The key in that file that is `true` when RCON is on, such as `enable-rcon`. |
-| `backup.rcon.port` | The key that holds RCON's port, such as `rcon.port`. |
-| `backup.rcon.password` | The key that holds RCON's password, such as `rcon.password`. |
+| `rcon.settings` | The file inside the server's data folder where the game keeps its RCON settings, as `key=value` lines, such as `server.properties`. |
+| `rcon.enabled` | The key in that file that is `true` when RCON is on, such as `enable-rcon`. |
+| `rcon.port` | The key that holds RCON's port, such as `rcon.port`. |
+| `rcon.password` | The key that holds RCON's password, such as `rcon.password`. |
+
+`backup` needs `rcon`.
 
 GameDeck reads the file each time it backs the server up, and reaches the game at its container's name, over the [games network](deployment.md#letting-the-panel-reach-game-servers). The password never leaves the panel and is not shown.
 

@@ -79,7 +79,48 @@ public static partial class GameManifestReader
             problems.Add($"backup needs schema: {GameManifest.BackupSchemaVersion} or later, so a GameDeck too old for it says so.");
         }
 
+        CheckRcon(manifest, problems);
+
         return problems.Count > 0 ? CatalogErrors.Invalid(problems) : manifest;
+    }
+
+    // Schema 4 moved backup's RCON settings to the top level, where the whitelist uses them too.
+    private static void CheckRcon(GameManifest manifest, List<string> problems)
+    {
+        const int Version = GameManifest.RconSchemaVersion;
+        if (manifest.Schema < Version)
+        {
+            if (manifest.Rcon is not null)
+            {
+                problems.Add($"rcon needs schema: {Version} or later, so a GameDeck too old for it says so; before, backup has it, as backup.rcon.");
+            }
+
+            if (manifest.Whitelist is not null)
+            {
+                problems.Add($"whitelist needs schema: {Version} or later, so a GameDeck too old for it says so.");
+            }
+
+            if (manifest.Backup is { Rcon: null })
+            {
+                problems.Add($"backup.rcon is missing: before schema: {Version}, backup has the RCON settings, to tell the game to save.");
+            }
+
+            return;
+        }
+
+        if (manifest.Backup is { Rcon: not null })
+        {
+            problems.Add($"backup.rcon is rcon from schema: {Version}, next to backup, where whitelist uses it too.");
+        }
+        else if (manifest.Backup is not null && manifest.Rcon is null)
+        {
+            problems.Add("backup needs rcon, to tell the game to save.");
+        }
+
+        if (manifest.Whitelist is not null && manifest.Rcon is null)
+        {
+            problems.Add("whitelist needs rcon, to let players in.");
+        }
     }
 
     private static JsonNode? Parse(string text)
