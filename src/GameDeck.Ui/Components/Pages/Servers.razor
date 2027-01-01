@@ -551,6 +551,7 @@ else
         {
             { dialog => dialog.Server, server.Id },
             { dialog => dialog.CanBackUp, _worlds.GetValueOrDefault(server.Id) is { WorldFolder: not null } },
+            { dialog => dialog.CanUpdate, _worlds.GetValueOrDefault(server.Id) is { Game.Update.Count: > 0, WorldFolder: not null } },
         }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
 
     /// <summary>Begins an operation; it runs on after this returns, and the card follows it.</summary>
