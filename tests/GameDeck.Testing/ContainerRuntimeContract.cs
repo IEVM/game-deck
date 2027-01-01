@@ -62,6 +62,7 @@ public abstract class ContainerRuntimeContract
         (await Runtime.RestartAsync(running, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
         (await Runtime.FollowLogsAsync(running, tail: 10, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
         (await Runtime.FollowLogsSinceAsync(running, DateTimeOffset.UnixEpoch, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(running));
+        (await Runtime.ReadLogsAsync(exited, tail: 10, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(exited));
         (await Runtime.StartAsync(exited, Cancellation)).Error.ShouldBe(ContainerErrors.PartOfGameDeck(exited));
 
         (await StateOfAsync(running)).ShouldBe(ContainerState.Running);
@@ -127,6 +128,7 @@ public abstract class ContainerRuntimeContract
         (await Runtime.RestartAsync(name, Cancellation)).Error.ShouldBe(missing);
         (await Runtime.FollowLogsAsync(name, tail: 10, Cancellation)).Error.ShouldBe(missing);
         (await Runtime.FollowLogsSinceAsync(name, DateTimeOffset.UnixEpoch, Cancellation)).Error.ShouldBe(missing);
+        (await Runtime.ReadLogsAsync(name, tail: 10, Cancellation)).Error.ShouldBe(missing);
     }
 
     [Fact]
@@ -194,6 +196,34 @@ public abstract class ContainerRuntimeContract
         await WriteLogAsync(name, "Done! For help, type \"help\"");
         (await NextLineAsync(lines)).ShouldBe("Done! For help, type \"help\"");
         await following.CancelAsync();
+    }
+
+    [Fact]
+    public async Task Reading_the_logs_gives_the_last_lines_each_with_its_time_without_waiting_for_more()
+    {
+        var name = await CreateContainerAsync(running: true);
+        await WriteLogAsync(name, "Loading world");
+        var between = await BetweenLinesAsync();
+        await WriteLogAsync(name, "anna (/10.0.0.7:50273) lost connection: You are not white-listed on this server!");
+        await WriteLogAsync(name, "Done! For help, type \"help\"");
+
+        var read = await Runtime.ReadLogsAsync(name, tail: 2, Cancellation).WaitAsync(_patience, Cancellation);
+
+        read.Value.Select(line => line.Text).ShouldBe(["anna (/10.0.0.7:50273) lost connection: You are not white-listed on this server!", "Done! For help, type \"help\""]);
+        read.Value.ShouldAllBe(line => line.At > between && line.At < DateTimeOffset.UtcNow.AddMinutes(1));
+        read.Value[0].At.ShouldBeLessThanOrEqualTo(read.Value[1].At);
+    }
+
+    [Fact]
+    public async Task A_stopped_containers_logs_can_be_read()
+    {
+        var name = await CreateContainerAsync(running: true);
+        await WriteLogAsync(name, "Stopping the server");
+        await Runtime.StopAsync(name, Cancellation);
+
+        var read = await Runtime.ReadLogsAsync(name, tail: 10, Cancellation).WaitAsync(_patience, Cancellation);
+
+        read.Value.Select(line => line.Text).ShouldContain("Stopping the server");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Docker.DotNet;
 using Docker.DotNet.Models;
@@ -14,7 +15,7 @@ namespace GameDeck.Infrastructure.Containers;
 /// Docker's list of containers, never by inspecting one, which would show its settings,
 /// environment variables included: the socket proxy does not let the panel inspect.
 /// </summary>
-internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs logs, TimeProvider time) : IContainerRuntime
+internal sealed partial class DockerContainerRuntime(IDockerClient docker, DockerLogs logs, TimeProvider time) : IContainerRuntime
 {
     private const string ComposeProjectLabel = "com.docker.compose.project";
     private const string ComposeConfigFilesLabel = "com.docker.compose.project.config_files";
@@ -77,6 +78,58 @@ internal sealed class DockerContainerRuntime(IDockerClient docker, DockerLogs lo
             ? Result.Success(ReadLinesAsync(output, cancellationToken))
             : ContainerErrors.NotFound(name);
     }
+
+    public async Task<Result<IReadOnlyList<LogLine>>> ReadLogsAsync(string name, int tail, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tail);
+
+        if (await FindAsync(name, cancellationToken) is not { } container)
+        {
+            return ContainerErrors.NotFound(name);
+        }
+
+        if (IsPartOfGameDeck(container))
+        {
+            return ContainerErrors.PartOfGameDeck(name);
+        }
+
+        if (await logs.ReadAsync(container.ID, tail, cancellationToken) is not { } output)
+        {
+            return ContainerErrors.NotFound(name);
+        }
+
+        // stdout and stderr come one after the other, so the times put them in order.
+        List<LogLine> lines = [];
+        await foreach (var line in ReadLinesAsync(output, cancellationToken))
+        {
+            lines.Add(Timed(line));
+        }
+
+        return lines.OrderBy(line => line.At).ToList();
+    }
+
+    /// <summary>
+    /// A line as Docker gives it with its time: RFC 3339 to the nanosecond, a space, then the
+    /// line. .NET keeps time to a tenth of a microsecond, so the rest of the digits go.
+    /// </summary>
+    private static LogLine Timed(string line)
+    {
+        var space = line.IndexOf(' ', StringComparison.Ordinal);
+        var stamp = space < 0 ? line : line[..space];
+        var text = space < 0 ? "" : line[(space + 1)..];
+        var match = DockerTime().Match(stamp);
+        if (!match.Success)
+        {
+            throw new InvalidDataException($"Docker gave a log line without its time: {line}");
+        }
+
+        var fraction = match.Groups["fraction"].Value;
+        var trimmed = $"{match.Groups["seconds"].Value}{(fraction.Length > 8 ? fraction[..8] : fraction)}{match.Groups["zone"].Value}";
+        return new LogLine(DateTimeOffset.Parse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal), text);
+    }
+
+    [GeneratedRegex(@"^(?<seconds>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?<fraction>\.\d+)?(?<zone>Z|[+-]\d\d:\d\d)$", RegexOptions.CultureInvariant)]
+    private static partial Regex DockerTime();
 
     public async Task<IReadOnlyDictionary<string, ContainerUsage>> ReadUsageAsync(
         IReadOnlyCollection<string> names,

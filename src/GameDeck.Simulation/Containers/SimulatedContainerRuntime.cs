@@ -283,6 +283,27 @@ public sealed class SimulatedContainerRuntime(TimeProvider time) : IContainerRun
     public Task<Result<IAsyncEnumerable<string>>> FollowLogsSinceAsync(string name, DateTimeOffset since, CancellationToken cancellationToken = default) =>
         FollowAsync(name, log => log.Where(entry => entry.At >= since), cancellationToken);
 
+    public Task<Result<IReadOnlyList<LogLine>>> ReadLogsAsync(string name, int tail, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(tail);
+
+        lock (_gate)
+        {
+            EnsureConnected();
+            if (!_containers.TryGetValue(name, out var entry))
+            {
+                return Task.FromResult<Result<IReadOnlyList<LogLine>>>(ContainerErrors.NotFound(name));
+            }
+
+            if (entry.Info.IsPartOfGameDeck)
+            {
+                return Task.FromResult<Result<IReadOnlyList<LogLine>>>(ContainerErrors.PartOfGameDeck(name));
+            }
+
+            return Task.FromResult(Result.Success<IReadOnlyList<LogLine>>([.. entry.Log.TakeLast(tail).Select(entry => new LogLine(entry.At, entry.Line))]));
+        }
+    }
+
     private Task<Result<IAsyncEnumerable<string>>> FollowAsync(
         string name,
         Func<IEnumerable<(DateTimeOffset At, string Line)>, IEnumerable<(DateTimeOffset At, string Line)>> first,

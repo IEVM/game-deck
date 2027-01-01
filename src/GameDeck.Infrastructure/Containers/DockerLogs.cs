@@ -21,11 +21,23 @@ internal sealed class DockerLogs(HttpClient http)
     /// The container's lines from where <paramref name="from"/> says, then each new one,
     /// until it stops; or null if there is no container with this ID.
     /// </summary>
-    public async Task<MultiplexedStream?> FollowAsync(string id, From from, CancellationToken cancellationToken)
+    public Task<MultiplexedStream?> FollowAsync(string id, From from, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(from);
+        return OpenAsync(id, $"follow=1&{from.Query}", cancellationToken);
+    }
 
-        var path = $"containers/{Uri.EscapeDataString(id)}/logs?stdout=1&stderr=1&follow=1&{from.Query}";
+    /// <summary>
+    /// The container's last lines, as many as given, each after the time Docker wrote it
+    /// down and a space, without waiting for more; or null if there is no container with
+    /// this ID.
+    /// </summary>
+    public Task<MultiplexedStream?> ReadAsync(string id, int tail, CancellationToken cancellationToken) =>
+        OpenAsync(id, $"timestamps=1&{From.Tail(tail).Query}", cancellationToken);
+
+    private async Task<MultiplexedStream?> OpenAsync(string id, string query, CancellationToken cancellationToken)
+    {
+        var path = $"containers/{Uri.EscapeDataString(id)}/logs?stdout=1&stderr=1&{query}";
         var response = await http.GetAsync(new Uri(path, UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
