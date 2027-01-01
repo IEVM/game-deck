@@ -11,7 +11,7 @@ internal sealed class ServerScheduleStore(IDbContextFactory<GameDeckDbContext> c
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         return await context.ServerSchedules
             .Where(schedule => schedule.ServerId == server)
-            .Select(schedule => new ServerSchedule(schedule.BackupHour, schedule.BackupEvery, schedule.RestartHour))
+            .Select(schedule => new ServerSchedule(schedule.BackupHour, schedule.BackupEvery, schedule.RestartHour, schedule.UpdateHour))
             .SingleOrDefaultAsync(cancellationToken) ?? ServerSchedule.Off;
     }
 
@@ -21,9 +21,10 @@ internal sealed class ServerScheduleStore(IDbContextFactory<GameDeckDbContext> c
         return await context.ServerSchedules
             .Select(schedule => new ScheduledServer(
                 schedule.ServerId,
-                new ServerSchedule(schedule.BackupHour, schedule.BackupEvery, schedule.RestartHour),
+                new ServerSchedule(schedule.BackupHour, schedule.BackupEvery, schedule.RestartHour, schedule.UpdateHour),
                 schedule.LastBackup,
-                schedule.LastRestart))
+                schedule.LastRestart,
+                schedule.LastUpdate))
             .ToListAsync(cancellationToken);
     }
 
@@ -45,10 +46,11 @@ internal sealed class ServerScheduleStore(IDbContextFactory<GameDeckDbContext> c
             stored.BackupHour = schedule.BackupHour;
             stored.BackupEvery = schedule.BackupEvery;
             stored.RestartHour = schedule.RestartHour;
+            stored.UpdateHour = schedule.UpdateHour;
         }
         else
         {
-            context.ServerSchedules.Add(new StoredServerSchedule(server, schedule.BackupHour, schedule.BackupEvery, schedule.RestartHour));
+            context.ServerSchedules.Add(new StoredServerSchedule(server, schedule.BackupHour, schedule.BackupEvery, schedule.RestartHour, schedule.UpdateHour));
         }
 
         await context.SaveChangesAsync(cancellationToken);
@@ -58,13 +60,17 @@ internal sealed class ServerScheduleStore(IDbContextFactory<GameDeckDbContext> c
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken);
         var stored = context.ServerSchedules.Where(schedule => schedule.ServerId == server);
-        if (job == ScheduledJob.BackUp)
+        switch (job)
         {
-            await stored.ExecuteUpdateAsync(set => set.SetProperty(schedule => schedule.LastBackup, hour), cancellationToken);
-        }
-        else
-        {
-            await stored.ExecuteUpdateAsync(set => set.SetProperty(schedule => schedule.LastRestart, hour), cancellationToken);
+            case ScheduledJob.BackUp:
+                await stored.ExecuteUpdateAsync(set => set.SetProperty(schedule => schedule.LastBackup, hour), cancellationToken);
+                break;
+            case ScheduledJob.Restart:
+                await stored.ExecuteUpdateAsync(set => set.SetProperty(schedule => schedule.LastRestart, hour), cancellationToken);
+                break;
+            default:
+                await stored.ExecuteUpdateAsync(set => set.SetProperty(schedule => schedule.LastUpdate, hour), cancellationToken);
+                break;
         }
     }
 }

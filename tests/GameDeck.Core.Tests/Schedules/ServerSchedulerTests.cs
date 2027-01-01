@@ -14,20 +14,25 @@ using Microsoft.Extensions.DependencyInjection;
 namespace GameDeck.Core.Tests.Schedules;
 
 /// <summary>
-/// Enshrouded, with its world in enshrouded/data/savegame and a folder of the backups
-/// folder to back it up to, on a host whose clock is an hour ahead of UTC.
+/// Enshrouded, with its world in enshrouded/data/savegame, whose update deletes Steam's app
+/// manifest, on a host whose clock is an hour ahead of UTC. Tests that back it up add a
+/// folder of the backups folder to back it up to.
 /// </summary>
 public sealed class ServerSchedulerTests : IAsyncLifetime
 {
     private const string World = "enshrouded/data/savegame";
 
     private const string Enshrouded = """
-        schema: 1
+        schema: 2
         id: enshrouded
         name: Enshrouded
         world:
           folder: savegame
           marker: "*.ksd"
+        update:
+          - stop
+          - delete: steamapps/appmanifest_*.acf
+          - start
         """;
 
     private static readonly TimeZoneInfo _hostZone =
@@ -77,6 +82,7 @@ public sealed class ServerSchedulerTests : IAsyncLifetime
         await _services.UseCatalogAsync([new CatalogFile("enshrouded.yaml", Enshrouded)]);
         await _services.StartContainerMonitorAsync();
         Files.AddFile($"{World}/world.ksd", 1024);
+        Files.AddFile("enshrouded/data/steamapps/appmanifest_2278520.acf", 10);
     }
 
     public async ValueTask DisposeAsync()
@@ -136,6 +142,53 @@ public sealed class ServerSchedulerTests : IAsyncLifetime
 
         (await ScheduledAsync()).Select(entry => entry.Action).ShouldBe([ActivityAction.ServerRestarted]);
         (await StateOfAsync()).ShouldBe(ContainerState.Exited);
+    }
+
+    [Fact]
+    public async Task Updates_the_game_in_its_hour_in_place_of_that_hours_backup_and_restart()
+    {
+        var server = await AdoptAsync(ContainerState.Running);
+        await AddDestinationAsync();
+        await ScheduleAsync(server, new ServerSchedule(BackupHour: 4, BackupEvery: 24, RestartHour: 4, UpdateHour: 4));
+
+        await TickAtAsync(_four, server);
+        await TickAtAsync(_four.AddMinutes(30), server);
+
+        var logged = (await ScheduledAsync()).ShouldHaveSingleItem();
+        (logged.Action, logged.SubjectName).ShouldBe((ActivityAction.GameUpdated, "Enshrouded"));
+        Files.Files().ShouldNotContain("enshrouded/data/steamapps/appmanifest_2278520.acf");
+        (await SnapshotsAsync()).ShouldHaveSingleItem().Reason.ShouldBe(BackupReason.BeforeUpdate);
+        (await StateOfAsync()).ShouldBe(ContainerState.Running);
+    }
+
+    [Fact]
+    public async Task A_backup_stands_in_for_the_restart_of_its_hour()
+    {
+        var server = await AdoptAsync(ContainerState.Running);
+        await AddDestinationAsync();
+        await ScheduleAsync(server, new ServerSchedule(BackupHour: 4, BackupEvery: 24, RestartHour: 4, UpdateHour: 5));
+
+        await TickAtAsync(_four, server);
+        await TickAtAsync(_four.AddMinutes(30), server);
+
+        (await ScheduledAsync()).Select(entry => entry.Action).ShouldBe([ActivityAction.ServerBackedUp]);
+    }
+
+    [Fact]
+    public async Task Updates_only_with_a_backup_destination_and_runs_the_next_job_of_the_hour_in_its_place()
+    {
+        var server = await AdoptAsync(ContainerState.Running);
+        await ScheduleAsync(server, new ServerSchedule(BackupHour: 4, BackupEvery: 24, RestartHour: 4, UpdateHour: 4));
+
+        await TickAtAsync(_four, server);
+
+        (await ScheduledAsync()).Select(entry => (entry.Action, entry.Details)).ShouldBe(
+            [
+                (ActivityAction.ServerRestarted, null),
+                (ActivityAction.ServerBackupFailed, ServerBackupErrors.NoDestinations.Message),
+                (ActivityAction.GameUpdateFailed, GameUpdateErrors.NoBackupDestination("Enshrouded").Message),
+            ]);
+        Files.Files().ShouldContain("enshrouded/data/steamapps/appmanifest_2278520.acf");
     }
 
     [Fact]

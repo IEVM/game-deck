@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101125643_AddServerSchedules";
+    public override string LastMigrationId => "20270101141158_AddServerScheduleUpdates";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -423,7 +423,13 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("LastRestart")
                     .HasColumnType("TEXT");
 
+                b.Property<DateTime?>("LastUpdate")
+                    .HasColumnType("TEXT");
+
                 b.Property<int?>("RestartHour")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("UpdateHour")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("ServerId");
@@ -435,6 +441,8 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_ServerSchedules_BackupHour", "BackupHour IS NULL OR BackupHour BETWEEN 0 AND 23");
 
                         t.HasCheckConstraint("CK_ServerSchedules_RestartHour", "RestartHour IS NULL OR RestartHour BETWEEN 0 AND 23");
+
+                        t.HasCheckConstraint("CK_ServerSchedules_UpdateHour", "UpdateHour IS NULL OR UpdateHour BETWEEN 0 AND 23");
                     });
             });
 

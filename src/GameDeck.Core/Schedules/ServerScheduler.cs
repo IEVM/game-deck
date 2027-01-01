@@ -1,5 +1,6 @@
 using GameDeck.Core.Activity;
 using GameDeck.Core.Backups;
+using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
 using GameDeck.Core.Updates;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,11 +11,13 @@ namespace GameDeck.Core.Schedules;
 /// <summary>
 /// Carries out the servers' schedules while the panel runs. In each hour of a server's
 /// schedule on the host's clock (the hour after, on the night the clocks go forward over
-/// it), it backs the server up or restarts it, once, also when the panel restarts during
-/// the hour. While something else runs on the server, or its container is restarting, it
-/// tries again every <see cref="Tick"/> of the hour. The activity log says how a job that
-/// began went, as the schedule's, and that one failed which was refused, or could not
-/// begin before its hour was over.
+/// it), it updates the server's game, backs it up or restarts it, once, also when the panel
+/// restarts during the hour. A job that begins stands in for the smaller ones of its hour:
+/// an update backs the world up and restarts the server, and a backup stops and starts it.
+/// While something else runs on the server, or its container is restarting, it tries again
+/// every <see cref="Tick"/> of the hour. The activity log says how a job that began went, as
+/// the schedule's, and that one failed which was refused, or could not begin before its
+/// hour was over; the next smaller job of the hour runs in place of one refused.
 /// </summary>
 public sealed partial class ServerScheduler(
     IServiceScopeFactory scopes,
@@ -93,48 +96,94 @@ public sealed partial class ServerScheduler(
                 continue;
             }
 
-            var schedule = server.Schedule;
-            if (schedule.BackupHours.Any(backup => zone.RunHourOn(today, backup) == local.Hour))
+            await RunHourAsync(server, name, Due(server.Schedule, zone, today, local.Hour), hour, cancellationToken);
+        }
+    }
+
+    /// <summary>The jobs of the server's schedule in the hour, biggest first.</summary>
+    private static List<ScheduledJob> Due(ServerSchedule schedule, TimeZoneInfo zone, DateOnly today, int hour)
+    {
+        bool At(int? scheduled) => scheduled is { } at && zone.RunHourOn(today, at) == hour;
+
+        List<ScheduledJob> due = [];
+        if (At(schedule.UpdateHour))
+        {
+            due.Add(ScheduledJob.Update);
+        }
+
+        if (schedule.BackupHours.Any(backup => At(backup)))
+        {
+            due.Add(ScheduledJob.BackUp);
+        }
+
+        if (At(schedule.RestartHour))
+        {
+            due.Add(ScheduledJob.Restart);
+        }
+
+        return due;
+    }
+
+    // The first job that begins does the smaller ones' work too; one that waits keeps them waiting.
+    private async Task RunHourAsync(ScheduledServer server, string name, List<ScheduledJob> due, DateTime hour, CancellationToken cancellationToken)
+    {
+        for (var index = 0; index < due.Count; index++)
+        {
+            var job = new Job(server.Server, due[index], hour);
+            if (server.LastRan(job.Kind) == hour)
             {
-                await RunJobAsync(server, new Job(server.Server, ScheduledJob.BackUp, hour), name, cancellationToken);
+                continue;
             }
 
-            if (schedule.RestartHour is { } restart && zone.RunHourOn(today, restart) == local.Hour)
+            var outcome = await RunJobAsync(job, name, cancellationToken);
+            if (outcome == Outcome.Waiting)
             {
-                await RunJobAsync(server, new Job(server.Server, ScheduledJob.Restart, hour), name, cancellationToken);
+                return;
+            }
+
+            if (outcome == Outcome.Begun)
+            {
+                foreach (var smaller in due.Skip(index + 1).Where(smaller => server.LastRan(smaller) != hour))
+                {
+                    await schedules.SetRanAsync(server.Server, smaller, hour, cancellationToken);
+                }
+
+                return;
             }
         }
     }
 
-    private async Task RunJobAsync(ScheduledServer server, Job job, string name, CancellationToken cancellationToken)
+    private async Task<Outcome> RunJobAsync(Job job, string name, CancellationToken cancellationToken)
     {
-        if (server.LastRan(job.Kind) == job.Hour)
-        {
-            return;
-        }
-
         Result begun;
         await using (var scope = scopes.CreateAsyncScope())
         {
             var schedule = Requester.System(ActorName);
-            begun = job.Kind == ScheduledJob.BackUp
-                ? await scope.ServiceProvider.GetRequiredService<ServerBackups>().BackUpOnScheduleAsync(job.Server, schedule, cancellationToken)
-                : await scope.ServiceProvider.GetRequiredService<ServerControl>().RestartOnScheduleAsync(job.Server, schedule, cancellationToken);
+            var services = scope.ServiceProvider;
+            begun = job.Kind switch
+            {
+                ScheduledJob.Update => await services.GetRequiredService<GameUpdates>().UpdateOnScheduleAsync(job.Server, schedule, cancellationToken),
+                ScheduledJob.BackUp => await services.GetRequiredService<ServerBackups>().BackUpOnScheduleAsync(job.Server, schedule, cancellationToken),
+                _ => await services.GetRequiredService<ServerControl>().RestartOnScheduleAsync(job.Server, schedule, cancellationToken),
+            };
         }
 
-        if (begun.Error is { Code: ServerErrors.BusyCode or ServerBackupErrors.NotNowCode } wait)
+        if (begun.Error is { Code: ServerErrors.BusyCode or ServerBackupErrors.NotNowCode or GameUpdateErrors.NotNowCode } wait)
         {
             _waiting[job] = new Waiting(name, wait);
-            return;
+            return Outcome.Waiting;
         }
 
         // Before it is logged, so a log that fails does not run it again.
         _waiting.Remove(job);
         await schedules.SetRanAsync(job.Server, job.Kind, job.Hour, cancellationToken);
-        if (begun.Error is { } refused)
+        if (begun.Error is not { } refused)
         {
-            await RecordFailedAsync(job, name, refused, cancellationToken);
+            return Outcome.Begun;
         }
+
+        await RecordFailedAsync(job, name, refused, cancellationToken);
+        return Outcome.Refused;
     }
 
     /// <summary>Logs the jobs that waited until their hour was over as failed, with why they waited.</summary>
@@ -149,7 +198,12 @@ public sealed partial class ServerScheduler(
 
     private async Task RecordFailedAsync(Job job, string server, Error reason, CancellationToken cancellationToken)
     {
-        var action = job.Kind == ScheduledJob.BackUp ? ActivityAction.ServerBackupFailed : ActivityAction.ServerRestartFailed;
+        var action = job.Kind switch
+        {
+            ScheduledJob.Update => ActivityAction.GameUpdateFailed,
+            ScheduledJob.BackUp => ActivityAction.ServerBackupFailed,
+            _ => ActivityAction.ServerRestartFailed,
+        };
         await activity.RecordAsync(
             new ActivityEntry(time.GetUtcNow(), action, null, ActorName, server, reason.Details ?? reason.Message),
             cancellationToken);
@@ -162,4 +216,11 @@ public sealed partial class ServerScheduler(
     private sealed record Job(ServerId Server, ScheduledJob Kind, DateTime Hour);
 
     private sealed record Waiting(string Server, Error Reason);
+
+    private enum Outcome
+    {
+        Begun,
+        Waiting,
+        Refused,
+    }
 }

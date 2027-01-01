@@ -43,16 +43,18 @@ public sealed class ServerScheduleStorageTests : IAsyncLifetime
     {
         var minecraft = await AddAsync("minecraft");
         var valheim = await AddAsync("valheim");
-        await Store.SetAsync(minecraft, new ServerSchedule(4, 24, 5), Cancellation);
-        var four = new DateTime(2026, 12, 15, 4, 0, 0);
+        await Store.SetAsync(minecraft, new ServerSchedule(4, 24, 5, UpdateHour: 3), Cancellation);
+        var three = new DateTime(2026, 12, 15, 3, 0, 0);
+        var four = three.AddHours(1);
         var five = four.AddHours(1);
 
         await Store.SetRanAsync(minecraft, ScheduledJob.BackUp, four, Cancellation);
         await Store.SetRanAsync(minecraft, ScheduledJob.Restart, five, Cancellation);
+        await Store.SetRanAsync(minecraft, ScheduledJob.Update, three, Cancellation);
         await Store.SetRanAsync(valheim, ScheduledJob.BackUp, four, Cancellation);
-        await Store.SetAsync(minecraft, new ServerSchedule(4, 12, 5), Cancellation);
+        await Store.SetAsync(minecraft, new ServerSchedule(4, 12, 5, UpdateHour: 2), Cancellation);
 
-        (await Store.ListAsync(Cancellation)).ShouldBe([new ScheduledServer(minecraft, new ServerSchedule(4, 12, 5), four, five)]);
+        (await Store.ListAsync(Cancellation)).ShouldBe([new ScheduledServer(minecraft, new ServerSchedule(4, 12, 5, UpdateHour: 2), four, five, three)]);
 
         await Store.SetAsync(minecraft, ServerSchedule.Off, Cancellation);
         await Store.SetAsync(minecraft, new ServerSchedule(4, 24, null), Cancellation);
@@ -82,6 +84,17 @@ public sealed class ServerScheduleStorageTests : IAsyncLifetime
 
         await Should.ThrowAsync<SqliteException>(() => context.Database.ExecuteSqlAsync(
             $"INSERT INTO ServerSchedules (ServerId, BackupHour, BackupEvery, RestartHour) VALUES ({minecraft.Value}, {backup}, {every}, {restart})",
+            Cancellation));
+    }
+
+    [Fact]
+    public async Task Database_refuses_an_update_hour_that_is_not_one()
+    {
+        var minecraft = await AddAsync("minecraft");
+        await using var context = _services.CreateDbContext();
+
+        await Should.ThrowAsync<SqliteException>(() => context.Database.ExecuteSqlAsync(
+            $"INSERT INTO ServerSchedules (ServerId, BackupEvery, UpdateHour) VALUES ({minecraft.Value}, 24, 24)",
             Cancellation));
     }
 
