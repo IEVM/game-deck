@@ -55,8 +55,9 @@
                 <HourSelect @bind-Hour="_restartHour" Disabled="_busy || !_restarts" Label="Hour to restart it at" data-restart-hour />
             </div>
             <MudText Typo="Typo.caption" Class="gd-muted d-block mt-3" data-clock>
-                On the host's clock: @Time.LocalTimeZone.DisplayName. A backup stops the server while its world is backed up and
-                starts it again after, as Back up does; one that is off stays off. A restart leaves a server that is off alone.
+                On the host's clock: @Time.LocalTimeZone.DisplayName. A backup does as Back up does: it stops the server while its
+                world is backed up and starts it again after, unless its game can be told to save while it runs; one that is off
+                stays off. A restart leaves a server that is off alone.
             </MudText>
             @if (CanUpdate || _updates)
             {

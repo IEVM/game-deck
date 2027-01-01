@@ -48,7 +48,8 @@ public sealed class GameManifestReaderTests
             new GameStep(GameStepKind.Start),
             new GameStep(GameStepKind.WaitForLog, "[Session] 'HostOnline' (up)!"),
         ]);
-        samples["minecraft.yaml"].Value.Id.ShouldBe("minecraft");
+        samples["minecraft.yaml"].Value.Backup.ShouldBe(new BackupManifest(
+            "minecraft", new RconManifest("server.properties", "enable-rcon", "rcon.port", "rcon.password")));
     }
 
     [Theory]

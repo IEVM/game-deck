@@ -525,9 +525,12 @@ else
     {
         var confirmed = await Dialogs.ShowMessageBoxAsync(
             $"Back up {server.Name}?",
-            running
-                ? "It stops while its world is backed up to every backup destination, and starts again after. Everyone playing on it is disconnected until it is back."
-                : "Its world is backed up to every backup destination. It stays off.",
+            (running, _worlds.GetValueOrDefault(server.Id)?.Game?.Backup) switch
+            {
+                (false, _) => "Its world is backed up to every backup destination. It stays off.",
+                (true, null) => "It stops while its world is backed up to every backup destination, and starts again after. Everyone playing on it is disconnected until it is back.",
+                (true, _) => "It keeps running while its world is backed up to every backup destination: it is told to save first and to hold off saving until the backup is made. If it cannot be told, it stops for the backup and starts again after.",
+            },
             yesText: "Back up",
             cancelText: "Cancel");
         if (confirmed == true)

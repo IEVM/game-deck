@@ -1,6 +1,6 @@
 # Minecraft: Java Edition, as the itzg/minecraft-server image runs it. The server's data
 # folder is the one the image keeps at /data.
-schema: 2
+schema: 3
 id: minecraft
 name: Minecraft
 description: Java Edition, in the itzg/minecraft-server image.
@@ -14,3 +14,12 @@ update:
   - stop
   - start
   - wait-for-log: Done (
+# Backed up while it runs: told over RCON to stop saving and save everything, and to save
+# again after. The image turns RCON on and makes up its password, in server.properties.
+backup:
+  save: minecraft
+  rcon:
+    settings: server.properties
+    enabled: enable-rcon
+    port: rcon.port
+    password: rcon.password

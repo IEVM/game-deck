@@ -23,13 +23,14 @@ The panel's own samples, which the playground uses, are in [`src/GameDeck.Simula
 
 | Field | What it is |
 | --- | --- |
-| `schema` | The version of the manifest schema it is written for: 1, or 2 for a manifest with `update`. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
+| `schema` | The version of the manifest schema it is written for: 1, 2 for a manifest with `update`, or 3 for one with `backup`. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
 | `id` | What GameDeck knows the game by, such as `minecraft`: lower-case letters and digits, with single hyphens between them, at most 40. Two manifests for the same id: the one whose file name sorts first counts. |
 | `name` | The game's name as people know it, at most 64 characters. |
 | `description` | Optional: a sentence about the game or the image it runs in, at most 300 characters. |
 | `world.folder` | The world's folder inside the server's data folder, such as `world`, or `.` for the data folder itself. Folders are separated by `/`; none may be `.` or `..`, so it cannot lead out of the data folder. |
 | `world.marker` | A file in the world's folder that shows a world is there, such as `level.dat`. `*` stands for any characters and `?` for one, as in `*.ksd`. |
 | `update` | Optional, from schema 2: the steps that update the game, at most 20; see [Updating a game](#updating-a-game). Without it, a server of the game is not updated from GameDeck. |
+| `backup` | Optional, from schema 3: how to tell the game to hold its files still, so it is backed up while it runs; see [Backing up while it runs](#backing-up-while-it-runs). Without it, a server that runs is stopped while it is backed up. |
 
 Any other field is refused, so a misspelt one does not go unnoticed.
 
@@ -70,6 +71,36 @@ GameDeck runs these steps itself; a manifest cannot run commands or reach outsid
 - The activity log has each update, with its undo point, where it was backed up to and the files it deleted, or the step it failed at. Once it ends, the destinations forget the server's backups the [policy](deployment.md#keeping-backups) does not keep, as after a backup.
 
 A server's [schedule](deployment.md#backing-up-updating-and-restarting-on-a-schedule) may also update it every day.
+
+## Backing up while it runs
+
+A backup copies the world's files, which a game changes as it saves. So GameDeck stops a server while it backs it up, unless its manifest says how to have the game hold still instead. Minecraft's, from the catalog:
+
+```yaml
+schema: 3
+# The other fields, as above.
+backup:
+  save: minecraft
+  rcon:
+    settings: server.properties
+    enabled: enable-rcon
+    port: rcon.port
+    password: rcon.password
+```
+
+| Field | What it is |
+| --- | --- |
+| `backup.save` | How the game is told: `minecraft`, the one way GameDeck knows. Over RCON, it sends `save-off` and `save-all flush` before the backup, so the game has saved everything and writes nothing more, and `save-on` after. |
+| `backup.rcon.settings` | The file inside the server's data folder where the game keeps its RCON settings, as `key=value` lines, such as `server.properties`. |
+| `backup.rcon.enabled` | The key in that file that is `true` when RCON is on, such as `enable-rcon`. |
+| `backup.rcon.port` | The key that holds RCON's port, such as `rcon.port`. |
+| `backup.rcon.password` | The key that holds RCON's password, such as `rcon.password`. |
+
+GameDeck reads the file each time it backs the server up, and reaches the game at its container's name, over the [games network](deployment.md#letting-the-panel-reach-game-servers). The password never leaves the panel and is not shown.
+
+- If RCON is off, the file cannot be read, or the game cannot be reached or refuses the password, the server is stopped for the backup as it would be without `backup`. The activity log says why.
+- If the game is not told to save again after, as `save-on` fails twice, the server is restarted, so it never runs on without saving. The activity log says so.
+- A server that is off is backed up as it is, and told nothing. An [update](#updating-a-game) stops the server anyway, so it backs up as before.
 
 ## Restoring a world
 

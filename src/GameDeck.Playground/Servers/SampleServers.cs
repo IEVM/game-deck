@@ -26,7 +26,8 @@ namespace GameDeck.Playground.Servers;
 /// combinations, Weekend fits and the sample friend may switch to it; Big night does not
 /// fit; All off stops everything. The catalog in use is the sample one, downloaded and put
 /// in use as the owner would. In the game data folder, Minecraft's world is where its game
-/// keeps it, with undo points from a day and from three days before, Enshrouded has not
+/// keeps it, with undo points from a day and from three days before, and RCON on, so it
+/// is backed up while it runs; Enshrouded has not
 /// saved one yet, and Valheim's data folder is set without a
 /// game, which the sample catalog does not have. A newer catalog version waits for the
 /// owner: it adds Valheim, changes Minecraft's description, and drops Enshrouded, which a
@@ -163,7 +164,8 @@ internal static class SampleServers
             files.AddFile(string.Create(CultureInfo.InvariantCulture, $"minecraft/data/world.backup-{now.AddDays(-daysAgo):yyyyMMdd-HHmmss}/level.dat"), size);
         }
 
-        files.AddFile("minecraft/data/server.properties");
+        files.AddFile("minecraft/data/server.properties", "enable-rcon=true\nrcon.port=25575\nrcon.password=made up by the image\n");
+        services.GetRequiredService<SimulatedRcon>().Listen("minecraft", 25575, "made up by the image");
         files.AddFolder("enshrouded/data/savegame");
         files.AddFile("enshrouded/data/enshrouded_server.json");
         files.AddFile("enshrouded/data/enshrouded_server.exe");

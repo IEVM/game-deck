@@ -362,7 +362,7 @@ The panel reaches the game servers' files through one folder of the host, mounte
 6. the scheduler for backups, game updates, restarts and panel updates, with its runs in the activity log. Each server's schedule is set by anyone with the Configure permission on it. Backups run daily at an hour on the host's clock, or every 12 or 6 hours from it. Game updates and restarts run daily at an hour. Each is off until turned on. In four pull requests:
    1. the Configure permission, the schedules, and the job that backs servers up and restarts them, each once in its hour; then the Schedule dialog on the server card;
    2. a backup before every game update, right after its first stop, which goes on if one destination got it; and scheduled game updates, daily at an hour, only with a backup destination, standing in for that hour's backup and restart;
-   3. Minecraft saved with RCON (`save-off`, `save-all`) instead of stopped for a backup, its settings read from `server.properties` as its manifest names them;
+   3. Minecraft saved with RCON (`save-off`, `save-all flush`, then `save-on`) instead of stopped for a backup, its settings read from `server.properties` as its manifest's `backup` section names them, in schema 3; the panel reaches it at its container name on the `gamedeck_games` network, and stops the server as before when RCON cannot be used, or restarts it when it is not told to save again;
    4. a flag on a server's card when its newest backup is older than a number of days set on **Backups**.
 
 Backups land before automatic game updates can be switched on.

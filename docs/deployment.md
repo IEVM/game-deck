@@ -192,6 +192,28 @@ sh install.sh --dir /opt/gamedeck
 
 If you mounted the folder read-only in `compose.override.yaml` before, take that out: `compose.yaml` mounts it now.
 
+## Letting the panel reach game servers
+
+Some games can be told to save and hold still while they are backed up, so they run on, such as Minecraft over RCON; their [manifest](game-manifests.md#backing-up-while-it-runs) says how. The panel reaches them on the network `gamedeck_games`, which `compose.yaml` makes, at their container names. A game server joins it in its own compose, next to its own network:
+
+```yaml
+services:
+  minecraft:
+    image: itzg/minecraft-server
+    container_name: minecraft
+    networks:
+      - default
+      - gamedeck_games
+
+networks:
+  gamedeck_games:
+    external: true
+```
+
+Start GameDeck first, as the network is there only once it runs. Do not publish the RCON port on the host: on that network, the panel reaches it without. The itzg/minecraft-server image turns RCON on and makes up its password, in `server.properties`, where the panel reads it.
+
+A game server that has not joined, or whose RCON is off, is backed up as before: stopped, then started again. The activity log says why it was stopped.
+
 ## Next to the old panel
 
 GameDeck can run next to the old panel: both see the same containers, and nothing needs changing in either. The capacity check counts whatever is running, whichever panel started it. The old panel keeps its own settings, so set up servers' RAM and exclusive groups in GameDeck again. Stop the old one once GameDeck does everything you use it for.
@@ -264,15 +286,15 @@ To replace the key later, make a new one the same way, use **Replace key** on it
 
 ### Backing up a world
 
-**Back up** on a server's card backs up its world, the folder its game's [manifest](game-manifests.md) names, to every destination that is not paused, folders first. A server that runs is stopped for it, so the game's files hold still, and started again after; one that is off stays off. The card shows "Backing up…" until it ends. The first backup to a destination holds the whole world; each later one only what changed, so it is quick even to B2.
+**Back up** on a server's card backs up its world, the folder its game's [manifest](game-manifests.md) names, to every destination that is not paused, folders first. A server that runs is stopped for it, so the game's files hold still, and started again after, unless its game can be told to save and hold still while it runs, as the panel then does ([Letting the panel reach game servers](#letting-the-panel-reach-game-servers)); one that is off stays off. The card shows "Backing up…" until it ends. The first backup to a destination holds the whole world; each later one only what changed, so it is quick even to B2.
 
-A destination that fails does not keep the others from their backup. The card tells the owner which failed and why, and friends only how many; the activity log has each backup, with its size and where it went, or why it failed. The owner may back up every server; a friend needs the Stop/Restart permission on it, as a backup stops and starts it, and never sees the destinations. The button shows only once there is a destination and the panel has found the server's world.
+A destination that fails does not keep the others from their backup. The card tells the owner which failed and why, and friends only how many; the activity log has each backup, with its size and where it went, or why it failed. The owner may back up every server; a friend needs the Stop/Restart permission on it, as a backup may stop and start it, and never sees the destinations. The button shows only once there is a destination and the panel has found the server's world.
 
 When the panel stops, it lets a backup finish for up to 90 seconds, like any server operation. One that takes longer is cut off, and its server stays stopped until someone starts it, so stop GameDeck while nothing is being backed up, or restored.
 
 ### Backing up, updating and restarting on a schedule
 
-**Schedule…** on a server's card sets when the panel backs the server up, updates its game and restarts it on its own, on the host's clock. Each is off until someone turns it on. Backups run every day at an hour, or every 12 or 6 hours from it. A scheduled backup stops and starts the server as **Back up** does, and one that is off stays off. A restart runs every day at an hour and leaves a server that is off alone. The owner may set every server's schedule; a friend needs the Configure permission on it. A backup needs a game the panel knows for the server, in a game data folder it can reach.
+**Schedule…** on a server's card sets when the panel backs the server up, updates its game and restarts it on its own, on the host's clock. Each is off until someone turns it on. Backups run every day at an hour, or every 12 or 6 hours from it. A scheduled backup does as **Back up** does: it stops and starts the server, unless its game can be told to save while it runs, and one that is off stays off. A restart runs every day at an hour and leaves a server that is off alone. The owner may set every server's schedule; a friend needs the Configure permission on it. A backup needs a game the panel knows for the server, in a game data folder it can reach.
 
 An update runs every day at an hour too, for a game whose [manifest](game-manifests.md#updating-a-game) says how. The panel cannot tell when a game has a new version, so it runs the update's steps each day, as **Update** does: it backs the world up first, and on the schedule only with a backup destination to back it up to. In an hour with several jobs, the first that begins stands in for the rest: an update backs the server up and restarts it, and a backup stops and starts it. A job that is refused is logged, and the next job of the hour runs in its place.
 
