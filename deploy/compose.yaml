@@ -72,6 +72,7 @@ services:
     networks:
       - default
       - docker
+      - games
     read_only: true
     tmpfs:
       - /tmp
@@ -177,6 +178,10 @@ networks:
   # Between the panel and the proxy only, with no way out.
   docker:
     internal: true
+  # Where game servers that join it, as gamedeck_games, answer the panel by their
+  # container names: for RCON, to be told to save while they are backed up. Not internal,
+  # as game servers need the internet.
+  games:
 
 volumes:
   data:

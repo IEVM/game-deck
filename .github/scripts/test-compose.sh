@@ -4,7 +4,8 @@
 # game data folder's owner with that folder, its own data and its secret key, and with no
 # backups folder when none is set, that its redirects stay on HTTPS behind tailscale serve, that it passes the check install.sh runs once it
 # has started, that resetting the owner runs in it, that each container is labelled as part
-# of GameDeck, and that nothing but the panel may use the proxy.
+# of GameDeck, that nothing but the panel may use the proxy, and that game servers on the
+# games network reach the panel.
 #
 # usage: test-compose.sh <image>
 set -euo pipefail
@@ -151,5 +152,14 @@ case "$answer" in
   *"HTTP/1.1 403"*) ;;
   *) fail "Another container on the proxy's network got: $answer" ;;
 esac
+
+# A game server on the games network reaches the panel by name, as the panel reaches it,
+# and that network is not cut off from the internet.
+games="${project}_games"
+[ "$(docker network inspect --format '{{.Internal}}' "$games")" = false ] \
+  || fail "The games network is internal, which cuts game servers off from the internet."
+docker run --rm --label gamedeck.test --network "$games" busybox:1.37 \
+  wget --spider --quiet http://panel:8080/health >/dev/null 2>&1 \
+  || fail "A container on the games network did not reach the panel."
 
 echo "The panel runs behind the socket proxy as the game data's owner, healthy, with HTTPS redirects."
