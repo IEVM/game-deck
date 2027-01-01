@@ -13,7 +13,7 @@ namespace GameDeck.Core.Backups;
 /// </summary>
 public sealed partial class ServerBackupRun(
     IContainerRuntime runtime,
-    IBackupStore backups,
+    DestinationBackups destinations,
     TimeProvider time,
     ILogger<ServerBackupRun> logger)
 {
@@ -33,101 +33,23 @@ public sealed partial class ServerBackupRun(
 
         // One time for all of them, as they all hold the world as it is now.
         var request = new BackupRequest(plan.Server, plan.World, plan.Reason, time.GetUtcNow());
-        List<BackupTarget> madeTo = [];
-        List<(string, Error)> failures = [];
-        long? size = null;
-        foreach (var target in plan.Destinations)
-        {
-            var made = await BackUpAsync(target, request);
-            if (made.Succeeded)
-            {
-                madeTo.Add(target);
-                size ??= made.Value.Size;
-            }
-            else
-            {
-                failures.Add((target.Name, made.Error));
-            }
-        }
-
+        var made = await destinations.BackUpAsync(request, plan.Destinations);
         var started = plan.WasRunning ? await StartAgainAsync(plan) : Result.Success();
-        var (forgot, notForgotten) = await ForgetAsync(plan, madeTo);
-        var names = madeTo.ConvertAll(target => target.Name);
-        if (failures.Count > 0)
+        var forgetting = await destinations.ForgetAsync(plan.Server, made, plan.Keep);
+        if (made.Failures.Count > 0)
         {
             var after = !plan.WasRunning ? ""
                 : started.Succeeded ? "It was started again."
                 : $"Starting it again failed too: {started.Error.Message}";
-            return Noting(ServerBackupErrors.Failed(failures, names, after), forgot, notForgotten);
+            return forgetting.AddTo(ServerBackupErrors.Failed(made.Failures, made.Names, after));
         }
 
         if (!started.Succeeded)
         {
-            return Noting(ServerBackupErrors.NotStarted(names, started.Error), forgot, notForgotten);
+            return forgetting.AddTo(ServerBackupErrors.NotStarted(made.Names, started.Error));
         }
 
-        var note = $"{new MemorySize(size ?? 0)} to {ServerBackupErrors.List(names)}";
-        note = forgot.Length == 0 ? note : $"{note}; {forgot}";
-        return notForgotten.Length == 0 ? note : $"{note}. {notForgotten}";
-    }
-
-    // What forgetting said goes with the details, which only the owner sees.
-    private static Error Noting(Error failed, string forgot, string notForgotten)
-    {
-        var forgetting = string.Join(" ", new[] { forgot.Length == 0 ? "" : $"F{forgot[1..]}.", notForgotten }.Where(part => part.Length > 0));
-        return forgetting.Length == 0 ? failed : failed with { Details = $"{failed.Details} {forgetting}" };
-    }
-
-    /// <summary>
-    /// Has each destination that got the backup forget the backups the policy does not keep;
-    /// how many each forgot, as "forgot 2 old backups in A, 1 in B", and why some could not,
-    /// as sentences. Either is empty if there is nothing to say.
-    /// </summary>
-    private async Task<(string Forgot, string NotForgotten)> ForgetAsync(ServerBackupPlan plan, List<BackupTarget> madeTo)
-    {
-        List<string> counts = [];
-        List<string> failures = [];
-        foreach (var target in madeTo)
-        {
-            var forgotten = await ForgetAsync(target, plan);
-            if (!forgotten.Succeeded)
-            {
-                failures.Add(forgotten.Error.Message);
-            }
-            else if (forgotten.Value > 0)
-            {
-                var what = counts.Count > 0 ? "" : forgotten.Value == 1 ? " old backup" : " old backups";
-                counts.Add($"{forgotten.Value}{what} in {target.Name}");
-            }
-        }
-
-        return (counts.Count == 0 ? "" : $"forgot {string.Join(", ", counts)}", string.Join(" ", failures));
-    }
-
-    private async Task<Result<int>> ForgetAsync(BackupTarget target, ServerBackupPlan plan)
-    {
-        try
-        {
-            return await backups.ForgetAsync(target.Repository, plan.Server, plan.Keep, CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            LogForgetFailed(logger, exception, target.Repository);
-            return BackupErrors.NotForgotten(target.Repository.Location, "something went wrong that the panel's log has the details of.");
-        }
-    }
-
-    private async Task<Result<BackupSnapshot>> BackUpAsync(BackupTarget target, BackupRequest request)
-    {
-        try
-        {
-            return await backups.BackUpAsync(target.Repository, request, CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            LogBackupFailed(logger, exception, request.Folder, target.Repository);
-            return new Error("server-backups.broke", "something went wrong that the panel's log has the details of.");
-        }
+        return forgetting.AddTo(made.Note);
     }
 
     // A server that ran is started again, so its players are not left without it.
@@ -143,12 +65,6 @@ public sealed partial class ServerBackupRun(
             return new Error("server-backups.broke", "something went wrong that the panel's log has the details of.");
         }
     }
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Could not back up {Folder} to {Repository}")]
-    private static partial void LogBackupFailed(ILogger logger, Exception exception, string folder, BackupRepository repository);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Could not forget old backups in {Repository}")]
-    private static partial void LogForgetFailed(ILogger logger, Exception exception, BackupRepository repository);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Could not start {Container} again after backing up its world")]
     private static partial void LogStartFailed(ILogger logger, Exception exception, string container);
