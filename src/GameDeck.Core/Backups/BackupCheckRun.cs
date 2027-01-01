@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO.Enumeration;
-using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Servers;
@@ -54,20 +53,20 @@ public sealed partial class BackupCheckRun(
     /// <summary>Begins checking the destination and returns; false if it is being checked already.</summary>
     /// <param name="target">The destination.</param>
     /// <param name="by">Who asked, as the activity log names them.</param>
-    internal bool TryBegin(BackupTarget target, CheckedBy by)
+    internal bool TryBegin(BackupTarget target, Requester by)
     {
         ArgumentNullException.ThrowIfNull(target);
         return TryRun(target, by, _stopping.Token, out _);
     }
 
     /// <summary>Checks the destination; nothing if it is being checked already.</summary>
-    internal Task RunAsync(BackupTarget target, CheckedBy by, CancellationToken cancellationToken)
+    internal Task RunAsync(BackupTarget target, Requester by, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
         return TryRun(target, by, cancellationToken, out var running) ? running : Task.CompletedTask;
     }
 
-    private bool TryRun(BackupTarget target, CheckedBy by, CancellationToken cancellationToken, out Task running)
+    private bool TryRun(BackupTarget target, Requester by, CancellationToken cancellationToken, out Task running)
     {
         var began = new TaskCompletionSource();
         if (!_running.TryAdd(target.Id, began.Task))
@@ -99,7 +98,7 @@ public sealed partial class BackupCheckRun(
         return true;
     }
 
-    private async Task CheckAndKeepAsync(BackupTarget target, CheckedBy by, CancellationToken cancellationToken)
+    private async Task CheckAndKeepAsync(BackupTarget target, Requester by, CancellationToken cancellationToken)
     {
         string? problem;
         string? passed = null;
@@ -187,7 +186,3 @@ public sealed partial class BackupCheckRun(
     private static partial void LogCheckFailed(ILogger logger, Exception exception, BackupRepository repository);
 }
 
-/// <summary>Who has a destination checked, as the activity log names them.</summary>
-/// <param name="UserId">The user, or null for the panel's schedule.</param>
-/// <param name="Name">The user's name, or the schedule's.</param>
-internal readonly record struct CheckedBy(UserId? UserId, string Name);

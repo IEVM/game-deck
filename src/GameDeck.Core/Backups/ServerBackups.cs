@@ -57,7 +57,7 @@ public sealed class ServerBackups(
 
         var keep = await retention.CurrentAsync(cancellationToken);
         var plan = new ServerBackupPlan(server.Id, server.ContainerName, world, destinations.Value, running, keep);
-        return operations.BeginWork(server, ServerOperation.BackUp, user, () => run.RunAsync(plan)) is { Succeeded: false } refused
+        return operations.BeginWork(server, ServerOperation.BackUp, Requester.Of(user), () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
     }

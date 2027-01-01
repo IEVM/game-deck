@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using GameDeck.Core.Accounts;
 using GameDeck.Core.Activity;
 using GameDeck.Core.Containers;
 using Microsoft.Extensions.Logging;
@@ -56,7 +55,7 @@ public sealed partial class ServerOperations(
     internal async Task<Result> BeginAsync(
         Server server,
         ServerOperation operation,
-        User requestedBy,
+        Requester requestedBy,
         Func<IReadOnlySet<ServerId>, Task<Result<string?>>> admit,
         CancellationToken cancellationToken)
     {
@@ -135,14 +134,14 @@ public sealed partial class ServerOperations(
     }
 
     /// <summary>Begins the operation unless one is running on the server already.</summary>
-    internal Result Begin(Server server, ServerOperation operation, User requestedBy, string? note = null) =>
+    internal Result Begin(Server server, ServerOperation operation, Requester requestedBy, string? note = null) =>
         BeginFollowed(server, operation, requestedBy, note) is { Succeeded: false } refused ? refused.Error : Result.Success();
 
     /// <summary>
     /// Begins the operation like <see cref="Begin"/>; once begun, returns a task that ends
     /// when the operation has, with how it went.
     /// </summary>
-    internal Result<Task<Result>> BeginFollowed(Server server, ServerOperation operation, User requestedBy, string? note = null) =>
+    internal Result<Task<Result>> BeginFollowed(Server server, ServerOperation operation, Requester requestedBy, string? note = null) =>
         BeginWork(server, operation, requestedBy, async () =>
         {
             // Not cancelled by anyone: a server is never left half stopped.
@@ -161,9 +160,9 @@ public sealed partial class ServerOperations(
     /// server already. The work answers the note for the activity log, or why it failed;
     /// it is never cancelled. Once begun, returns a task that ends when the operation has.
     /// </summary>
-    internal Result<Task<Result>> BeginWork(Server server, ServerOperation operation, User requestedBy, Func<Task<Result<string?>>> work)
+    internal Result<Task<Result>> BeginWork(Server server, ServerOperation operation, Requester requestedBy, Func<Task<Result<string?>>> work)
     {
-        var status = new ServerOperationStatus(operation, requestedBy.UserName ?? string.Empty, time.GetUtcNow());
+        var status = new ServerOperationStatus(operation, requestedBy.Name, time.GetUtcNow());
         lock (_lock)
         {
             if (_draining)
@@ -192,7 +191,7 @@ public sealed partial class ServerOperations(
 
     public void Dispose() => _admitting.Dispose();
 
-    private async Task<Result> RunAsync(Server server, ServerOperationStatus status, User requestedBy, Func<Task<Result<string?>>> work)
+    private async Task<Result> RunAsync(Server server, ServerOperationStatus status, Requester requestedBy, Func<Task<Result<string?>>> work)
     {
         // Yields first, so the caller gets its answer before any work is done.
         await Task.Yield();
@@ -237,7 +236,7 @@ public sealed partial class ServerOperations(
         return completed;
     }
 
-    private async Task RecordAsync(Server server, ServerOperation operation, User requestedBy, Error? failure, string? note)
+    private async Task RecordAsync(Server server, ServerOperation operation, Requester requestedBy, Error? failure, string? note)
     {
         var action = (operation, failure) switch
         {
@@ -260,7 +259,7 @@ public sealed partial class ServerOperations(
         try
         {
             await activity.RecordAsync(
-                new ActivityEntry(time.GetUtcNow(), action, requestedBy.UserId, requestedBy.UserName, server.Name, failure is null ? note : failure.Details ?? failure.Message),
+                new ActivityEntry(time.GetUtcNow(), action, requestedBy.UserId, requestedBy.Name, server.Name, failure is null ? note : failure.Details ?? failure.Message),
                 CancellationToken.None);
         }
         catch (Exception exception)

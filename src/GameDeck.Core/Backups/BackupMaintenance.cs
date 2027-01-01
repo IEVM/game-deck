@@ -99,7 +99,7 @@ public sealed partial class BackupMaintenance(
         foreach (var destination in destinations)
         {
             await PruneAsync(destination, cancellationToken);
-            await checks.RunAsync(destination, new CheckedBy(null, ActorName), cancellationToken);
+            await checks.RunAsync(destination, Requester.System(ActorName), cancellationToken);
         }
     }
 

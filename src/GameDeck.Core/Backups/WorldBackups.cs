@@ -86,7 +86,7 @@ public sealed class WorldBackups(
         }
 
         var plan = new WorldBackupPlan(server.ContainerName, world, marker, workFolders.Next(world, Work), chosen.Backup.At, chosen.Copies, running);
-        return operations.BeginWork(server, ServerOperation.Restore, user, () => run.RunAsync(plan)) is { Succeeded: false } refused
+        return operations.BeginWork(server, ServerOperation.Restore, Requester.Of(user), () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
     }

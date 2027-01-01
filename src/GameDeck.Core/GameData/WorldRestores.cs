@@ -55,7 +55,7 @@ public sealed class WorldRestores(
         }
 
         var plan = new WorldRestorePlan(server.ContainerName, world, point, running);
-        return operations.BeginWork(server, ServerOperation.Restore, user, () => run.RunAsync(plan)) is { Succeeded: false } refused
+        return operations.BeginWork(server, ServerOperation.Restore, Requester.Of(user), () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
     }
