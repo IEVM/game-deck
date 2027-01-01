@@ -96,6 +96,7 @@ public static class CoreServiceCollectionExtensions
         services.AddScoped<ServerSchedules>();
         services.AddSingleton<ServerScheduler>();
         services.AddHostedService<ServerSchedulerService>();
+        services.AddSingleton<DestinationBackups>();
         services.AddSingleton<ServerBackupRun>();
         services.AddScoped<ServerBackups>();
         services.AddSingleton<WorldBackupRun>();
