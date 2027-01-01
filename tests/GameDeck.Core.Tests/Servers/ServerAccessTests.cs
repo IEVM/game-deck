@@ -131,7 +131,7 @@ public sealed class ServerAccessTests : IAsyncLifetime
         (await SetAsync(_owner, minecraft, ServerPermissions.Start)).Error.ShouldBe(AccountErrors.NotForOwner);
         (await SetAsync(Actor.ForUser(new UserId(Guid.NewGuid())), minecraft, ServerPermissions.Start)).Error.ShouldBe(AccountErrors.NotFound);
         (await SetAsync(friend, new ServerSummary(ServerId.New(), "Gone", "gone", default), ServerPermissions.Start)).Error.ShouldBe(ServerErrors.NotFound);
-        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => SetAsync(friend, minecraft, (ServerPermissions)32));
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(() => SetAsync(friend, minecraft, ServerPermissions.All + 1));
     }
 
     private async Task<ServerSummary> AdoptAsync(string name)

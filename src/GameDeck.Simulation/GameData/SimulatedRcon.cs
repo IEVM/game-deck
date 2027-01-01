@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using GameDeck.Core;
 using GameDeck.Core.GameData;
 
@@ -7,18 +9,34 @@ namespace GameDeck.Simulation.GameData;
 /// Stands in for the game servers' RCON: each listens where <see cref="Listen"/> says, with
 /// its password, answers each command as Minecraft would, and keeps whether the game saves.
 /// A server nothing listens for cannot be reached, as when it is not on the panel's network.
+/// Told to whitelist a player, it adds them to the whitelist.json it was given, as Minecraft does.
 /// </summary>
-public sealed class SimulatedRcon : IRconClient
+public sealed class SimulatedRcon(SimulatedGameFiles files) : IRconClient
 {
+    private static readonly JsonSerializerOptions _indented = new() { WriteIndented = true };
+
     private readonly Lock _lock = new();
     private readonly Dictionary<(string Host, int Port), Listener> _listeners = [];
 
     /// <summary>Has a server listen at the host and port, with the password; it saves at first.</summary>
-    public void Listen(string host, int port, string password)
+    /// <param name="host">The server's host.</param>
+    /// <param name="port">The port it listens at.</param>
+    /// <param name="password">Its RCON password.</param>
+    /// <param name="whitelist">Its whitelist.json, in the game data folder; null if it keeps none.</param>
+    public void Listen(string host, int port, string password, string? whitelist = null)
     {
         lock (_lock)
         {
-            _listeners[(host, port)] = new Listener(password);
+            _listeners[(host, port)] = new Listener(password, whitelist);
+        }
+    }
+
+    /// <summary>Has the server answer that the player does not exist, as for a name no account has.</summary>
+    public void NoSuchPlayer(string host, int port, string player)
+    {
+        lock (_lock)
+        {
+            _listeners[(host, port)].NoSuchPlayers.Add(player);
         }
     }
 
@@ -95,8 +113,14 @@ public sealed class SimulatedRcon : IRconClient
     }
 
     // As Minecraft answers them.
-    private static string Answer(Listener listener, string command)
+    private string Answer(Listener listener, string command)
     {
+        const string WhitelistAdd = "whitelist add ";
+        if (command.StartsWith(WhitelistAdd, StringComparison.Ordinal) && listener.Whitelist is { } whitelist)
+        {
+            return Whitelist(whitelist, command[WhitelistAdd.Length..], listener.NoSuchPlayers);
+        }
+
         switch (command)
         {
             case "save-off":
@@ -112,9 +136,31 @@ public sealed class SimulatedRcon : IRconClient
         }
     }
 
-    private sealed class Listener(string password)
+    private string Whitelist(string file, string player, HashSet<string> noSuchPlayers)
+    {
+        if (noSuchPlayers.Contains(player))
+        {
+            return "That player does not exist";
+        }
+
+        var players = files.ReadText(file) is { } text ? JsonNode.Parse(text)!.AsArray() : [];
+        if (players.Any(entry => string.Equals((string?)entry!["name"], player, StringComparison.OrdinalIgnoreCase)))
+        {
+            return "Player is already whitelisted";
+        }
+
+        players.Add(new JsonObject { ["uuid"] = Guid.NewGuid().ToString(), ["name"] = player });
+        files.AddFile(file, players.ToJsonString(_indented));
+        return $"Added {player} to the whitelist";
+    }
+
+    private sealed class Listener(string password, string? whitelist)
     {
         public string Password { get; } = password;
+
+        public string? Whitelist { get; } = whitelist;
+
+        public HashSet<string> NoSuchPlayers { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public List<string> Sent { get; } = [];
 

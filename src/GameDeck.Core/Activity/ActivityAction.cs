@@ -65,4 +65,5 @@ public enum ActivityAction
     BackupCheckFailed,
     ServerScheduleChanged,
     OldBackupFlagChanged,
+    PlayerLetIn,
 }

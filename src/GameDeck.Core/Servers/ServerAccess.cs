@@ -114,6 +114,11 @@ public sealed class ServerAccess(
             words.Add("configure");
         }
 
+        if (granted.HasFlag(ServerPermissions.Players))
+        {
+            words.Add("players");
+        }
+
         return words.Count > 0 ? string.Join(", ", words) : "nothing";
     }
 

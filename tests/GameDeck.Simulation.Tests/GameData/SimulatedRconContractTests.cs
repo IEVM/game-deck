@@ -6,7 +6,7 @@ namespace GameDeck.Simulation.Tests.GameData;
 
 public sealed class SimulatedRconContractTests : RconClientContract
 {
-    private readonly SimulatedRcon _rcon = new();
+    private readonly SimulatedRcon _rcon = new(new SimulatedGameFiles());
 
     protected override IRconClient Client => _rcon;
 
