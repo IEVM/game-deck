@@ -270,11 +270,13 @@ A destination that fails does not keep the others from their backup. The card te
 
 When the panel stops, it lets a backup finish for up to 90 seconds, like any server operation. One that takes longer is cut off, and its server stays stopped until someone starts it, so stop GameDeck while nothing is being backed up, or restored.
 
-### Backing up and restarting on a schedule
+### Backing up, updating and restarting on a schedule
 
-**Schedule…** on a server's card sets when the panel backs the server up and restarts it on its own, on the host's clock. Each is off until someone turns it on. Backups run every day at an hour, or every 12 or 6 hours from it. A scheduled backup stops and starts the server as **Back up** does, and one that is off stays off. A restart runs every day at an hour and leaves a server that is off alone. The owner may set every server's schedule; a friend needs the Configure permission on it. A backup needs a game the panel knows for the server, in a game data folder it can reach.
+**Schedule…** on a server's card sets when the panel backs the server up, updates its game and restarts it on its own, on the host's clock. Each is off until someone turns it on. Backups run every day at an hour, or every 12 or 6 hours from it. A scheduled backup stops and starts the server as **Back up** does, and one that is off stays off. A restart runs every day at an hour and leaves a server that is off alone. The owner may set every server's schedule; a friend needs the Configure permission on it. A backup needs a game the panel knows for the server, in a game data folder it can reach.
 
-Each job runs once in its hour, also when the panel restarts during the hour, as it does for an update at the same hour. While the server is starting, stopping or doing something else, the panel tries again every minute until the hour is over. The activity log has each scheduled backup and restart, by "Schedule". It also lists a job that was refused, as when there is no backup destination, and one that could not begin in its hour. On the night the clocks go forward over a job's hour, the job runs an hour later. On the night they go back, it runs once.
+An update runs every day at an hour too, for a game whose [manifest](game-manifests.md#updating-a-game) says how. The panel cannot tell when a game has a new version, so it runs the update's steps each day, as **Update** does: it backs the world up first, and on the schedule only with a backup destination to back it up to. In an hour with several jobs, the first that begins stands in for the rest: an update backs the server up and restarts it, and a backup stops and starts it. A job that is refused is logged, and the next job of the hour runs in its place.
+
+Each job runs once in its hour, also when the panel restarts during the hour, as it does for an update at the same hour. While the server is starting, stopping or doing something else, the panel tries again every minute until the hour is over. The activity log has each scheduled backup, update and restart, by "Schedule". It also lists a job that was refused, as when there is no backup destination, and one that could not begin in its hour. On the night the clocks go forward over a job's hour, the job runs an hour later. On the night they go back, it runs once.
 
 ### Keeping backups
 

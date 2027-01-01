@@ -33,6 +33,7 @@ Install the release before the newest one, so there is something to update to: f
 - [ ] With **Keep** on **Backups** set to the last 2 and nothing else, a third **Back up** of the same server leaves two backups in **World…**, and its activity log entry says it forgot 1 old backup in each destination. Set **Keep** back after.
 - [ ] On the Sunday after, the activity log has a prune and a check of each destination that is not paused.
 - [ ] **Schedule…** on a running server's card, with a backup at the next hour and a restart at the hour after, backs it up and then restarts it. The activity log has both, by "Schedule". Turn them off after, or set the hours you want.
+- [ ] **Update** on Enshrouded's card says it backs the world up, and the update's activity log entry says where to. A scheduled update at the next hour does the same, and the hour's backup and restart, if set, do not run as well.
 - [ ] **Check now** on each destination's row on **Backups** passes, and its activity log entry names the servers whose newest backup it read.
 
 ## Updating
