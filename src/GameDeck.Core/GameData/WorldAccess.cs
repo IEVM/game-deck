@@ -56,6 +56,29 @@ public sealed class WorldAccess(
             return notAllowed(server.Name);
         }
 
+        var located = await WorldOfAsync(server, cancellationToken);
+        return located.Succeeded ? new ServerWorld(user, server, located.Value.World, located.Value.Marker) : located.Error;
+    }
+
+    /// <summary>The server and where its world is, for the panel acting on its own, such as its schedule.</summary>
+    internal async Task<Result<(Server Server, string World, string Marker)>> LocateAsync(ServerId id, CancellationToken cancellationToken)
+    {
+        if (await servers.FindAsync(id, cancellationToken) is not { } server)
+        {
+            return ServerErrors.NotFound;
+        }
+
+        if (containers.IsPartOfGameDeck(server.ContainerName))
+        {
+            return ServerErrors.PartOfGameDeck(server.ContainerName);
+        }
+
+        var located = await WorldOfAsync(server, cancellationToken);
+        return located.Succeeded ? (server, located.Value.World, located.Value.Marker) : located.Error;
+    }
+
+    private async Task<Result<(string World, string Marker)>> WorldOfAsync(Server server, CancellationToken cancellationToken)
+    {
         if (server.Game is not { } gameId)
         {
             return WorldRestoreErrors.NoGame(server.Name);
@@ -76,7 +99,7 @@ public sealed class WorldAccess(
             return GameDataErrors.NoGameData;
         }
 
-        return new ServerWorld(user, server, GameFolder.World(dataFolder, game.World), game.World.Marker);
+        return (GameFolder.World(dataFolder, game.World), game.World.Marker);
     }
 
     /// <summary>Whether the server runs, is stopped, or neither, so its world is left alone.</summary>

@@ -32,7 +32,7 @@ public sealed partial class ServerBackupRun(
         }
 
         // One time for all of them, as they all hold the world as it is now.
-        var request = new BackupRequest(plan.Server, plan.World, BackupReason.ByHand, time.GetUtcNow());
+        var request = new BackupRequest(plan.Server, plan.World, plan.Reason, time.GetUtcNow());
         List<BackupTarget> madeTo = [];
         List<(string, Error)> failures = [];
         long? size = null;

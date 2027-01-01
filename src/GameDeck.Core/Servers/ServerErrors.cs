@@ -45,8 +45,10 @@ public static class ServerErrors
             _ => $"You may not read the logs of {serverName}. The owner can allow it.",
         });
 
+    public const string BusyCode = "servers.busy";
+
     public static Error Busy(string serverName, ServerOperation running) => new(
-        "servers.busy",
+        BusyCode,
         $"{serverName} is still {Doing(running)}. Try again once it has finished.");
 
     public static Error PanelStopping { get; } = new(
