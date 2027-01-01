@@ -173,7 +173,7 @@ The panel controls Docker, which is root on the host. Security is designed in, a
 In the application:
 
 - Permissions are checked in the Core use cases, not only by hiding buttons, so every entry point (UI, scheduler, a future API) passes the same check.
-- Every signed-in user sees every server and its status. What they may do is granted per user per server: **Start** (within the capacity rules), **Stop/Restart** (disconnects players, so separate from Start), **Logs**, **Files** (world upload and restore), **Configure**. New accounts get Start on all servers by default. The owner has everything, plus user management, adopting containers and overriding the RAM budget.
+- Every signed-in user sees every server and its status. What they may do is granted per user per server: **Start** (within the capacity rules), **Stop/Restart** (disconnects players, so separate from Start), **Logs**, **Files** (world upload and restore), **Configure**, **Players** (letting in the players a whitelist turned away). New accounts get Start on all servers by default. The owner has everything, plus user management, adopting containers and overriding the RAM budget.
 - Destructive actions always make a backup first and keep a configurable number of them; there is no action that deletes a world without one.
 - Two-factor authentication (TOTP) for the owner account; account lockout per account, not per address.
 - Every action goes to an activity log with its actor (a user, or the scheduler).
@@ -352,7 +352,7 @@ Done when: an update that could not be downloaded installs the next night on its
 
 ### Step 4: Game catalog, backups, game actions and scheduler
 
-The panel reaches the game servers' files through one folder of the host, mounted into its container, which holds every server's data; it runs as the user who owns them, so what it writes keeps their owner. It moves files and runs restic itself, and the socket proxy's rights stay as they are: no creating containers and no running commands in them. In six parts, each in one or more pull requests, each opened once the one before is merged:
+The panel reaches the game servers' files through one folder of the host, mounted into its container, which holds every server's data; it runs as the user who owns them, so what it writes keeps their owner. It moves files and runs restic itself, and the socket proxy's rights stay as they are: no creating containers and no running commands in them. In seven parts, each in one or more pull requests, each opened once the one before is merged:
 
 1. games and their folders: the manifest schema and reader, with Minecraft and Enshrouded as samples; each server's game and data folder, set by the owner; and the game data folder mounted into the panel, which runs as its owner ([ADR 8](adr/0008-the-panel-runs-as-the-game-data-owner.md));
 2. the catalog repository, `game-deck-catalog`, with Minecraft and Enshrouded, and the panel downloading its releases, pinned to a version, showing what changed before using a new one;
@@ -364,6 +364,7 @@ The panel reaches the game servers' files through one folder of the host, mounte
    2. a backup before every game update, right after its first stop, which goes on if one destination got it; and scheduled game updates, daily at an hour, only with a backup destination, standing in for that hour's backup and restart;
    3. Minecraft saved with RCON (`save-off`, `save-all flush`, then `save-on`) instead of stopped for a backup, its settings read from `server.properties` as its manifest's `backup` section names them, in schema 3; the panel reaches it at its container name on the `gamedeck_games` network, and stops the server as before when RCON cannot be used, or restarts it when it is not told to save again;
    4. a flag on a server's card when its newest backup is older than a number of days set on **Backups**, 7 by default, or when it has none; the panel notes each backup that one destination got, and takes earlier ones from the activity log.
+7. letting in the players Minecraft's whitelist turned away: schema 4 with the RCON settings as `rcon`, shared by `backup` and `whitelist`; the players read from the server's log and `whitelist.json` when **Players…** opens, and `whitelist add` over RCON while it runs, for anyone with the new Players permission. In four pull requests: the schema; RCON shared by backups and the whitelist, and reading a container's latest log lines; the players and letting them in; then the dialog on the server card. The catalog moves Minecraft to schema 4 after a release with all of it.
 
 Backups land before automatic game updates can be switched on.
 

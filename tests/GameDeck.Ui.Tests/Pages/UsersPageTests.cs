@@ -25,16 +25,18 @@ public sealed class UsersPageTests : PageTests
         IsTicked(dialogs, "minecraft", ServerPermissions.Logs).ShouldBeFalse();
         IsTicked(dialogs, "minecraft", ServerPermissions.Files).ShouldBeFalse();
         IsTicked(dialogs, "minecraft", ServerPermissions.Configure).ShouldBeFalse();
+        IsTicked(dialogs, "minecraft", ServerPermissions.Players).ShouldBeFalse();
         Tick(dialogs, "minecraft", ServerPermissions.Logs, true);
         Tick(dialogs, "minecraft", ServerPermissions.Files, true);
         Tick(dialogs, "minecraft", ServerPermissions.Configure, true);
+        Tick(dialogs, "minecraft", ServerPermissions.Players, true);
         Tick(dialogs, "valheim", ServerPermissions.Start, false);
         ButtonIn(dialogs.Find(".mud-dialog"), "Save").Click();
 
         dialogs.WaitForAssertion(() => dialogs.FindAll(".mud-dialog").ShouldBeEmpty());
         (await ListForAsync(friend)).ShouldBe(new Dictionary<ServerId, ServerPermissions>
         {
-            [minecraft.Id] = ServerPermissions.Start | ServerPermissions.Logs | ServerPermissions.Files | ServerPermissions.Configure,
+            [minecraft.Id] = ServerPermissions.Start | ServerPermissions.Logs | ServerPermissions.Files | ServerPermissions.Configure | ServerPermissions.Players,
         });
     }
 

@@ -214,6 +214,10 @@ Start GameDeck first, as the network is there only once it runs. Do not publish 
 
 A game server that has not joined, or whose RCON is off, is backed up as before: stopped, then started again. The activity log says why it was stopped.
 
+### Letting in players a whitelist turned away
+
+**Players…** on a Minecraft server's card lists the players its whitelist turned away, as its log says, with when each last tried, and **Let in** adds one to the whitelist, over the same network. The server has to run for it. The owner may let players into every server; a friend needs the Players permission on it. A server whose RCON cannot be reached lists the players, but **Let in** says why it cannot.
+
 ## Next to the old panel
 
 GameDeck can run next to the old panel: both see the same containers, and nothing needs changing in either. The capacity check counts whatever is running, whichever panel started it. The old panel keeps its own settings, so set up servers' RAM and exclusive groups in GameDeck again. Stop the old one once GameDeck does everything you use it for.

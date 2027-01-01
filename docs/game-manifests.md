@@ -23,7 +23,7 @@ The panel's own samples, which the playground uses, are in [`src/GameDeck.Simula
 
 | Field | What it is |
 | --- | --- |
-| `schema` | The version of the manifest schema it is written for: 1, 2 for a manifest with `update`, 3 for one with `backup`, or 4 for one with `rcon`. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
+| `schema` | The version of the manifest schema it is written for: 1, 2 for a manifest with `update`, 3 for one with `backup`, or 4 for one with `rcon` or `whitelist`. A panel too old for it leaves the game out and says that a newer GameDeck reads it. |
 | `id` | What GameDeck knows the game by, such as `minecraft`: lower-case letters and digits, with single hyphens between them, at most 40. Two manifests for the same id: the one whose file name sorts first counts. |
 | `name` | The game's name as people know it, at most 64 characters. |
 | `description` | Optional: a sentence about the game or the image it runs in, at most 300 characters. |
@@ -32,6 +32,7 @@ The panel's own samples, which the playground uses, are in [`src/GameDeck.Simula
 | `update` | Optional, from schema 2: the steps that update the game, at most 20; see [Updating a game](#updating-a-game). Without it, a server of the game is not updated from GameDeck. |
 | `backup` | Optional, from schema 3: how to tell the game to hold its files still, so it is backed up while it runs; see [Backing up while it runs](#backing-up-while-it-runs). Without it, a server that runs is stopped while it is backed up. |
 | `rcon` | Optional, from schema 4: where the game keeps its RCON settings, which GameDeck uses to send it commands; see [Backing up while it runs](#backing-up-while-it-runs). In schema 3, `backup` holds them, as `backup.rcon`. |
+| `whitelist` | Optional, from schema 4: the whitelist the game keeps, `minecraft`, the one GameDeck knows; see [Letting players in](#letting-players-in). It needs `rcon`. |
 
 Any other field is refused, so a misspelt one does not go unnoticed.
 
@@ -106,6 +107,16 @@ GameDeck reads the file each time it backs the server up, and reaches the game a
 - If RCON is off, the file cannot be read, or the game cannot be reached or refuses the password, the server is stopped for the backup as it would be without `backup`. The activity log says why.
 - If the game is not told to save again after, as `save-on` fails twice, the server is restarted, so it never runs on without saving. The activity log says so.
 - A server that is off is backed up as it is, and told nothing. An [update](#updating-a-game) stops the server anyway, so it backs up as before.
+
+## Letting players in
+
+A game with a whitelist turns away the players not on it. For a manifest with `whitelist`, **Players…** on a server's card lists those its log says were turned away, and lets one in. Minecraft's, from the catalog, adds to the `rcon` above:
+
+```yaml
+whitelist: minecraft
+```
+
+GameDeck reads the last 10,000 lines of the server's log for each player Minecraft turned away, as newer and older versions write it, and as Paper does, with when they last tried and how often. It leaves out the players in `whitelist.json`, in the server's data folder, as those are let in now. **Let in** tells the game `whitelist add` and the player's name over RCON, so the game adds them to `whitelist.json` itself; the server has to run for it. The activity log says who let whom in.
 
 ## Restoring a world
 

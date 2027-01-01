@@ -151,6 +151,9 @@ else
                         var canSeeWorld = !own && _worlds.GetValueOrDefault(server.Id) is { WorldFolder: not null } && allowed.HasFlag(ServerPermissions.Files);
                         var canChangeWorld = idle && state is (ServerState.Running or ServerState.Stopped);
 
+                        // The players its whitelist turned away, for a game whose whitelist the panel knows.
+                        var canLetPlayersIn = !own && _worlds.GetValueOrDefault(server.Id) is { Game.Whitelist: not null } && allowed.HasFlag(ServerPermissions.Players);
+
                         // When the panel backs it up and restarts it on its own.
                         var canSchedule = !own && allowed.HasFlag(ServerPermissions.Configure);
 
@@ -172,7 +175,7 @@ else
                             Needs @server.MemoryToPlanFor of RAM; @FreeInWords() free.
                         </MudText>
                     }
-                    @if (canStart || canStop || canUpdate || canBackUp || canSeeWorld || canSchedule || canReadLogs || _isOwner)
+                    @if (canStart || canStop || canUpdate || canBackUp || canSeeWorld || canLetPlayersIn || canSchedule || canReadLogs || _isOwner)
                     {
                         <MudDivider Class="my-4" />
                         <div class="d-flex flex-wrap gap-2">
@@ -200,6 +203,10 @@ else
                             @if (canSeeWorld)
                             {
                                 <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.Public" OnClick="() => WorldAsync(server, state == ServerState.Running, canChangeWorld)" data-world-button>World…</MudButton>
+                            }
+                            @if (canLetPlayersIn)
+                            {
+                                <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.PersonAdd" OnClick="() => PlayersAsync(server)" data-players>Players…</MudButton>
                             }
                             @if (canSchedule)
                             {
@@ -555,6 +562,13 @@ else
             { dialog => dialog.Running, running },
             { dialog => dialog.CanChange, canChange },
         }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
+
+    private Task PlayersAsync(ServerSummary server) =>
+        Dialogs.ShowAsync<PlayersDialog>($"Players turned away from {server.Name}", new DialogParameters<PlayersDialog>
+        {
+            { dialog => dialog.Server, server.Id },
+            { dialog => dialog.ServerName, server.Name },
+        }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
 
     private Task ScheduleAsync(ServerSummary server) =>
         Dialogs.ShowAsync<ScheduleDialog>($"Schedule of {server.Name}", new DialogParameters<ScheduleDialog>
