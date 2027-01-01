@@ -47,6 +47,6 @@ public sealed class BackupChecks(UserManager<User> users, IBackupCheckStore stor
             return BackupDestinationErrors.NotFound;
         }
 
-        return run.TryBegin(target, new CheckedBy(owner.UserId, owner.UserName!)) ? Result.Success() : AlreadyChecking;
+        return run.TryBegin(target, Requester.Of(owner)) ? Result.Success() : AlreadyChecking;
     }
 }

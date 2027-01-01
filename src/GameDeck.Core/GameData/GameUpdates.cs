@@ -86,7 +86,7 @@ public sealed class GameUpdates(
         }
 
         var plan = new GameUpdatePlan(server.ContainerName, dataFolder, GameFolder.World(dataFolder, game.World), steps, running);
-        return operations.BeginWork(server, ServerOperation.Update, user, () => run.RunAsync(plan)) is { Succeeded: false } refused
+        return operations.BeginWork(server, ServerOperation.Update, Requester.Of(user), () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
     }

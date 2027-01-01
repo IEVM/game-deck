@@ -73,11 +73,11 @@ public sealed class ServerControl(
 
         // Stopping frees RAM, so only starts and restarts are admitted.
         return operation == ServerOperation.Stop
-            ? operations.Begin(server, operation, user)
+            ? operations.Begin(server, operation, Requester.Of(user))
             : await operations.BeginAsync(
                 server,
                 operation,
-                user,
+                Requester.Of(user),
                 starting => capacity.AdmitAsync(server, beyondCapacity, starting, cancellationToken),
                 cancellationToken);
     }

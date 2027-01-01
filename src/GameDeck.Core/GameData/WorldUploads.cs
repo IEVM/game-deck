@@ -83,7 +83,7 @@ public sealed class WorldUploads(
         }
 
         var plan = new WorldUploadPlan(server.ContainerName, world, marker, folder, running);
-        var begun = operations.BeginWork(server, ServerOperation.Upload, user, () => run.RunAsync(plan));
+        var begun = operations.BeginWork(server, ServerOperation.Upload, Requester.Of(user), () => run.RunAsync(plan));
         if (!begun.Succeeded)
         {
             await files.DeleteFolderAsync(folder, CancellationToken.None);

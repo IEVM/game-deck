@@ -69,7 +69,7 @@ public sealed partial class CombinationSwitcher(
             await RecordAsync(ActivityAction.CombinationSwitched, requestedBy, change.Combination, string.Join("; ", details.OfType<string>()));
 
             // Begun here, so the stops show before the page that asked hears back.
-            var stops = toStop.Select(server => (server, stop: operations.BeginFollowed(server, ServerOperation.Stop, requestedBy))).ToList();
+            var stops = toStop.Select(server => (server, stop: operations.BeginFollowed(server, ServerOperation.Stop, Requester.Of(requestedBy)))).ToList();
 
             // Not awaited: it goes on after the request that began it has ended.
             _ = FinishAsync(change.Combination, stops, toStart, requestedBy, beyondCapacity);
@@ -126,7 +126,7 @@ public sealed partial class CombinationSwitcher(
                 var started = await operations.BeginAsync(
                     server,
                     ServerOperation.Start,
-                    requestedBy,
+                    Requester.Of(requestedBy),
                     starting => capacity.AdmitAsync(server, beyondCapacity, starting, CancellationToken.None),
                     CancellationToken.None);
                 if (started.Error is { } refused)
