@@ -6,11 +6,12 @@ namespace GameDeck.Ui.GameData;
 public static class GameUpdateText
 {
     /// <summary>
-    /// What the update does, as one sentence: the steps it runs, with the undo point after
-    /// the first stop. A server that is off stays off, so the steps that stop it again,
-    /// start it and wait for its log are left out.
+    /// What the update does, as one sentence: the steps it runs, with the undo point and the
+    /// backup after the first stop. A server that is off stays off, so the steps that stop
+    /// it again, start it and wait for its log are left out. Without a backup destination,
+    /// a second sentence says it is not backed up.
     /// </summary>
-    public static string Of(IReadOnlyList<GameStep> steps, string world, bool running)
+    public static string Of(IReadOnlyList<GameStep> steps, string world, bool running, bool backsUp)
     {
         ArgumentNullException.ThrowIfNull(steps);
 
@@ -23,7 +24,16 @@ public static class GameUpdateText
                 // Stopping one that is off does nothing.
                 if (!stopped)
                 {
-                    said.Add(running ? $"stop it and keep an undo point of {world}" : $"keep an undo point of {world}");
+                    if (running)
+                    {
+                        said.Add("stop it");
+                    }
+
+                    said.Add($"keep an undo point of {world}");
+                    if (backsUp)
+                    {
+                        said.Add("back it up to every backup destination");
+                    }
                 }
                 else if (running)
                 {
@@ -46,8 +56,9 @@ public static class GameUpdateText
         }
 
         var list = said.Count == 1 ? said[0] : $"{string.Join(", ", said[..^1])} and {said[^1]}";
-        return running
+        var then = running
             ? $"Everyone playing on it is disconnected until it is back. The panel will {list}."
             : $"It stays off. The panel will {list}.";
+        return backsUp ? then : $"{then} There is no backup destination, so it is not backed up first.";
     }
 }

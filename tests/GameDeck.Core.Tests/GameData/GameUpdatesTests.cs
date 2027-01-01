@@ -1,8 +1,10 @@
 using GameDeck.Core.Activity;
+using GameDeck.Core.Backups;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Containers;
 using GameDeck.Core.GameData;
 using GameDeck.Core.Servers;
+using GameDeck.Simulation.Backups;
 using GameDeck.Simulation.Containers;
 using GameDeck.Simulation.GameData;
 using GameDeck.Testing;
@@ -12,7 +14,8 @@ namespace GameDeck.Core.Tests.GameData;
 
 /// <summary>
 /// Enshrouded, whose update deletes Steam's app manifest so its image downloads the game
-/// again, with its world in enshrouded/data/savegame.
+/// again, with its world in enshrouded/data/savegame, and no backup destination until a test
+/// adds one.
 /// </summary>
 public sealed class GameUpdatesTests : IAsyncLifetime
 {
@@ -45,6 +48,12 @@ public sealed class GameUpdatesTests : IAsyncLifetime
           marker: "*.db"
         """;
 
+    private const string Password = "the backup password the owner kept";
+
+    private static FolderBackupLocation Ssd { get; } = new("gamedeck");
+    private static B2BackupLocation B2 { get; } = new("homelab-backups", "gamedeck", "0055id", "K005secret");
+
+    private readonly TestSecretKey _key = new();
     private TestServices _services = null!;
     private Actor _owner = null!;
     private ServerOperations _operations = null!;
@@ -53,9 +62,11 @@ public sealed class GameUpdatesTests : IAsyncLifetime
 
     private SimulatedGameFiles Files => _services.Provider.GetRequiredService<SimulatedGameFiles>();
 
+    private SimulatedBackupStore Backups => _services.Provider.GetRequiredService<SimulatedBackupStore>();
+
     public async ValueTask InitializeAsync()
     {
-        _services = await TestServices.StartAsync();
+        _services = await TestServices.StartAsync(_key.AddTo);
         _owner = await _services.CreateOwnerAsync();
         _operations = _services.Provider.GetRequiredService<ServerOperations>();
         await _services.UseCatalogAsync([new CatalogFile("enshrouded.yaml", Enshrouded), new CatalogFile("valheim.yaml", Valheim)]);
@@ -65,7 +76,11 @@ public sealed class GameUpdatesTests : IAsyncLifetime
         Files.AddFile("enshrouded/data/steamapps/libraryfolders.vdf", 10);
     }
 
-    public async ValueTask DisposeAsync() => await _services.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _services.DisposeAsync();
+        _key.Dispose();
+    }
 
     [Fact]
     public async Task Updates_a_running_server_and_keeps_an_undo_point_of_its_world()
@@ -87,7 +102,73 @@ public sealed class GameUpdatesTests : IAsyncLifetime
         logged.Action.ShouldBe(ActivityAction.GameUpdated);
         logged.ActorName.ShouldBe(TestAccounts.OwnerName);
         logged.SubjectName.ShouldBe("Enshrouded");
-        logged.Details.ShouldBe("undo point enshrouded/data/savegame.backup-20261214-120000; deleted 1 file steamapps/appmanifest_*.acf");
+        logged.Details.ShouldBe(
+            "undo point enshrouded/data/savegame.backup-20261214-120000; no backup, as there is no backup destination; deleted 1 file steamapps/appmanifest_*.acf");
+    }
+
+    [Fact]
+    public async Task Backs_the_world_up_to_every_destination_once_stopped_and_forgets_old_backups_after()
+    {
+        var server = await AdoptAsync(ContainerState.Running, startLog: [Ready]);
+        await AddDestinationAsync("B2", B2, Password);
+        await AddDestinationAsync("Second SSD", Ssd);
+        await KeepAsync(new BackupRetention(Last: 1, Daily: 0, Weekly: 0, Monthly: 0));
+        Files.AddFile($"{World}/3ad85aea.ksd-index", 2 * 1024 * 1024);
+        await Backups.BackUpAsync(
+            new BackupRepository(Ssd, Password),
+            new BackupRequest(server.Id, World, BackupReason.ByHand, _services.Time.GetUtcNow().AddDays(-1)),
+            Cancellation);
+
+        (await UpdateAsync(_owner, server)).Succeeded.ShouldBeTrue();
+
+        await FinishedAsync(server);
+        foreach (var location in new BackupLocation[] { Ssd, B2 })
+        {
+            var backup = (await SnapshotsAsync(location)).ShouldHaveSingleItem();
+            (backup.Folder, backup.Reason, backup.At).ShouldBe((World, BackupReason.BeforeUpdate, _services.Time.GetUtcNow()));
+        }
+
+        (await LatestActivityAsync()).Details.ShouldBe(
+            "undo point enshrouded/data/savegame.backup-20261214-120000; backed up 2 MiB to Second SSD and B2; "
+            + "deleted 1 file steamapps/appmanifest_*.acf; forgot 1 old backup in Second SSD");
+    }
+
+    [Fact]
+    public async Task A_destination_that_fails_does_not_stop_the_update()
+    {
+        var server = await AdoptAsync(ContainerState.Running, startLog: [Ready]);
+        await AddDestinationAsync("B2", B2, Password);
+        await AddDestinationAsync("Second SSD", Ssd);
+        Backups.Disconnect(B2);
+        Files.AddFile($"{World}/3ad85aea.ksd-index", 2 * 1024 * 1024);
+
+        (await UpdateAsync(_owner, server)).Succeeded.ShouldBeTrue();
+
+        await FinishedAsync(server);
+        Files.Files().ShouldNotContain("enshrouded/data/steamapps/appmanifest_2278520.acf");
+        var logged = await LatestActivityAsync();
+        logged.Action.ShouldBe(ActivityAction.GameUpdated);
+        logged.Details!.ShouldContain("; backed up 2 MiB to Second SSD; backing up to B2 failed: ");
+    }
+
+    [Fact]
+    public async Task Without_a_backup_nothing_is_updated_and_the_server_runs_again()
+    {
+        var server = await AdoptAsync(ContainerState.Running, startLog: [Ready]);
+        await AddDestinationAsync("Second SSD", Ssd, Password);
+        Backups.Disconnect(Ssd);
+
+        (await UpdateAsync(_owner, server)).Succeeded.ShouldBeTrue();
+
+        await Eventually.TrueAsync(() => _operations.Find(server.Id) is { IsRunning: false });
+        (await StateOfAsync()).ShouldBe(ContainerState.Running);
+        Files.Files().ShouldContain("enshrouded/data/steamapps/appmanifest_2278520.acf");
+        var failure = _operations.Find(server.Id)!.Failure!;
+        failure.Message.ShouldBe(
+            "The world could not be backed up, so nothing was updated. It was started again. The owner can see why in the activity log.");
+        failure.Details!.ShouldStartWith("Backing up to Second SSD failed: ");
+        failure.Details.ShouldEndWith("No backup was made. Nothing was updated. It was started again.");
+        (await LatestActivityAsync()).Action.ShouldBe(ActivityAction.GameUpdateFailed);
     }
 
     [Fact]
@@ -241,6 +322,22 @@ public sealed class GameUpdatesTests : IAsyncLifetime
 
         return server;
     }
+
+    private async Task AddDestinationAsync(string name, BackupLocation location, string? password = null)
+    {
+        await using var scope = _services.CreateScope();
+        var added = await scope.ServiceProvider.GetRequiredService<BackupDestinations>().AddAsync(_owner, name, location, password, Cancellation);
+        added.Succeeded.ShouldBeTrue(added.Error?.Message);
+    }
+
+    private async Task KeepAsync(BackupRetention retention)
+    {
+        await using var scope = _services.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<BackupRetentionPolicy>().SetAsync(_owner, retention, Cancellation)).Succeeded.ShouldBeTrue();
+    }
+
+    private async Task<IReadOnlyList<BackupSnapshot>> SnapshotsAsync(BackupLocation location) =>
+        (await Backups.ListAsync(new BackupRepository(location, Password), server: null, Cancellation)).Value;
 
     private async Task SetGameAsync(ServerSummary server, string game, string? folder)
     {

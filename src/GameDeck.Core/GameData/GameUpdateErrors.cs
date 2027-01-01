@@ -21,9 +21,28 @@ public static class GameUpdateErrors
         "game-updates.no-data-folder",
         $"{server} has no data folder set, so the panel cannot keep an undo point of its world. The owner can set it.");
 
+    public const string NotNowCode = "game-updates.not-now";
+
     public static Error NotNow(string server) => new(
-        "game-updates.not-now",
+        NotNowCode,
         $"The panel updates {server} only while it runs or is stopped, not while its container is missing, paused or restarting.");
+
+    public static Error NoBackupDestination(string server) => new(
+        "game-updates.no-backup-destination",
+        $"The schedule updates {server} only with a backup destination to back its world up to first. The owner can add one, or resume a paused one, on the Backups page.");
+
+    /// <summary>No destination got the backup after the first stop, so the update went no further.</summary>
+    /// <param name="failed">How backing up failed, with which destination failed in its details.</param>
+    /// <param name="after">What became of the server then, said as a sentence.</param>
+    public static Error NotBackedUp(Error failed, string after)
+    {
+        ArgumentNullException.ThrowIfNull(failed);
+        ArgumentNullException.ThrowIfNull(after);
+        return new("game-updates.not-backed-up", $"The world could not be backed up, so nothing was updated. {after} The owner can see why in the activity log.")
+        {
+            Details = $"{failed.Details ?? failed.Message} Nothing was updated. {after}",
+        };
+    }
 
     /// <summary>The log did not say what the step waits for in time.</summary>
     public static Error NotSeen(string text, TimeSpan waited) => new(

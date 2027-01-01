@@ -52,7 +52,8 @@ public sealed partial class ServersPageTests
 
         page.WaitForElement("[data-server=enshrouded] [data-update]").Click();
         dialogs.WaitForAssertion(() => dialogs.Find(".mud-dialog").TextContent.ShouldContain(
-            "The panel will stop it and keep an undo point of enshrouded/data/savegame, delete steamapps/appmanifest_*.acf, start it again and wait until the log says \u201cServer is ready\u201d."));
+            "The panel will stop it, keep an undo point of enshrouded/data/savegame, delete steamapps/appmanifest_*.acf, start it again and wait until the log says \u201cServer is ready\u201d. "
+            + "There is no backup destination, so it is not backed up first."));
         ButtonIn(dialogs.Find(".mud-dialog"), "Cancel").Click();
         UpdateFiles.Files().ShouldContain("enshrouded/data/steamapps/appmanifest_2278520.acf");
 

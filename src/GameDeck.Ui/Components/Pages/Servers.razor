@@ -511,7 +511,7 @@ else
     {
         var confirmed = await Dialogs.ShowMessageBoxAsync(
             $"Update {server.Name}?",
-            GameUpdateText.Of(check.Game!.Update!, check.WorldFolder!, running),
+            GameUpdateText.Of(check.Game!.Update!, check.WorldFolder!, running, _haveBackupDestinations),
             yesText: "Update",
             cancelText: "Cancel");
         if (confirmed == true)

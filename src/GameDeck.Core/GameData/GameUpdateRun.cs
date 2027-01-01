@@ -1,3 +1,4 @@
+using GameDeck.Core.Backups;
 using GameDeck.Core.Catalog;
 using GameDeck.Core.Containers;
 using Microsoft.Extensions.Logging;
@@ -6,13 +7,17 @@ namespace GameDeck.Core.GameData;
 
 /// <summary>
 /// Runs the steps of a game update, in order, after the request that began it has ended,
-/// so it uses nothing of that request. It stops at the first step that fails, and starts
-/// a server it stopped again if the server ran before; the undo point stays either way.
+/// so it uses nothing of that request. After the first stop it keeps an undo point of the
+/// world and backs it up to the destinations; if none got the backup, it goes no further.
+/// It stops at the first step that fails, and starts a server it stopped again if the
+/// server ran before; the undo point and the backup stay either way. At the end, the
+/// destinations that got the backup forget the server's backups the policy does not keep.
 /// </summary>
 public sealed partial class GameUpdateRun(
     IContainerRuntime runtime,
     IGameFiles files,
     UndoPoints undoPoints,
+    DestinationBackups backups,
     TimeProvider time,
     ILogger<GameUpdateRun> logger)
 {
@@ -22,6 +27,19 @@ public sealed partial class GameUpdateRun(
         ArgumentNullException.ThrowIfNull(plan);
 
         var run = new Progress(plan);
+        var done = await RunStepsAsync(run);
+        if (run.Backups is not { MadeTo.Count: > 0 } made)
+        {
+            return done;
+        }
+
+        var forgetting = await backups.ForgetAsync(plan.Server, made, plan.Backup!.Keep);
+        return done.Succeeded ? forgetting.AddTo(done.Value ?? "") : forgetting.AddTo(done.Error);
+    }
+
+    private async Task<Result<string?>> RunStepsAsync(Progress run)
+    {
+        var plan = run.Plan;
         for (var index = 0; index < plan.Steps.Count; index++)
         {
             var step = plan.Steps[index];
@@ -34,6 +52,11 @@ public sealed partial class GameUpdateRun(
             {
                 LogStepFailed(logger, exception, step.Describe(), plan.Container);
                 done = new Error("game-updates.broke", "something went wrong that the panel's log has the details of.");
+            }
+
+            if (!done.Succeeded && run.Backups is { MadeTo.Count: 0 })
+            {
+                return GameUpdateErrors.NotBackedUp(done.Error, await AfterAsync(run));
             }
 
             if (!done.Succeeded)
@@ -53,8 +76,8 @@ public sealed partial class GameUpdateRun(
         _ => WaitForLogAsync(run, step.Text!),
     };
 
-    // Stopping one that is off does nothing. The first stop keeps an undo point, of the world
-    // there is: a game that has not saved one yet has nothing to keep.
+    // Stopping one that is off does nothing. The first stop keeps an undo point, and a backup,
+    // of the world there is: a game that has not saved one yet has nothing to keep.
     private async Task<Result> StopAsync(Progress run)
     {
         var stopped = await runtime.StopAsync(run.Plan.Container, CancellationToken.None);
@@ -84,6 +107,28 @@ public sealed partial class GameUpdateRun(
 
         run.UndoPoint = point.Value;
         run.Notes.Add($"undo point {point.Value.Folder}");
+        return await BackUpAsync(run);
+    }
+
+    // Without a destination, the undo point is all there is.
+    private async Task<Result> BackUpAsync(Progress run)
+    {
+        if (run.Plan.Backup is not { } backup)
+        {
+            run.Notes.Add("no backup, as there is no backup destination");
+            return Result.Success();
+        }
+
+        var request = new BackupRequest(run.Plan.Server, run.Plan.World, BackupReason.BeforeUpdate, time.GetUtcNow());
+        var made = await backups.BackUpAsync(request, backup.Destinations);
+        run.Backups = made;
+        if (made.MadeTo.Count == 0)
+        {
+            return ServerBackupErrors.Failed(made.Failures, [], "");
+        }
+
+        run.Notes.Add($"backed up {made.Note}");
+        run.Notes.AddRange(made.Failures.Select(failure => $"backing up to {failure.Destination} failed: {failure.Reason.Message.TrimEnd('.')}"));
         return Result.Success();
     }
 
@@ -201,6 +246,9 @@ public sealed partial class GameUpdateRun(
         public DateTimeOffset? StartedAt { get; set; }
 
         public UndoPoint? UndoPoint { get; set; }
+
+        /// <summary>How the backup after the first stop went; null before it, or without a destination.</summary>
+        public BackupsMade? Backups { get; set; }
 
         public List<string> Notes { get; } = [];
     }
