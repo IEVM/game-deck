@@ -71,6 +71,7 @@ public static class ActivityText
             ActivityAction.BackupChecked => $"Checked the backup destination {entry.SubjectName}",
             ActivityAction.BackupCheckFailed => $"Found a problem in the backup destination {entry.SubjectName}",
             ActivityAction.ServerScheduleChanged => $"Changed the schedule of {entry.SubjectName}",
+            ActivityAction.OldBackupFlagChanged => "Changed when a server's newest backup is said to be old",
             ActivityAction.OwnerReset => $"Reset the password and two-factor authentication of {entry.SubjectName}",
             _ => entry.Action.ToString(),
         };

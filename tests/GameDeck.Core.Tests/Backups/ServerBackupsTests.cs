@@ -88,6 +88,7 @@ public sealed class ServerBackupsTests : IAsyncLifetime
 
         // Folders first, as they are quickest.
         logged.Details.ShouldBe("3 MiB to Second SSD and B2");
+        (await NewestAsync()).ShouldBe(new Dictionary<ServerId, DateTimeOffset> { [server.Id] = onSsd.At });
     }
 
     [Fact]
@@ -180,6 +181,9 @@ public sealed class ServerBackupsTests : IAsyncLifetime
         var logged = await LatestActivityAsync();
         logged.Action.ShouldBe(ActivityAction.ServerBackupFailed);
         logged.Details.ShouldBe(failure.Details);
+
+        // One destination has it, so it counts as the newest backup.
+        (await NewestAsync()).Keys.ShouldBe([server.Id]);
     }
 
     [Fact]
@@ -196,6 +200,7 @@ public sealed class ServerBackupsTests : IAsyncLifetime
         failure.Message.ShouldBe("Backing up failed, so no backup was made. The owner can see why in the activity log.");
         failure.Details.ShouldBe(
             $"Backing up to Second SSD failed: {BackupErrors.Unreachable(Ssd, "it does not answer.").Message} No backup was made.");
+        (await NewestAsync()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -324,6 +329,9 @@ public sealed class ServerBackupsTests : IAsyncLifetime
 
     private async Task<ContainerState> StateOfAsync() =>
         (await _services.Containers.ListAsync(Cancellation)).Single(container => container.Name == "enshrouded").State;
+
+    private Task<IReadOnlyDictionary<ServerId, DateTimeOffset>> NewestAsync() =>
+        _services.Provider.GetRequiredService<INewestBackupStore>().ListAsync(Cancellation);
 
     private async Task<ActivityEntry> LatestActivityAsync() =>
         (await _services.Provider.GetRequiredService<IActivityLog>().ListRecentAsync(50, Cancellation))[0];

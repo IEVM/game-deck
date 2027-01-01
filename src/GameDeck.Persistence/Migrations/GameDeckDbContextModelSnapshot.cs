@@ -15,7 +15,7 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101141158_AddServerScheduleUpdates";
+    public override string LastMigrationId => "20270101173744_AddOldBackupFlag";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -291,6 +291,37 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_BackupRetention_Counts", "Last BETWEEN 0 AND 1000 AND Daily BETWEEN 0 AND 1000 AND Weekly BETWEEN 0 AND 1000 AND Monthly BETWEEN 0 AND 1000 AND Last + Daily + Weekly + Monthly > 0");
 
                         t.HasCheckConstraint("CK_BackupRetention_OneRow", "Id = 1");
+                    });
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Backups.StoredNewestBackup", b =>
+            {
+                b.Property<Guid>("ServerId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("At")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("ServerId");
+
+                b.ToTable("NewestBackups");
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Backups.StoredOldBackupFlag", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("Days")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.ToTable("OldBackupFlag", t =>
+                    {
+                        t.HasCheckConstraint("CK_OldBackupFlag_Days", "Days IS NULL OR Days BETWEEN 1 AND 365");
+
+                        t.HasCheckConstraint("CK_OldBackupFlag_OneRow", "Id = 1");
                     });
             });
 
@@ -620,6 +651,15 @@ partial class GameDeckDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("GameDeck.Persistence.Backups.StoredBackupDestination", null)
                     .WithOne()
                     .HasForeignKey("GameDeck.Persistence.Backups.StoredBackupCheck", "DestinationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("GameDeck.Persistence.Backups.StoredNewestBackup", b =>
+            {
+                b.HasOne("GameDeck.Core.Servers.Server", null)
+                    .WithOne()
+                    .HasForeignKey("GameDeck.Persistence.Backups.StoredNewestBackup", "ServerId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

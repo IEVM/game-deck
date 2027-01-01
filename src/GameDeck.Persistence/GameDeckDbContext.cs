@@ -59,6 +59,10 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
 
     internal DbSet<StoredServerSchedule> ServerSchedules => Set<StoredServerSchedule>();
 
+    internal DbSet<StoredOldBackupFlag> OldBackupFlag => Set<StoredOldBackupFlag>();
+
+    internal DbSet<StoredNewestBackup> NewestBackups => Set<StoredNewestBackup>();
+
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
@@ -96,5 +100,7 @@ public sealed class GameDeckDbContext(DbContextOptions<GameDeckDbContext> option
         builder.ApplyConfiguration(new StoredBackupRetentionConfiguration());
         builder.ApplyConfiguration(new StoredBackupCheckConfiguration());
         builder.ApplyConfiguration(new StoredServerScheduleConfiguration());
+        builder.ApplyConfiguration(new StoredOldBackupFlagConfiguration());
+        builder.ApplyConfiguration(new StoredNewestBackupConfiguration());
     }
 }
