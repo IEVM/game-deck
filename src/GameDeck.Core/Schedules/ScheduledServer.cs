@@ -10,7 +10,13 @@ namespace GameDeck.Core.Schedules;
 /// <param name="Schedule">Its schedule, which is not off.</param>
 /// <param name="LastBackup">The hour in which the schedule last began a backup, or was refused one; null if never.</param>
 /// <param name="LastRestart">The same for restarts.</param>
-public sealed record ScheduledServer(ServerId Server, ServerSchedule Schedule, DateTime? LastBackup, DateTime? LastRestart)
+/// <param name="LastUpdate">The same for game updates.</param>
+public sealed record ScheduledServer(ServerId Server, ServerSchedule Schedule, DateTime? LastBackup, DateTime? LastRestart, DateTime? LastUpdate)
 {
-    public DateTime? LastRan(ScheduledJob job) => job == ScheduledJob.BackUp ? LastBackup : LastRestart;
+    public DateTime? LastRan(ScheduledJob job) => job switch
+    {
+        ScheduledJob.BackUp => LastBackup,
+        ScheduledJob.Restart => LastRestart,
+        _ => LastUpdate,
+    };
 }

@@ -79,6 +79,15 @@ public sealed class ServerSchedulesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Updates_only_a_game_the_catalog_says_how_to_update()
+    {
+        (await WithAsync(schedules => schedules.SetAsync(_owner, _jellyfin.Id, new ServerSchedule(null, 24, null, UpdateHour: 3), Cancellation))).Error
+            .ShouldBe(GameUpdateErrors.NoGame("Jellyfin"));
+        (await WithAsync(schedules => schedules.SetAsync(_owner, _enshrouded.Id, new ServerSchedule(null, 24, null, UpdateHour: 3), Cancellation))).Error
+            .ShouldBe(GameUpdateErrors.NoSteps("Enshrouded"));
+    }
+
+    [Fact]
     public async Task Refuses_a_schedule_that_is_not_one()
     {
         (await WithAsync(schedules => schedules.SetAsync(_owner, _enshrouded.Id, new ServerSchedule(4, 8, null), Cancellation))).Error

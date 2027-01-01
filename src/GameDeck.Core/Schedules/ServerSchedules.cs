@@ -10,7 +10,8 @@ namespace GameDeck.Core.Schedules;
 /// <summary>
 /// Reads and sets a server's schedule, for whoever has the Configure permission on it. A
 /// schedule that backs the server up needs its game and data folder, so the panel knows
-/// where its world is. The schedule carries them out.
+/// where its world is; one that updates its game needs a game the catalog says how to
+/// update. The schedule carries them out.
 /// </summary>
 public sealed class ServerSchedules(
     UserManager<User> users,
@@ -18,6 +19,7 @@ public sealed class ServerSchedules(
     ContainerMonitor containers,
     ServerAccess access,
     WorldAccess worlds,
+    GameUpdates updates,
     IServerScheduleStore store,
     IActivityLog activity,
     TimeProvider time)
@@ -53,12 +55,17 @@ public sealed class ServerSchedules(
             return noWorld.Error;
         }
 
+        var (user, server) = found.Value;
+        if (schedule.UpdateHour is not null && await updates.CanUpdateAsync(server, cancellationToken) is { Succeeded: false } notUpdatable)
+        {
+            return notUpdatable.Error;
+        }
+
         if (await store.FindAsync(id, cancellationToken) == schedule)
         {
             return Result.Success();
         }
 
-        var (user, server) = found.Value;
         await store.SetAsync(id, schedule, cancellationToken);
         await activity.RecordAsync(
             new ActivityEntry(time.GetUtcNow(), ActivityAction.ServerScheduleChanged, user.UserId, user.UserName, server.Name, schedule.ToString()),

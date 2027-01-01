@@ -76,28 +76,19 @@ public sealed class GameUpdates(
         return await BeginAsync(server, schedule, onSchedule: true, cancellationToken);
     }
 
+    /// <summary>Whether the panel knows how to update the server's game, so a schedule may.</summary>
+    internal async Task<Result> CanUpdateAsync(Server server, CancellationToken cancellationToken) =>
+        await FindUpdateAsync(server, cancellationToken) is { Succeeded: false } cannot ? cannot.Error : Result.Success();
+
     private async Task<Result> BeginAsync(Server server, Requester requestedBy, bool onSchedule, CancellationToken cancellationToken)
     {
-        if (server.Game is not { } gameId)
+        var found = await FindUpdateAsync(server, cancellationToken);
+        if (!found.Succeeded)
         {
-            return GameUpdateErrors.NoGame(server.Name);
+            return found.Error;
         }
 
-        if (await catalog.FindAsync(gameId, cancellationToken) is not { } game)
-        {
-            return GameDataErrors.UnknownGame(gameId);
-        }
-
-        if (game.Update is not { Count: > 0 } steps)
-        {
-            return GameUpdateErrors.NoSteps(game.Name);
-        }
-
-        if (server.DataFolder is not { } dataFolder)
-        {
-            return GameUpdateErrors.NoDataFolder(server.Name);
-        }
-
+        var (game, steps, dataFolder) = found.Value;
         if (!files.IsAvailable)
         {
             return GameDataErrors.NoGameData;
@@ -130,6 +121,27 @@ public sealed class GameUpdates(
         return operations.BeginWork(server, ServerOperation.Update, requestedBy, () => run.RunAsync(plan)) is { Succeeded: false } refused
             ? refused.Error
             : Result.Success();
+    }
+
+    // The game from the catalog, how to update it, and where its data is.
+    private async Task<Result<(GameManifest Game, IReadOnlyList<GameStep> Steps, string DataFolder)>> FindUpdateAsync(Server server, CancellationToken cancellationToken)
+    {
+        if (server.Game is not { } gameId)
+        {
+            return GameUpdateErrors.NoGame(server.Name);
+        }
+
+        if (await catalog.FindAsync(gameId, cancellationToken) is not { } game)
+        {
+            return GameDataErrors.UnknownGame(gameId);
+        }
+
+        if (game.Update is not { Count: > 0 } steps)
+        {
+            return GameUpdateErrors.NoSteps(game.Name);
+        }
+
+        return server.DataFolder is { } dataFolder ? (game, steps, dataFolder) : GameUpdateErrors.NoDataFolder(server.Name);
     }
 }
 

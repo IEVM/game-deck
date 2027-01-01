@@ -5,4 +5,5 @@ public enum ScheduledJob
 {
     BackUp,
     Restart,
+    Update,
 }
