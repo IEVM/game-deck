@@ -48,6 +48,10 @@ It also installs an updater, which installs a newer release when asked, only one
 - [Nix](https://nixos.org/download/) with flakes enabled. It provides the .NET SDK and every other tool, in the versions pinned by `flake.lock`. Nothing else needs installing.
 - Optional: [direnv](https://direnv.net/), which loads the development shell when you enter the folder (`direnv allow` once).
 
+### Updating the tools
+
+`nix flake update` moves every tool to the newest nixos-unstable. Run it when Dependabot raises the .NET SDK image in the `Dockerfile`, so the shell builds with the same .NET as the image. With it, raise the SDK in `global.json` and `Microsoft.AspNetCore.Mvc.Testing` in `Directory.Packages.props` to that release, which Dependabot leaves alone (the file says why), and run `dotnet restore GameDeck.slnx --force-evaluate` to update the lock files.
+
 ### Everyday commands
 
 Inside `nix develop` (or with direnv active):
