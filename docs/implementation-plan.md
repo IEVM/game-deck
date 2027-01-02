@@ -212,13 +212,13 @@ There are two kinds, because they protect against different things.
 
 **Undo points.** Before any action that changes a world (upload, restore, game update) the current world is renamed to `<world>.backup-<time>` on the same disk. This is instant and makes the action reversible. It is not a backup: it shares the world's disk and folder.
 
-**Backups** are made with [restic](https://restic.net), run in a short-lived helper container with the game's folders mounted read-only. restic stores only what changed, encrypts everything, verifies its own data and thins out old snapshots by rule.
+**Backups** are made with [restic](https://restic.net), run by the panel itself, from its own image, on the game data folder mounted into it ([Step 4](#step-4-game-catalog-backups-game-actions-and-scheduler)). restic stores only what changed, encrypts everything, verifies its own data and thins out old snapshots by rule.
 
 ### Destinations
 
 The owner manages backup destinations on a settings page: add one, test the connection, see when it last received a backup and whether its last check passed.
 
-- Supported kinds: a folder on another disk of the host, SFTP (a NAS or a rented storage box), and S3-compatible storage (Backblaze B2 and others).
+- Supported kinds: a folder on another disk of the host, and a Backblaze B2 bucket. SFTP (a NAS or a rented storage box) and other S3-compatible storage are not built yet.
 - Every backup goes to every enabled destination.
 - Credentials are stored encrypted in the panel's database.
 - The panel generates the restic password when the first destination is added and shows it once, for the owner's password manager. Without it no backup can be read, so it must not exist only on the host.
@@ -229,8 +229,8 @@ The homelab uses two: the host's second SSD, which does **not** hold the game da
 
 - **On a schedule set per server** by anyone with the **Configure** permission on it. There is no schedule by default. For a game that has to stop to be backed up (Enshrouded), the schedule form says so.
 - **Before every game update, always.** This cannot be switched off, so an automatic update can always be undone.
-- **On demand** with a button (permission **Control**).
-- The panel's own database is backed up daily through SQLite's online backup.
+- **On demand** with a button (permission **Stop/Restart**, as a backup may stop and start the server).
+- The panel's own database and files are backed up by the updater before every panel update ([ADR 7](adr/0007-self-update.md)). A daily backup of them is not built yet.
 
 A server whose last backup is older than a set number of days is flagged on its card.
 
